@@ -1,0 +1,88 @@
+{
+  "sizes": [
+    6000,
+    12000
+  ],
+  "iterations": 20,
+  "warmP95TargetMs": 300,
+  "resident": {
+    "name": "陈水芝明",
+    "householdNo": "0000123",
+    "householdId": "house-0",
+    "phone": "13900000001",
+    "idCard": "320811198001010019",
+    "villageGroupName": "第一组",
+    "tags": [
+      "重点关怀"
+    ],
+    "customNote": "历史自定义字段"
+  },
+  "queries": [
+    {
+      "term": "陈水芝明",
+      "ids": [
+        "p-0"
+      ]
+    },
+    {
+      "term": "chenshuizhiming",
+      "ids": [
+        "p-0"
+      ]
+    },
+    {
+      "term": "cszm",
+      "ids": [
+        "p-0"
+      ]
+    },
+    {
+      "term": "13900000001",
+      "ids": [
+        "p-0"
+      ]
+    },
+    {
+      "term": "320811198001010019",
+      "ids": [
+        "p-0"
+      ]
+    },
+    {
+      "term": "0000123",
+      "ids": [
+        "p-0",
+        "p-1"
+      ]
+    },
+    {
+      "term": "历史自定义字段",
+      "ids": [
+        "p-0"
+      ]
+    }
+  ],
+  "work": {
+    "id": "work-1",
+    "name": "合成道路工程",
+    "status": "进行中"
+  },
+  "finances": [
+    {
+      "id": "f-1",
+      "summary": "合成收入",
+      "category": "经营收入",
+      "recordType": "income",
+      "recordDate": "2026-10-01",
+      "amountCents": 50000
+    },
+    {
+      "id": "f-2",
+      "summary": "合成支出",
+      "category": "工程支出",
+      "recordType": "expense",
+      "recordDate": "2026-10-02",
+      "amountCents": 12000
+    }
+  ]
+}

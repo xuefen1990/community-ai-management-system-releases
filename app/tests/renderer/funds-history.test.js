@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-test('发放记录按类别展示正式已完成批次，并在类别超过八个时可展开', async () => {
+test('发放历史按类别展示正式批次，并在类别超过八个时可展开', async () => {
   const categoryNames = ['固定工资', '承包费', '补贴', '杂工工资', '公共服务工资', '奖励', '救助', '福利', '报销', '其他'];
   const categories = categoryNames.map((name, index) => ({ id: `category-${index}`, code: index === 0 ? 'salary' : `category-${index}`, name, active: true }));
   const batch = (id, categoryId, status, extra = {}) => ({
@@ -45,25 +45,31 @@ test('发放记录按类别展示正式已完成批次，并在类别超过八�
     personGroup(person) { return person.groupName || ''; },
   };
   const window = { communityFoundation: true, ContractFeeModel: model, DisbursementWorkbenchModel: require('../../src/shared/disbursement-workbench-model'), DisbursementWorkbench: { open(context) { workbenchContext = context; } }, confirm() { return true; }, showToast() {}, communityFoundationApi: { async readDb() { return database; }, async writeDb() { return { ok: true }; } }, ContractFeeExcelParser: {}, ContractFeeLedgerUI: {} };
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/js/contract-fee-workspace.js'), 'utf8');
+  const source = ['funds-duplicate-review.js', 'contract-fee-views.js', 'contract-fee-workspace.js'].map(name => fs.readFileSync(path.join(__dirname, '../../src/renderer/js', name), 'utf8')).join('\n');
   vm.runInNewContext(source, { window, document, Element, structuredClone, console });
   await window.ContractFeeWorkspace.init(new Element());
   await window.ContractFeeWorkspace.loadDatabase();
   await listeners.click({ target: { closest(selector) { return selector === '[data-cf-view]' ? { dataset: { cfView: 'all' } } : null; } } });
-  assert.match(shell.innerHTML, /发放记录/u);
+  assert.match(shell.innerHTML, /发放历史/u);
+  assert.match(target.innerHTML, /全部类别 · 历史批次/u);
+  await listeners.click({ target: { closest(selector) { return selector === '[data-cf-action]' ? { dataset: { cfAction: 'history-category', category: 'category-0' } } : null; } }, preventDefault() {} });
   assert.match(target.innerHTML, /查看全部类别（10）/u);
   assert.match(target.innerHTML, /工资.*历史批次/su);
-  assert.match(target.innerHTML, /data-cf-action="recycle-disbursement-batch" data-id="salary-done"/u);
-  assert.match(target.innerHTML, /<tr[^>]*data-cf-action="history-batch" data-id="salary-done"/u);
-  assert.match(target.innerHTML, /data-cf-action="view-disbursement" data-id="salary-done">查看原记录 \/ 打印/u);
+  assert.doesNotMatch(target.innerHTML, /data-cf-action="recycle-disbursement-batch" data-id="salary-done"/u);
+  assert.match(target.innerHTML, /<tr[^>]*data-cf-action="history-batch" data-id="disbursementBatches:salary-done"/u);
+  assert.match(target.innerHTML, /data-cf-action="history-original" data-id="disbursementBatches:salary-done">原表 \/ 打印/u);
   assert.match(target.innerHTML, /data-cf-action="copy-disbursement-batch" data-id="salary-done">复用人员及金额/u);
-  assert.equal((target.innerHTML.match(/查看原记录 \/ 打印/gu) || []).length, 2);
+  assert.equal((target.innerHTML.match(/原表 \/ 打印/gu) || []).length, 3);
+  await listeners.click({ target: { closest(selector) { return selector === '[data-cf-action]' ? { dataset: { cfAction: 'history-batch', id: 'salary-done' } } : null; } }, preventDefault() {} });
   assert.match(target.innerHTML, /张三/u);
-  assert.doesNotMatch(target.innerHTML, /salary-draft|salary-test/u);
-  await listeners.click({ target: { closest(selector) { return selector === '[data-cf-action]' ? { dataset: { cfAction: 'history-batch', id: 'salary-older' } } : null; } }, preventDefault() {} });
+  const backToHistory = () => listeners.click({ target: { closest(selector) { return selector === '[data-cf-action]' ? { dataset: { cfAction: 'close-history-detail' } } : null; } }, preventDefault() {} });
+  await backToHistory();
+  assert.match(target.innerHTML,/salary-draft/u);assert.doesNotMatch(target.innerHTML,/salary-test/u);
   assert.match(target.innerHTML, /salary-older[^>]*tabindex="0"/u);
+  await listeners.click({ target: { closest(selector) { return selector === '[data-cf-action]' ? { dataset: { cfAction: 'history-batch', id: 'salary-older' } } : null; } }, preventDefault() {} });
   assert.match(target.innerHTML, /李四/u);
   assert.match(target.innerHTML, /人员明细/u);
+  await backToHistory();
   await listeners.click({ target: { closest(selector) { return selector === '[data-cf-action]' ? { dataset: { cfAction: 'history-expand-categories' } } : null; } }, preventDefault() {} });
   assert.match(target.innerHTML, /搜索类别/u);
   assert.match(target.innerHTML, /报销/u);

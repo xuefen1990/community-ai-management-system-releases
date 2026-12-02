@@ -2,7 +2,7 @@ import '../../shared/chinese-identity-card.js';
 import { exportResidentImportErrors } from './resident-import-errors.mjs';
 import { openResidentMerge } from './resident-merge.mjs';
 import '../../shared/resident-import-review.js';
-import { useDialogStore } from './vendor/assets/foundation-runtime.mjs';
+import { useDialogStore, watch } from './vendor/assets/foundation-runtime.mjs';
 
 const rules = globalThis.CommunityResidentImportReview;
 let latestImport=null;
@@ -186,8 +186,18 @@ async function reviewImport(options) {
   });
 }
 
-export function installResidentImportReview() {
+export function installResidentImportReview(store) {
   const dialogs=useDialogStore();let busy=false;
+  let auditButton=null, hintJob=null, hintPeople=null, hintCount=0;
+  const updateHint=()=>{
+    if(!store?.loaded||!auditButton?.isConnected)return;
+    const paint=()=>{if(!auditButton?.isConnected)return;const text=hintCount?`发现 ${hintCount} 组疑似重复 · 检查档案`:'检查现有档案';if(auditButton.textContent!==text)auditButton.textContent=text;if(hintCount)auditButton.title='请核对重复档案，确认后可合并';else auditButton.removeAttribute('title');};
+    if(hintPeople===store.people){paint();return;}
+    if(hintJob!==null)return;
+    const run=()=>{hintJob=null;if(!store.loaded||!auditButton?.isConnected)return;hintPeople=store.people;hintCount=rules.duplicateCandidates(hintPeople).length;paint();};
+    hintJob=window.requestIdleCallback?window.requestIdleCallback(run,{timeout:1500}):window.setTimeout(run,150);
+  };
+  if(store)watch(()=>[store.loaded,store.people],updateHint);
   window.communityReviewResidentImport=reviewImport;
   window.communityExportResidentImportErrors=exportResidentImportErrors;
   const style=node('link');style.rel='stylesheet';style.href=new URL('./resident-import-review.css',import.meta.url).href;document.head.append(style);
@@ -204,14 +214,13 @@ export function installResidentImportReview() {
     }
 
     const more=document.querySelector('[data-testid="personnel-more-actions"]');
-    if(!more||document.querySelector('[data-testid="resident-audit-open"]'))return;
+    if(!more)return;
+    const existing=document.querySelector('[data-testid="resident-audit-open"]');
+    if(existing){auditButton=existing;updateHint();return;}
     const button=node('button','检查现有档案','resident-audit-open el-button');button.type='button';button.dataset.testid='resident-audit-open';
     button.onclick=async()=>{if(busy)return;busy=true;button.disabled=true;try{const {people}=await currentResidents(window.api);showAudit(rules.auditResidents(people));}catch(error){dialogs.notify({type:'error',message:error.message});}finally{busy=false;button.disabled=false;}};
     (more.closest('.el-dropdown')||more).before(button);
-    currentResidents(window.api).then(({people})=>{
-      const count=rules.duplicateCandidates(people).length;
-      if(button.isConnected&&count){button.textContent=`发现 ${count} 组疑似重复 · 检查档案`;button.title='请核对重复档案，确认后可合并';}
-    }).catch(()=>{});
+    auditButton=button;updateHint();
   };
   let scheduled=false;new MutationObserver(()=>{if(!scheduled){scheduled=true;requestAnimationFrame(()=>{scheduled=false;installButton();});}}).observe(document.getElementById('app'),{childList:true,subtree:true});
   installButton();

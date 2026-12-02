@@ -85,6 +85,9 @@ class UpdateService {
       }
       this.emit('available', {
         version: info.version,
+        currentVersion: this.currentVersion(),
+        ...(info.files?.[0]?.size ? { size: info.files[0].size } : {}),
+        ...(this.backendRelease?.source ? { source: this.backendRelease.source } : {}),
         releaseNotes: this.backendRelease?.releaseNotes || normalizeReleaseNotes(info.releaseNotes),
         releaseDate: info.releaseDate || this.backendRelease?.publishedAt || null,
       });
@@ -115,7 +118,16 @@ class UpdateService {
     });
   }
 
-  async check() {
+  check({ quiet = false } = {}) {
+    if (this.downloadPromise || this.installing) return Promise.resolve({ ok: true, hasUpdate: true });
+    if (this.checkPromise) return this.checkPromise;
+    const operation = this.performCheck(quiet);
+    this.checkPromise = operation;
+    operation.finally(() => { if (this.checkPromise === operation) this.checkPromise = null; }).catch(() => {});
+    return operation;
+  }
+
+  async performCheck(quiet) {
     this.start();
     if (!this.isPackaged()) return { ok: false, disabled: true, error: '开发环境不检查更新' };
     if (this.platform === 'darwin' && !this.isInApplicationsFolder()) {
@@ -127,10 +139,12 @@ class UpdateService {
       } catch (error) {
         this.backendRelease = null;
         this.logger.warn?.('更新服务器检查失败', error);
-        this.emit('backend-unavailable');
-        return { ok: false, backendUnavailable: true, error: '更新服务器暂时不可用' };
+        const message = this.backendUpdateClient.feedOptions ? error.message : '更新服务器暂时不可用';
+        if (!quiet) this.emit('backend-unavailable', this.backendUpdateClient.feedOptions ? { message } : {});
+        return { ok: false, backendUnavailable: true, error: message };
       }
       if (this.backendRelease && !this.backendRelease.hasUpdate) {
+        if (this.backendRelease.noPackage) return { ok: true, hasUpdate: false, noPackage: true, message: '主电脑尚未提供适合此电脑的更新包' };
         if (this.backendRelease.hasNewerVersion) {
           this.emit('release-mismatch', { backendVersion: this.backendRelease.latestVersion, downloadVersion: null });
           return { ok: true, hasUpdate: false, pendingPackage: true };
@@ -140,8 +154,10 @@ class UpdateService {
       }
       if (this.backendRelease?.hasUpdate) {
         try {
-          const feedUrl = await this.backendUpdateClient.getElectronFeedUrl();
-          this.updater.setFeedURL({ provider: 'generic', url: feedUrl });
+          const feed = this.backendUpdateClient.feedOptions
+            ? await this.backendUpdateClient.feedOptions(this.backendRelease)
+            : { provider: 'generic', url: await this.backendUpdateClient.getElectronFeedUrl() };
+          this.updater.setFeedURL(feed);
         } catch (error) {
           this.logger.warn?.('后端更新源不可用', error);
           this.emit('backend-unavailable');
@@ -173,6 +189,10 @@ class UpdateService {
     if (!this.isPackaged()) return { ok: false, disabled: true, error: '开发环境不能下载更新' };
     if (this.platform === 'darwin' && !this.isInApplicationsFolder()) {
       return { ok: false, installRequired: true, error: "请先将村居AI管理系统拖入“应用程序”后再打开" };
+    }
+    if (this.checkPromise) await this.checkPromise;
+    if (this.backendUpdateClient?.feedOptions && !this.backendRelease?.hasUpdate) {
+      return { ok: false, error: '请先检查主电脑提供的更新' };
     }
     this.downloaded = false;
     this.transfer.start();

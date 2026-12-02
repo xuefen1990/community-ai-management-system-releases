@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "features": [
+    {
+      "key": "overview",
+      "route": "/overview",
+      "files": [
+        "src/renderer/foundation/finance-balance-card.mjs"
+      ]
+    },
+    {
+      "key": "statistics",
+      "route": "/statistics",
+      "files": [
+        "src/renderer/foundation/map-statistics-reference.mjs",
+        "src/renderer/foundation/data-screen.mjs",
+        "src/renderer/foundation/vendor/statistics-297.mjs",
+        "src/renderer/foundation/vendor/leaflet/leaflet.js"
+      ]
+    },
+    {
+      "key": "personnel",
+      "route": "/personnel",
+      "files": [
+        "src/renderer/foundation/resident-editor.mjs",
+        "src/renderer/foundation/resident-history.mjs",
+        "src/renderer/foundation/special-category-panel.mjs",
+        "src/main/foundation-data-model.js",
+        "src/renderer/foundation/reference300.mjs",
+        "src/renderer/foundation/vendor/reference300.mjs",
+        "src/main/foundation-resident-editor.js",
+        "src/main/foundation-household-transactions.js",
+        "src/shared/resident-policy.generated.js",
+        "src/shared/resident-location.js"
+      ]
+    },
+    {
+      "key": "village-map",
+      "route": "/village-map",
+      "files": [
+        "src/renderer/foundation/reference300.mjs",
+        "src/renderer/foundation/reference300-api.mjs",
+        "src/renderer/foundation/reference300.css",
+        "src/renderer/foundation/vendor/reference300.mjs",
+        "src/renderer/foundation/vendor/reference300.css",
+        "src/renderer/foundation/vendor/reference300-provenance.json",
+        "src/main/map-buildings.js",
+        "src/main/ortho-tiles.js",
+        "src/main/map-service.js",
+        "src/renderer/foundation/vendor/leaflet/leaflet.js"
+      ]
+    },
+    {
+      "key": "party",
+      "route": "/party",
+      "files": [
+        "src/renderer/foundation/party-duty-reference.mjs",
+        "src/renderer/foundation/vendor/party-duty-286.mjs"
+      ]
+    },
+    {
+      "key": "visit-records",
+      "route": "/visits",
+      "files": [
+        "src/main/foundation-business-service.js",
+        "src/main/foundation-community-records.js",
+        "src/renderer/foundation/community350-bridge.mjs",
+        "src/renderer/foundation/vendor/community350.mjs",
+        "src/renderer/foundation/vendor/community350.css"
+      ]
+    },
+    {
+      "key": "community-housing",
+      "route": "/community-housing",
+      "files": ["src/main/foundation-community-records.js", "src/renderer/foundation/vendor/community350.mjs"]
+    },
+    {
+      "key": "meetings",
+      "route": "/meetings",
+      "files": ["src/main/foundation-community-records.js", "src/renderer/foundation/vendor/community350.mjs"]
+    },
+    {
+      "key": "document-drafting",
+      "route": "/drafting",
+      "files": [
+        "src/renderer/js/document-drafting-ui.js",
+        "src/main/writing-privacy.js",
+        "src/renderer/js/core/purify.min.js"
+      ]
+    },
+    {
+      "key": "certificate-management",
+      "route": "/certificate-workspace",
+      "files": [
+        "src/renderer/js/certificate-management-ui.js",
+        "src/main/writing-privacy.js"
+      ]
+    },
+    {
+      "key": "documents",
+      "route": "/documents",
+      "files": [
+        "src/main/foundation-document-service.js"
+      ]
+    },
+    {
+      "key": "contract-fees",
+      "route": "/funds",
+      "files": [
+        "src/renderer/js/contract-fee-workspace.js",
+        "src/shared/contract-fee-model.js",
+        "src/renderer/js/contract-fee-views.js",
+        "src/renderer/js/funds-duplicate-review.js",
+        "src/shared/funds-finance-links.js",
+        "src/renderer/js/funds-finance-ui.js",
+        "src/renderer/css/funds-finance.css",
+        "src/shared/funds-workbook-model.js",
+        "src/shared/funds-workbook-reuse.js",
+        "src/shared/funds-workbook-print.js",
+        "src/main/funds-workbook-service.js",
+        "src/main/funds-workbook-files.js",
+        "src/renderer/js/funds-workbook-ui.js",
+        "src/renderer/js/funds-workbook-preview.js",
+        "src/renderer/css/funds-workbooks.css"
+      ]
+    },
+    {
+      "key": "finance",
+      "route": "/finance",
+      "files": [
+        "src/renderer/js/finance-workspace-ui.js",
+        "src/main/finance-account-balance.js",
+        "src/main/finance-bank-statement.js",
+        "src/main/finance-excel-parser.js",
+        "src/shared/finance-workspace-presentation.js",
+        "src/shared/funds-finance-links.js",
+        "src/renderer/js/funds-finance-ui.js",
+        "src/renderer/css/funds-finance.css"
+      ]
+    },
+    {
+      "key": "land",
+      "route": "/land",
+      "files": [
+        "src/main/foundation-domains.js",
+        "src/main/foundation-land-service.js",
+        "src/renderer/foundation/land300-api.mjs",
+        "src/renderer/foundation/reference300.mjs",
+        "src/renderer/foundation/vendor/reference300.mjs",
+        "src/renderer/foundation/vendor/reference300.css",
+        "src/renderer/foundation/vendor/reference300-provenance.json"
+      ]
+    },
+    {
+      "key": "village-duty",
+      "route": "/village-duty",
+      "files": [
+        "src/main/foundation-duty-reference.js"
+      ]
+    },
+    {
+      "key": "work-management",
+      "route": "/work",
+      "files": [
+        "src/renderer/js/modules/work-management.js"
+      ]
+    },
+    {
+      "key": "custom-ledgers",
+      "route": "/custom-modules",
+      "files": [
+        "src/renderer/foundation/custom-ledger-reference.mjs",
+        "src/renderer/foundation/custom-ledger-reference-api.mjs",
+        "src/renderer/foundation/custom-ledger-model.mjs",
+        "src/renderer/foundation/custom-ledger-reference.css",
+        "src/renderer/foundation/vendor/custom-ledger-297.mjs",
+        "src/renderer/foundation/vendor/custom-ledger-297.css"
+      ]
+    },
+    {
+      "key": "ai-assistant-records",
+      "route": "/assistant-records",
+      "files": [
+        "src/renderer/foundation/floating-assistant.mjs",
+        "src/renderer/js/ai-settings-ui.js",
+        "src/main/local-ai-runtime.js",
+        "src/main/ai-assistant/helpers.js",
+        "src/main/ai-assistant/action-proposals.js",
+        "src/main/ai-assistant/payment-queries.js",
+        "src/main/ai-assistant/record-queries.js"
+      ]
+    },
+    {
+      "key": "settings",
+      "route": "/settings",
+      "files": [
+        "src/renderer/foundation/settings-connectivity-panels.mjs",
+        "src/main/mobile-sync-v2.js",
+        "src/main/mini-program-channel.js"
+      ]
+    }
+  ],
+  "coreFiles": [
+    "src/shared/funds-payment-accounts.js",
+    "src/renderer/css/small-dialogs.css",
+    "src/main/index.js",
+    "src/preload/index.js",
+    "src/shared/desktop-features.json",
+    "src/renderer/foundation/index.html",
+    "src/renderer/foundation/bootstrap.mjs",
+    "src/renderer/foundation/extensions.mjs",
+    "src/renderer/foundation/vendor/assets/foundation-runtime.mjs",
+    "src/renderer/foundation/vendor/echarts.min.js",
+    "src/renderer/js/core/xlsx.full.min.js",
+    "src/renderer/foundation/page-headers.mjs",
+    "src/renderer/foundation/page-headers.css",
+    "src/renderer/foundation/assistant-records.css"
+  ]
+}

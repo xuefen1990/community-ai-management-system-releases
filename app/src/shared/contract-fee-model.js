@@ -1,6 +1,15 @@
 'use strict';
 
 (function exposeContractFeeModel(root) {
+  const residentIdentity = typeof module !== 'undefined' && module.exports ? require('./funds-resident-identity') : null;
+  const residentMatcher=()=>residentIdentity||root.FundsResidentIdentity;
+  const accountPolicy=typeof module!=='undefined'&&module.exports?require('./funds-payment-accounts'):null;
+  const paymentAccounts=()=>accountPolicy||root.FundsPaymentAccounts;
+  const subsidyIdentity = typeof module !== 'undefined' && module.exports ? require('./chinese-identity-card') : null;
+  const workspacePolicy = typeof module !== 'undefined' && module.exports ? require('./contract-workspace-policy') : null;
+  const contractWorkspace = () => workspacePolicy || root.ContractWorkspacePolicy;
+  const locationPolicy = typeof module !== 'undefined' && module.exports ? require('./resident-location') : null;
+  const locations = () => locationPolicy || root.ResidentLocation;
   const text = (value) => String(value ?? '').trim();
   const nowIso = (now) => (typeof now === 'string' ? now : (now instanceof Date ? now : new Date()).toISOString());
   const identifier = (prefix, now = Date.now()) => `${prefix}-${Number(now)}-${Math.random().toString(36).slice(2, 9)}`;
@@ -38,7 +47,8 @@
     return Boolean(normalizeBankCard(account?.cardNumber)) && account?.status !== 'historical' && account?.status !== 'disabled';
   }
 
-  function defaultBankCard(person) {
+  function defaultBankCard(person, business) {
+    if(business!==undefined&&paymentAccounts())return paymentAccounts().select(person,business).cardNumber;
     const accounts = bankAccounts(person).filter(isCurrentBankAccount);
     return normalizeBankCard(accounts.find((item) => item.isDefault)?.cardNumber || accounts[0]?.cardNumber);
   }
@@ -70,11 +80,12 @@
     const accounts = bankAccounts(person).map((item) => ({ ...item }));
     let account = accounts.find((item) => normalizeBankCard(item.cardNumber) === card);
     if (!account) {
-      account = { id: identifier('bank-account', now instanceof Date ? now.getTime() : Date.now()), cardNumber: card, bankName: text(value?.bankName), accountName: text(value?.accountName), isDefault: !accounts.some(isCurrentBankAccount), status: 'active', source, createdAt: updatedAt, updatedAt };
+      account = { id: identifier('bank-account', now instanceof Date ? now.getTime() : Date.now()), cardNumber: card, bankName: text(value?.bankName), accountName: text(value?.accountName), paymentUsage: text(value?.paymentUsage), isDefault: !accounts.some(isCurrentBankAccount), status: 'active', source, createdAt: updatedAt, updatedAt };
       accounts.push(account);
     } else {
       if (text(value?.bankName)) account.bankName = text(value.bankName);
       if (text(value?.accountName)) account.accountName = text(value.accountName);
+      if(Object.hasOwn(value||{},'paymentUsage'))account.paymentUsage=text(value.paymentUsage);
       account.status = 'active'; account.source = text(account.source) || source; account.updatedAt = updatedAt;
     }
     person.bankAccounts = accounts;
@@ -108,6 +119,8 @@
     } else {
       account.bankName = bankName; account.accountName = accountName; account.status = 'active'; account.updatedAt = updatedAt;
     }
+    if(Object.hasOwn(value||{},'paymentUsage'))account.paymentUsage=text(value.paymentUsage);
+    else if(cardChanged)account.paymentUsage=previous.paymentUsage||'';
     if (wasDefault) accounts.forEach((item) => { item.isDefault = item === account && isCurrentBankAccount(item); });
     person.bankAccounts = accounts;
     if (wasDefault) { person.bank_card = card; person.bank_account = card; person.bankCard = card; }
@@ -189,7 +202,7 @@
       unitPriceCents: amountToCents(unitPrice),
       calculatedAmountCents,
       plannedAmountCents: importedAmountCents || calculatedAmountCents,
-      bankCard: normalizeBankCard(match.bankCard) || defaultBankCard(match.person),
+      bankCard: normalizeBankCard(match.bankCard) || defaultBankCard(match.person,'contract_fee'),
       active: true,
       sourceRowNumber: match.sourceRowNumber || null,
       createdAt: nowIso(now),
@@ -238,7 +251,7 @@
     const next = structuredClone(ledger);
     const item = next.items.find((entry) => entry.id === itemId);
     if (!item) throw new Error('未找到台账居民');
-    item.personId = personId(person); item.name = personName(person); item.groupName = personGroup(person); item.bankCard = defaultBankCard(person);
+    item.personId = personId(person); item.name = personName(person); item.groupName = personGroup(person); item.bankCard = defaultBankCard(person,'contract_fee');
     item.changeReason = text(reason); item.updatedAt = nowIso(now); next.updatedAt = nowIso(now);
     return next;
   }
@@ -384,7 +397,7 @@
 
   function normalizeContractFeeFieldDefinitions(fields = []) {
     const defaults = [
-      { id: 'population', label: '家庭人口', type: 'number', sourceKey: 'population', builtIn: true, order: 0 },
+      { id: 'population', label: '计发人口', type: 'number', sourceKey: 'population', builtIn: true, order: 0 },
       { id: 'acreage', label: '实际亩数', type: 'number', sourceKey: 'acreage', builtIn: true, order: 1 },
     ];
     const supplied = (fields || []).map(normalizeContractFeeFieldDefinition);
@@ -426,6 +439,7 @@
       householdPersonId: text(value.householdPersonId), householderName,
       recipientPersonId: text(value.recipientPersonId || value.personId), recipientName,
       personId: text(value.recipientPersonId || value.personId), name: recipientName,
+      groupUsage: text(value.groupUsage) || 'business', ...locations().groups(value),
       idCard: normalizedIdCard(value.idCard || value.id_card), phone: normalizedPhone(value.phone || value.mobile),
       bankCard: normalizeBankCard(value.bankCard), bankName: text(value.bankName || value.bank),
       population: Math.max(0, numberValue(value.population)), acreage: Math.max(0, numberValue(value.acreage)),
@@ -449,7 +463,7 @@
     const expectedBasisTotal = expectedBasisSource === null || expectedBasisSource === undefined || text(expectedBasisSource) === '' ? null : Math.max(0, numberValue(expectedBasisSource));
     const group = {
       id: id || text(value.id) || identifier('contract-fee-plan-group', now instanceof Date ? now.getTime() : Date.now()),
-      groupName: text(value.groupName), allocationType, basisFieldId: text(value.basisFieldId) || defaultBasisFieldId,
+      allocationMeta: structuredClone(value.allocationMeta || {}), groupName: text(value.groupName), allocationType, basisFieldId: text(value.basisFieldId) || defaultBasisFieldId,
       allocatedAmountCents: centsInput(value, 'allocatedAmount', 'allocatedAmountCents'),
       expectedBasisTotal,
       fieldDefinitions: fieldValidation.fields,
@@ -471,7 +485,8 @@
     const groups = (value.groups || []).map((group, index) => normalizeContractFeeGroup(group, { now, id: text(group?.id) || `${planId}-group-${index + 1}` }));
     if (!groups.length) throw new Error('至少需要建立一个涉及组别');
     return {
-      id: planId, projectId: text(value.projectId) || `contract-fee-project-${planId}`,
+      isTest: Boolean(value.isTest), ...(value.recycleInfo ? { recycleInfo: structuredClone(value.recycleInfo) } : {}), ...(value.recycleHistory ? { recycleHistory: structuredClone(value.recycleHistory) } : {}),
+      allocationMeta: structuredClone(value.allocationMeta || {}), id: planId, projectId: text(value.projectId) || `contract-fee-project-${planId}`,
       contractId: text(value.contractId), year: text(value.year), projectName, parcelName: projectName,
       distributableAmountCents: centsInput(value, 'distributableAmount', 'distributableAmountCents'),
       retainedAmountCents: centsInput(value, 'retainedAmount', 'retainedAmountCents'),
@@ -491,6 +506,7 @@
 
   function validateContractFeeDistributionPlan(plan = {}) {
     const errors = [];
+    if (new Set((plan.groups || []).map(g => text(g.groupName))).size !== (plan.groups || []).length) errors.push('同一项目中的组别不能重复');
     const groupAmountCents = (plan.groups || []).reduce((sum, group) => sum + Number(group.allocatedAmountCents || 0), 0);
     const distributableAmountCents = Number(plan.distributableAmountCents || 0);
     const retainedAmountCents = Number(plan.retainedAmountCents || 0);
@@ -673,10 +689,16 @@
     return recalculateContractFeeBatchGroup(next, { now });
   }
 
-  function createContractFeeDistributionBatch({ plan, batchDate, title = '', copyPlanChangesToBase = false } = {}, { now = new Date(), id } = {}) {
+  function createContractFeeDistributionBatch({ plan, batchDate, title = '', copyPlanChangesToBase = false, groupIds } = {}, { now = new Date(), id } = {}) {
+    if(plan?.isTest)throw Error('测试项目不能生成正式发放清册，请建立正式项目后核对办理');
     if (!plan?.id) throw new Error('请选择承包费年度方案');
     const validation = validateContractFeeDistributionPlan(plan);
     if (!validation.ok) throw new Error(validation.errors.join('；'));
+    if (groupIds) {
+      const chosen = (plan.groups || []).filter(g => groupIds.includes(g.id));
+      if (!chosen.length || chosen.length !== new Set(groupIds).size) throw new Error('请选择有效的来源组别');
+      plan = { ...plan, groups: chosen, distributableAmountCents: chosen.reduce((n,g)=>n+g.allocatedAmountCents,0), retainedAmountCents:0, retainedReason:'' };
+    }
     const batchId = id || identifier('contract-fee-distribution-batch', now instanceof Date ? now.getTime() : Date.now());
     return {
       id: batchId, planId: text(plan.id), projectId: text(plan.projectId), planSnapshot: structuredClone(plan), contractId: text(plan.contractId), year: text(plan.year), projectName: text(plan.projectName || plan.parcelName), parcelName: text(plan.projectName || plan.parcelName),
@@ -786,18 +808,18 @@
     if (!text(value?.name)) throw new Error('请填写资金类别名称');
     return { id: id || identifier('disbursement-category', now instanceof Date ? now.getTime() : Date.now()), code: text(value.code) || `custom-${Date.now()}`, name: text(value.name), groupExport: Boolean(value.groupExport), contractOptional: Boolean(value.contractOptional), entryMode: text(value.entryMode) === 'recurring' ? 'recurring' : 'manual', builtIn: false, active: value.active !== false, createdAt: nowIso(now), updatedAt: nowIso(now) };
   }
-  function disbursementItem(value, personnel = [], { now = new Date(), id } = {}) {
+  function disbursementItem(value, personnel = [], { now = new Date(), id, business } = {}) {
     const person = personnel.find((item) => personId(item) === text(value.personId));
     const name = person ? personName(person) : text(value.name);
     if (!name) throw new Error('每一笔发放都必须填写收款人');
     const amountCents = amountToCents(value.amount);
     if (amountCents < 0) throw new Error('发放金额不能小于零');
-    return { id: id || identifier('disbursement-item', now instanceof Date ? now.getTime() : Date.now()), personId: person ? personId(person) : '', recipientKind: person ? 'resident' : 'temporary', name, groupName: person ? personGroup(person) : text(value.groupName), idCard: normalizedIdCard(value.idCard || value.id_card), phone: normalizedPhone(value.phone || value.mobile), bankName: text(value.bankName || value.bank), bankCard: person ? (normalizeBankCard(value.bankCard) || defaultBankCard(person)) : normalizeBankCard(value.bankCard), amountCents, paymentStatus: text(value.paymentStatus) || 'pending', paymentNote: text(value.paymentNote), createdAt: nowIso(now), updatedAt: nowIso(now) };
+    return { id: id || identifier('disbursement-item', now instanceof Date ? now.getTime() : Date.now()), personId: person ? personId(person) : '', recipientKind: person ? 'resident' : 'temporary', name, groupName: person ? personGroup(person) : text(value.groupName), idCard: normalizedIdCard(value.idCard || value.id_card), phone: normalizedPhone(value.phone || value.mobile), bankName: text(value.bankName || value.bank), bankCard: person ? (normalizeBankCard(value.bankCard) || defaultBankCard(person, business)) : normalizeBankCard(value.bankCard), amountCents, paymentStatus: text(value.paymentStatus) || 'pending', paymentNote: text(value.paymentNote), createdAt: nowIso(now), updatedAt: nowIso(now) };
   }
   function createDisbursementBatch(value, { personnel = [], now = new Date(), id } = {}) {
     if (!text(value?.categoryId) || !text(value?.categoryName)) throw new Error('请选择资金类别');
     if (!text(value?.period)) throw new Error('请填写发放期间');
-    const items = (value.items || []).map((item, index) => disbursementItem(item, personnel, { now, id: `${id || identifier('disbursement-batch', now instanceof Date ? now.getTime() : Date.now())}-item-${index + 1}` }));
+    const items = (value.items || []).map((item, index) => disbursementItem(item, personnel, { now, business:value, id: `${id || identifier('disbursement-batch', now instanceof Date ? now.getTime() : Date.now())}-item-${index + 1}` }));
     if (!items.length) throw new Error('请至少添加一名收款人');
     const directPaid = Boolean(value.directPaid);
     if (directPaid && !text(value.directPaymentReason)) throw new Error('直接登记为已发放时必须填写经办说明');
@@ -837,7 +859,7 @@
     const next = structuredClone(batch); next.id = batchId; next.copiedFromBatchId = text(batch.id); next.status = 'draft'; next.preparedAt = null; next.printedAt = null; next.reviewedAt = null; next.completedAt = null; next.createdAt = nowIso(now); next.updatedAt = nowIso(now); delete next.recycleInfo;
     next.items = next.items.map((item, index) => {
       const person = (personnel || []).find((entry) => personId(entry) === text(item.personId));
-      const bankCard = person ? defaultBankCard(person) : normalizeBankCard(item.bankCard);
+      const bankCard = normalizeBankCard(item.bankCard) || (person ? defaultBankCard(person,batch) : '');
       return { ...item, id: `${batchId}-item-${index + 1}`, name: person ? personName(person) : item.name, groupName: person ? personGroup(person) : item.groupName, bankCard, paymentStatus: 'pending', paidAt: null, paymentNote: '', residentSnapshot: person ? { personId: personId(person), name: personName(person), groupName: personGroup(person), bankCard } : item.residentSnapshot, createdAt: nowIso(now), updatedAt: nowIso(now) };
     });
     if (next.visualLayout) {
@@ -848,7 +870,9 @@
         return [original ? `${ids.get(original)}${key.slice(original.length)}` : key, value];
       }));
     }
-    delete next.workbenchDraft; next.residentSyncDecisions = {}; next.residentSyncResults = []; return next;
+    delete next.workbenchDraft;
+    delete next.duplicatePaymentReviews; // Each new batch requires its own duplicate-payment review.
+    next.residentSyncDecisions = {}; next.residentSyncResults = []; return next;
   }
 
   function disbursementBatchIssues(batch, personnel = []) {
@@ -920,7 +944,7 @@
     if (!name) throw new Error('请填写发放模板名称');
     const paper = text(value?.paper || 'A5').toUpperCase();
     if (!['A4', 'A5'].includes(paper)) throw new Error('打印纸张仅支持 A4 或 A5');
-    const rowsPerPage = Math.max(1, Math.min(50, Math.round(numberValue(value?.rowsPerPage || (paper === 'A5' ? 10 : 20)) || 10)));
+    const rowsPerPage = Math.max(1, Math.min(100, Math.round(numberValue(value?.rowsPerPage || (paper === 'A5' ? 10 : 20)) || 10)));
     const fields = normalizeTemplateFields(value?.fields);
     if (!fields.length) throw new Error('请至少保留一个自定义字段');
     return {
@@ -949,13 +973,13 @@
     return {
       id: id || identifier('disbursement-profile', now instanceof Date ? now.getTime() : Date.now()), templateKey, categoryId: text(value.categoryId),
       personId: person ? personId(person) : text(value.personId), name, groupName: person ? personGroup(person) : text(value.groupName),
-      role: text(value.role), responsibilityArea: text(value.responsibilityArea), bankCard: person ? (normalizeBankCard(value.bankCard) || defaultBankCard(person)) : normalizeBankCard(value.bankCard),
+      role: text(value.role), responsibilityArea: text(value.responsibilityArea), bankCard: person ? (normalizeBankCard(value.bankCard) || defaultBankCard(person, templateKey)) : normalizeBankCard(value.bankCard),
       standardCents: amountToCents(value.standard), active: value.active !== false, notes: text(value.notes),
       createdAt: nowIso(now), updatedAt: nowIso(now),
     };
   }
 
-  function templateItem(value, personnel = [], templateKey, { now = new Date(), id } = {}) {
+  function templateItem(value, personnel = [], templateKey, { now = new Date(), id, business } = {}) {
     const person = personnel.find((item) => personId(item) === text(value.personId));
     // 承包费台账已经用家庭编号和来源明细编号锁定每一户。同一个收款人可以
     // 代多个家庭收款，这些行必须分别保留，不能再按收款人同名误判为重复。
@@ -975,14 +999,14 @@
     if (value.finalAmount !== undefined && text(value.finalAmount) !== '' && finalAmountCents !== automaticAmountCents && !text(value.adjustmentReason)) throw new Error(`${name}的实发金额已手工调整，请填写调整原因`);
     return {
       id: id || identifier('template-item', now instanceof Date ? now.getTime() : Date.now()), personId: person ? personId(person) : text(value.personId),
-      recipientKind: person ? 'resident' : 'temporary', name, groupName: person ? personGroup(person) : text(value.groupName),
+      recipientKind: person ? 'resident' : 'temporary', name, groupName: text(value.groupName) || (person ? personGroup(person) : ''), groupUsage: text(value.groupUsage) || 'business', ...locations().groups(value),
       // Imported Excel details may contain an ID card before a resident is chosen.
       // Keep it with the draft so the completion step can match the resident safely.
       idCard: normalizedIdCard(value.idCard || value.id_card), phone: normalizedPhone(value.phone || value.mobile), bankName: text(value.bankName || value.bank),
       role: text(value.role), responsibilityArea: text(value.responsibilityArea), workDate: text(value.workDate), workItem: text(value.workItem),
-      bankCard: person ? (normalizeBankCard(value.bankCard) || defaultBankCard(person)) : normalizeBankCard(value.bankCard),
+      bankCard: person ? (normalizeBankCard(value.bankCard) || defaultBankCard(person, business||templateKey)) : normalizeBankCard(value.bankCard),
       unitPriceCents, quantity, deductionsCents, calculatedAmountCents, automaticAmountCents, amountCents: finalAmountCents,
-      adjustmentReason: text(value.adjustmentReason), residentSnapshot: person ? { personId: personId(person), name, groupName: personGroup(person), bankCard: normalizeBankCard(value.bankCard) || defaultBankCard(person) } : null,
+      adjustmentReason: text(value.adjustmentReason), residentSnapshot: person ? { personId: personId(person), name, groupName: personGroup(person), bankCard: normalizeBankCard(value.bankCard) || defaultBankCard(person, business||templateKey) } : null,
       customData: value.customData && typeof value.customData === 'object' ? structuredClone(value.customData) : {},
       contractFeeSourceItemId: text(value.contractFeeSourceItemId), householdId: text(value.householdId), householderName: text(value.householderName),
       contractFeeBaseAmountCents: Number(value.contractFeeBaseAmountCents || 0), contractFeeTailAmountCents: Number(value.contractFeeTailAmountCents || 0),
@@ -1006,7 +1030,8 @@
     return {
       paper: ['A4', 'A5'].includes(paper) ? paper : 'A5',
       orientation: text(value.orientation) === 'landscape' ? 'landscape' : 'portrait',
-      rowsPerPage: Math.max(1, Math.min(50, Math.round(numberValue(value.rowsPerPage || (paper === 'A4' ? 20 : 10)) || 10))),
+      paginationMode:['auto','manual'].includes(value.paginationMode)?value.paginationMode:paper==='A4'?'auto':'manual',
+      rowsPerPage: Math.max(1, Math.min(100, Math.round(numberValue(value.rowsPerPage || (paper === 'A4' ? 20 : 10)) || 10))),
       margins: normalizePrintMargins(value.margins),
     };
   }
@@ -1015,7 +1040,7 @@
     const templateKey = text(value.templateKey);
     if (!Object.values(DISBURSEMENT_TEMPLATE_KEYS).includes(templateKey) && !text(value.templateId)) throw new Error('请选择发放模板');
     const batchId = id || identifier('template-disbursement-batch', now instanceof Date ? now.getTime() : Date.now());
-    const items = (value.items || []).map((item, index) => templateItem(item, personnel, templateKey, { now, id: `${batchId}-item-${index + 1}` }));
+    const items = (value.items || []).map((item, index) => templateItem(item, personnel, templateKey, { now, business:value, id: `${batchId}-item-${index + 1}` }));
     if (!items.length) throw new Error('请至少添加一名收款人');
     return {
       id: batchId, categoryId: text(value.categoryId), categoryName: text(value.categoryName), templateKey, period: text(value.period), batchDate: text(value.batchDate),
@@ -1053,6 +1078,7 @@
   }
 
   function disbursementResidentSyncPlan(batch, personnel = [], resolutions = {}) {
+    const resolver=residentMatcher()?.resolver(personnel,personId);
     return (batch?.items || []).map((item) => {
       const rowId = text(item.id); const resolution = resolutions[rowId] || {}; const candidateId = text(resolution.personId || item.personId);
       const candidates = disbursementResidentCandidates(item, personnel);
@@ -1063,15 +1089,17 @@
       }
       const explicitPerson = personnel.find((entry) => personId(entry) === candidateId);
       const idCardMatch = candidates.find((candidate) => candidate.reason === '身份证号一致')?.person || null;
-      const person = explicitPerson || idCardMatch;
+      const automatic=resolver?.match({...item,personId:candidateId});
+      if(automatic?.status==='manual')return {itemId:rowId,status:'manual',reason:automatic.reason,candidates:automatic.candidates,item};
+      const person = automatic?.person || explicitPerson || idCardMatch;
       if (!person) {
         if (!text(item.name)) return { itemId: rowId, status: 'missing', reason: '缺少姓名，不能新建居民档案', candidates, item };
-        if (candidates.length) return { itemId: rowId, status: 'manual', reason: '存在同名居民，请确认关联已有档案或新增居民', candidates, item };
+        if (candidates.length&&!automatic) return { itemId: rowId, status: 'manual', reason: '存在同名居民，请确认关联已有档案或新增居民', candidates, item };
         return { itemId: rowId, status: 'create', reason: '未找到居民档案，将在发放完成时新增；身份证号可后续补充', candidates, item };
       }
-      const incomingCard = normalizeBankCard(item.bankCard); const existingCard = defaultBankCard(person);
+      const incomingCard = normalizeBankCard(item.bankCard); const existingCard = defaultBankCard(person,batch)||defaultBankCard(person);
       const requested = text(resolution.bankCardDecision);
-      const decision = requested === 'sync' ? 'default' : (requested || (incomingCard && !existingCard ? 'default' : ''));
+      const decision = requested === 'sync' ? 'default' : (requested || (incomingCard && !existingCard ? 'default' : incomingCard&&existingCard&&incomingCard!==existingCard?'add':''));
       if (incomingCard && existingCard && incomingCard !== existingCard && !['once', 'add', 'default'].includes(decision)) return { itemId: rowId, status: 'manual', reason: '银行卡与居民默认卡不同，请选择仅本次使用、新增为备用卡或设为默认卡', personId: personId(person), person, item };
       const status = incomingCard && existingCard && incomingCard !== existingCard ? (decision === 'default' ? 'update-default-card' : (decision === 'add' ? 'add-backup-card' : 'once-only')) : 'matched';
       return { itemId: rowId, status, personId: personId(person), person, item, bankCardDecision: decision || 'default' };
@@ -1114,7 +1142,12 @@
       }
       const conflicts = [];
       const compare = (field, existing, incoming) => { if (text(existing) && text(incoming) && text(existing) !== text(incoming)) conflicts.push({ field, residentValue: text(existing), disbursementValue: text(incoming) }); };
-      compare('姓名', personName(person), item.name); compare("居民组", personGroup(person), item.groupName);
+      compare('姓名', personName(person), item.name);
+      const incomingGroups = locations().groups(item);
+      const existingGroups = locations().groups(person);
+      for (const definition of locations().policy.groupUsages.filter((entry) => entry.key !== 'business')) {
+        compare(definition.label, existingGroups[definition.field], incomingGroups[definition.field]);
+      }
       const existingId = normalizedIdCard(person.id_card || person.idCard); if (existingId && idCard && existingId !== idCard) conflicts.push({ field: '身份证号', residentValue: existingId, disbursementValue: idCard });
       compare('手机号', residentPhone(person), normalizedPhone(item.phone));
       const incomingCard = normalizeBankCard(item.bankCard); const cards = bankAccounts(person); const hasIncomingCard = incomingCard && cards.some((account) => normalizeBankCard(account.cardNumber) === incomingCard);
@@ -1130,7 +1163,7 @@
       if (!text(value) || (text(person[key] || aliases.map((alias) => person[alias]).find((entry) => text(entry))) && !adopt)) return;
       if (text(person[key]) !== text(value)) { person[key] = text(value); changedFields.push(key); }
     };
-    fill('name', item.name, ['person_name', 'resident_name']); fill('village_group', item.groupName, ['villageGroup', 'group', 'group_name']); fill('phone', normalizedPhone(item.phone), ['mobile', 'mobile_phone']);
+    fill('name', item.name, ['person_name', 'resident_name']); for (const def of locations().policy.groupUsages.filter((entry) => entry.key !== 'business')) fill(def.field, locations().groups(item)[def.field], [def.field === 'registeredGroup' ? 'registered_group' : 'residential_community']); if (normalizedPhone(item.phone) && (!residentPhone(person) || adopt)) { person.phone = normalizedPhone(item.phone); changedFields.push('phone'); }
     const idCard = normalizedIdCard(item.idCard); if (idCard && (!normalizedIdCard(person.id_card || person.idCard) || adopt) && normalizedIdCard(person.id_card || person.idCard) !== idCard) { person.id_card = idCard; person.idCard = idCard; changedFields.push('idCard'); }
     const card = normalizeBankCard(item.bankCard); const knownAccount = card && bankAccounts(person).find((account) => normalizeBankCard(account.cardNumber) === card);
     if (card && (!defaultBankCard(person) || adopt)) {
@@ -1193,7 +1226,7 @@
       const item = nextBatch.items.find((row) => text(row.id) === entry.itemId); let person = nextPersonnel.find((row) => personId(row) === entry.personId);
       if (entry.status === 'create' && item) {
         createdSerial += 1;
-        person = { id: `personnel-disbursement-${now instanceof Date ? now.getTime() : Date.now()}-${createdSerial}`, created_at: nowIso(now), identityStatus: '待补充' };
+        person = { id: identifier('personnel-disbursement',now instanceof Date?now.getTime():Date.now()), created_at: nowIso(now), identityStatus: '待补充',registry_type:'待核实',registry_status:'待完善',include_in_pop:false };
         fillResidentFromDisbursement(person, item, nextBatch, now);
         nextPersonnel.push(person);
       }
@@ -1219,7 +1252,7 @@
     const explicitPerson = deferred ? null : personnel.find((person) => personId(person) === text(value.personId));
     const candidates = deferred ? [] : (explicitPerson ? [explicitPerson] : (idCard ? personnel.filter((person) => text(person.id_card || person.idCard).toUpperCase() === idCard) : personnel.filter((person) => personGroup(person) === text(value.groupName || value.group) && personName(person) === text(value.name))));
     const person = candidates.length === 1 ? candidates[0] : null;
-    const name = person ? personName(person) : text(value.name);
+    const name = text(value.name) || (person ? personName(person) : '');
     if (!name) throw new Error('补贴记录必须填写姓名');
     const eligibleArea = numberValue(value.eligibleArea ?? value.eligible_area ?? value.area);
     const standardCents = value.standardCents === undefined ? amountToCents(value.standard ?? value.unitPrice ?? 0) : Number(value.standardCents || 0);
@@ -1227,10 +1260,10 @@
     const amountCents = value.amount === undefined || text(value.amount) === '' ? calculatedAmountCents : amountToCents(value.amount);
     return {
       id: id || identifier('farmland-subsidy-record', now instanceof Date ? now.getTime() : Date.now()), personId: person ? personId(person) : text(value.personId),
-      matchStatus: person ? 'matched' : (candidates.length > 1 ? 'ambiguous' : 'missing'), associationStatus: person ? 'matched' : (text(value.associationStatus) === 'deferred' ? 'deferred' : 'pending'), associationNote: text(value.associationNote), name, groupName: person ? personGroup(person) : text(value.groupName || value.group),
-      category: text(value.category) === 'village_cadre' ? 'village_cadre' : 'household', idCard, bankName: text(value.bankName || value.bank), bankCard: normalizeBankCard(value.bankCard || value.cardNumber),
+      matchStatus: person ? 'matched' : (candidates.length > 1 ? 'ambiguous' : 'missing'), associationStatus: person ? 'matched' : (text(value.associationStatus) === 'deferred' ? 'deferred' : 'pending'), associationNote: text(value.associationNote), name, groupName: text(value.groupName || value.group || value.businessGroupName || value.registeredGroup || value.residentialCommunity), groupUsage: text(value.groupUsage) || 'legacy', ...locations().groups(value),
+      category: text(value.category) === 'village_cadre' ? 'village_cadre' : 'household', idCard, bankName: text(value.bankName || value.bank), bankCard: normalizeBankCard(value.bankCard || value.cardNumber) || (person?defaultBankCard(person,'subsidy'):''),
       ownershipArea: numberValue(value.ownershipArea ?? value.ownership_area ?? eligibleArea), excludedArea: numberValue(value.excludedArea ?? value.excluded_area ?? 0), eligibleArea,
-      standardCents, calculatedAmountCents, amountCents, phone: text(value.phone), remark: text(value.remark), adjustmentReason: text(value.adjustmentReason),
+      standardCents, calculatedAmountCents, amountCents, phone: normalizedPhone(value.phone), remark: text(value.remark), adjustmentReason: text(value.adjustmentReason),
       createdAt: nowIso(now), updatedAt: nowIso(now),
     };
   }
@@ -1238,13 +1271,48 @@
   function createFarmlandSubsidyLedger(value, { personnel = [], now = new Date(), id } = {}) {
     if (!text(value.year)) throw new Error('请填写补贴年度');
     const ledgerId = id || identifier('farmland-subsidy-ledger', now instanceof Date ? now.getTime() : Date.now());
-    const records = (value.records || []).map((item, index) => normalizedSubsidyRecord(item, personnel, { now, id: `${ledgerId}-record-${index + 1}` }));
+    const records = (value.records || []).map((item, index) => normalizedSubsidyRecord({ ...item, groupUsage: item.groupUsage || value.groupUsage }, personnel, { now, id: `${ledgerId}-record-${index + 1}` }));
     if (!records.length) throw new Error('年度补贴台账至少需要一条记录');
-    return { id: ledgerId, year: text(value.year), villageName: text(value.villageName), streetName: text(value.streetName), status: 'draft', records, corrections: [], createdAt: nowIso(now), updatedAt: nowIso(now) };
+    return { id: ledgerId, year: text(value.year), villageName: text(value.villageName), streetName: text(value.streetName), groupUsage: text(value.groupUsage) || 'legacy', status: 'draft', records, corrections: [], createdAt: nowIso(now), updatedAt: nowIso(now) };
+  }
+
+  function isFarmlandSubsidyRecycled(value) { return Boolean(value?.recycleInfo?.deletedAt); }
+
+  function activeFarmlandSubsidyRecords(ledger) {
+    return isFarmlandSubsidyRecycled(ledger) ? [] : (ledger?.records || []).filter((record) => !isFarmlandSubsidyRecycled(record));
+  }
+
+  function assertActiveFarmlandSubsidyLedger(ledger) {
+    if (!ledger) throw new Error('未找到年度补贴台账');
+    if (isFarmlandSubsidyRecycled(ledger)) throw new Error('该台账已移入回收站，请先恢复');
+  }
+
+  function assertFarmlandSubsidyYearAvailable(ledgers, year, exceptId = '') {
+    if ((ledgers || []).some((item) => item.id !== exceptId && !isFarmlandSubsidyRecycled(item) && text(item.year) === text(year))) throw new Error(`${year} 年已有有效补贴台账，请先处理现有台账，不会覆盖已有资料`);
+  }
+
+  function changeFarmlandSubsidyRecycle(ledger, { recordId = '', restore = false, reason, operator } = {}, { now = new Date(), ledgers = [] } = {}) {
+    if (!ledger) throw new Error('未找到年度补贴台账');
+    if (!text(reason) || text(reason).length > 500) throw new Error('请填写操作原因（1–500 字）');
+    if (!text(operator)) throw new Error('未确认操作账号，请重新打开台账');
+    if (recordId) assertActiveFarmlandSubsidyLedger(ledger);
+    const target = recordId ? (ledger.records || []).find((record) => record.id === recordId) : ledger;
+    if (!target) throw new Error('未找到补贴明细');
+    if (restore !== isFarmlandSubsidyRecycled(target)) throw new Error(restore ? '该项目不在回收站，不能重复恢复' : '该项目已在回收站，不能重复移入');
+    if (restore && !recordId) assertFarmlandSubsidyYearAvailable(ledgers, ledger.year, ledger.id);
+    const next = structuredClone(ledger);
+    const nextTarget = recordId ? next.records.find((record) => record.id === recordId) : next;
+    nextTarget.recycleInfo = restore ? null : { deletedAt: nowIso(now), reason: text(reason), operator: text(operator) };
+    nextTarget.updatedAt = nowIso(now); next.updatedAt = nowIso(now);
+    next.recycleHistory = [...(next.recycleHistory || []), {
+      id: identifier('subsidy-recycle'), action: restore ? 'restore' : 'recycle', scope: recordId ? 'record' : 'ledger',
+      recordId: text(recordId), recordName: recordId ? text(target.name) : '', reason: text(reason), operator: text(operator), operatedAt: nowIso(now),
+    }];
+    return next;
   }
 
   function summarizeFarmlandSubsidyLedger(ledger) {
-    const records = ledger?.records || []; const groupTotals = {};
+    const records = activeFarmlandSubsidyRecords(ledger); const groupTotals = {};
     for (const record of records) {
       const group = record.groupName || '未分组';
       const total = groupTotals[group] || { householdCount: 0, ownershipArea: 0, excludedArea: 0, eligibleArea: 0, amountCents: 0 };
@@ -1256,15 +1324,17 @@
   }
 
   function validateFarmlandSubsidyLedger(ledger) {
-    const errors = [];
-    for (const record of ledger?.records || []) {
-      if (record.matchStatus !== 'matched') errors.push(`${record.name}${record.associationStatus === 'deferred' ? '暂不关联居民档案' : '尚未关联居民档案'}`);
-      if (!text(record.idCard)) errors.push(`${record.name}缺少身份证号`);
-      if (!normalizeBankCard(record.bankCard)) errors.push(`${record.name}缺少一卡通号`);
-      if (text(record.residentSyncStatus) !== 'synced') errors.push(`${record.name}居民资料尚未同步`);
-      if (Number(record.amountCents) !== Number(record.calculatedAmountCents) && !text(record.adjustmentReason)) errors.push(`${record.name}调整金额后必须填写原因`);
+    const errors = []; const pendingIds = new Set(); let dataReviewCount = 0;
+    for (const [index, record] of activeFarmlandSubsidyRecords(ledger).entries()) {
+      const add = (message) => { errors.push(message); pendingIds.add(record.id || index); };
+      if (record.residentDataReview?.status === 'pending') { dataReviewCount += 1; pendingIds.add(record.id || index); }
+      if (record.matchStatus !== 'matched') add(`${record.name}${record.associationStatus === 'deferred' ? '暂不关联居民档案' : '尚未关联居民档案'}`);
+      if (!text(record.idCard)) add(`${record.name}缺少身份证号`);
+      if (!normalizeBankCard(record.bankCard)) add(`${record.name}缺少一卡通号`);
+      if (text(record.residentSyncStatus) !== 'synced') add(`${record.name}居民资料尚未同步`);
+      if (Number(record.amountCents) !== Number(record.calculatedAmountCents) && !text(record.adjustmentReason)) add(`${record.name}调整金额后必须填写原因`);
     }
-    return { ok: errors.length === 0, errors, ...summarizeFarmlandSubsidyLedger(ledger) };
+    return { ok: errors.length === 0, errors, dataReviewCount, pendingRecordCount: pendingIds.size, ...summarizeFarmlandSubsidyLedger(ledger) };
   }
 
   function farmlandSubsidyPersonCandidates(record, personnel = []) {
@@ -1281,8 +1351,8 @@
   }
 
   function normalizedIdCard(value) { return text(value).replace(/\s/gu, '').toUpperCase(); }
-  function normalizedPhone(value) { return text(value).replace(/[\s-]/gu, ''); }
-  function residentPhone(person) { return normalizedPhone(person?.phone || person?.mobile || person?.mobile_phone); }
+  function normalizedPhone(value) { return locations().phone(value); }
+  function residentPhone(person) { return locations().residentPhone(person); }
   function residentBankName(person, cardNumber = '') {
     const card = normalizeBankCard(cardNumber);
     const accounts = bankAccounts(person); const account = card ? (accounts.find((item) => normalizeBankCard(item.cardNumber) === card) || accounts[0]) : accounts[0];
@@ -1298,30 +1368,53 @@
     };
   }
 
-  function subsidyResidentImportPlan(ledger, selectedRecordIds = [], personnel = []) {
+  function subsidyResidentImportPlan(ledger, selectedRecordIds = [], personnel = [], { strict = false, allowDifferences = false, includeSynced = false } = {}) {
     const selectedIds = new Set((selectedRecordIds || []).map(text).filter(Boolean));
-    const records = (ledger?.records || []).filter((record) => selectedIds.has(text(record.id)) && text(record.residentSyncStatus) !== 'synced');
+    const activeRecords = activeFarmlandSubsidyRecords(ledger), occurrences = new Map(), peopleByCard = new Map();
+    for (const record of activeRecords) { const card = normalizedIdCard(record.idCard); occurrences.set(card, (occurrences.get(card) || 0) + 1); }
+    for (const person of personnel) { const card = normalizedIdCard(person.id_card || person.idCard); if (!peopleByCard.has(card)) peopleByCard.set(card, []); peopleByCard.get(card).push(person); }
+    const records = activeRecords.filter((record) => selectedIds.has(text(record.id)) && (includeSynced || text(record.residentSyncStatus) !== 'synced'));
     return records.map((record) => {
       const idCard = normalizedIdCard(record.idCard);
       if (!idCard) return { recordId: record.id, status: 'manual', reason: '缺少身份证号，不能自动导入', record };
-      const matches = (personnel || []).filter((person) => normalizedIdCard(person.id_card || person.idCard) === idCard);
+      if (strict) {
+        const identity = subsidyIdentity || root.CommunityIdentityCard;
+        const validation = identity?.validate(idCard);
+        if (!validation?.valid) return { recordId: record.id, status: 'manual', reason: `身份证号需核实：${validation?.reason || '校验组件未加载'}`, record };
+        if (text(record.associationStatus) === 'deferred') return { recordId: record.id, status: 'manual', reason: '已暂缓关联，需人工核实后继续', record };
+        if (occurrences.get(idCard) > 1) return { recordId: record.id, status: 'manual', reason: '补贴表中身份证号重复，请核对原表', record };
+      }
+      const matches = peopleByCard.get(idCard) || [];
       if (matches.length > 1) return { recordId: record.id, status: 'manual', reason: '居民档案中身份证号重复', record };
       if (!matches.length) {
         if (!text(record.name)) return { recordId: record.id, status: 'manual', reason: '缺少姓名，不能新建居民档案', record };
+        if (strict && !text(record.groupName)) return { recordId: record.id, status: 'manual', reason: '缺少组别，请核实后再新增居民', record };
+        if (strict && personnel.some((person) => personName(person) === text(record.name) && !normalizedIdCard(person.id_card || person.idCard))) return { recordId: record.id, status: 'manual', reason: '居民库存在同名但未填身份证的档案，请先核实，避免重复新增', record };
         return { recordId: record.id, status: 'create', reason: '未找到同身份证居民，将新建档案', record };
       }
       const person = matches[0]; const nameConflict = text(personName(person)) && text(record.name) && text(personName(person)) !== text(record.name);
-      const groupConflict = text(personGroup(person)) && text(record.groupName) && text(personGroup(person)) !== text(record.groupName);
+      if (includeSynced && record.residentSyncStatus === 'synced' && text(record.personId) !== personId(person)) return { recordId: record.id, status: 'manual', reason: '居民关联已变化，请人工核实', record };
+      if (strict && (!text(personName(person)) || !text(record.name))) return { recordId: record.id, status: 'manual', reason: '姓名缺失，需核实身份后关联', record, personId: personId(person) };
       const conflicts = [];
       if (nameConflict) conflicts.push({ field: '姓名', residentValue: personName(person), subsidyValue: text(record.name) });
-      if (groupConflict) conflicts.push({ field: "居民组", residentValue: personGroup(person), subsidyValue: text(record.groupName) });
+      if (strict) {
+        const source = locations().groups(record);
+        for (const def of locations().policy.groupUsages.filter((item) => item.key !== 'business')) {
+          const oldValue = text(person[def.field] || person[def.field === 'registeredGroup' ? 'registered_group' : 'residential_community']);
+          if (oldValue && source[def.field] && oldValue !== source[def.field]) conflicts.push({ field: def.label, residentValue: oldValue, subsidyValue: source[def.field] });
+        }
+      } else if (text(personGroup(person)) && text(record.groupName) && text(personGroup(person)) !== text(record.groupName)) conflicts.push({ field: '居民组', residentValue: personGroup(person), subsidyValue: text(record.groupName) });
       const incomingPhone = normalizedPhone(record.phone); const currentPhone = residentPhone(person);
       if (incomingPhone && currentPhone && incomingPhone !== currentPhone) conflicts.push({ field: '手机号', residentValue: currentPhone, subsidyValue: incomingPhone });
       const incomingCard = normalizeBankCard(record.bankCard); const accounts = bankAccounts(person); const hasIncomingCard = incomingCard && accounts.some((item) => normalizeBankCard(item.cardNumber) === incomingCard);
+      if (strict && incomingCard && accounts.some((item) => normalizeBankCard(item.cardNumber) === incomingCard && !isCurrentBankAccount(item))) conflicts.push({ field: '银行卡状态', residentValue: '历史或停用卡', subsidyValue: incomingCard });
       if (incomingCard && accounts.length && !hasIncomingCard) conflicts.push({ field: '银行卡号', residentValue: accounts.map((item) => normalizeBankCard(item.cardNumber)).join('、'), subsidyValue: incomingCard });
       const incomingBankName = text(record.bankName); const currentBankName = residentBankName(person, incomingCard);
       if (incomingBankName && currentBankName && incomingBankName !== currentBankName) conflicts.push({ field: '开户行', residentValue: currentBankName, subsidyValue: incomingBankName });
-      if (conflicts.length) return { recordId: record.id, status: 'manual', reason: conflicts.map((item) => `${item.field}与居民档案不一致`).join('；'), conflicts, record, personId: personId(person) };
+      if (conflicts.length) {
+        const canAssociate = allowDifferences && !nameConflict;
+        return { recordId: record.id, status: canAssociate ? 'merge' : 'manual', reason: `${canAssociate ? '身份一致，先关联并保留原资料；' : ''}${conflicts.map((item) => `${item.field}与居民档案不一致`).join('；')}`, conflicts, record, personId: personId(person) };
+      }
       return { recordId: record.id, status: 'merge', reason: '身份证号一致，只补充居民档案空白信息', record, personId: personId(person) };
     });
   }
@@ -1335,32 +1428,40 @@
     person.importSources = sources;
   }
 
-  function fillResidentFromSubsidy(person, record, ledger, now) {
+  function fillResidentFromSubsidy(person, record, ledger, now, { preserveDifferences = [], typedGroups = false } = {}) {
+    const preserve = new Set(preserveDifferences.map((item) => item.field));
+    const present = value => value !== null && value !== undefined && (typeof value !== 'string' || value.trim() !== '');
     const changedFields = []; const fill = (key, value, aliases = []) => {
-      if (!text(value) || text(person[key] || aliases.map((alias) => person[alias]).find((item) => text(item)))) return;
+      if (!text(value) || [person[key], ...aliases.map((alias) => person[alias])].some(present)) return;
       person[key] = text(value); changedFields.push(key);
     };
     fill('name', record.name, ['person_name', 'resident_name']);
-    fill('village_group', record.groupName, ['villageGroup', 'group', 'group_name']);
+    if (typedGroups) {
+      const source = locations().groups(record);
+      for (const def of locations().policy.groupUsages.filter((item) => item.key !== 'business')) if (!preserve.has(def.label)) fill(def.field, source[def.field], [def.field === 'registeredGroup' ? 'registered_group' : 'residential_community']);
+    } else if (!preserve.has('居民组')) fill('village_group', record.groupName, ['villageGroup', 'group', 'group_name']);
     fill('village_name', ledger?.villageName, ['villageName']);
-    fill('phone', record.phone, ['mobile', 'mobile_phone']);
+    if (!preserve.has('手机号') && normalizedPhone(record.phone) && !residentPhone(person)) { person.phone = normalizedPhone(record.phone); changedFields.push('phone'); }
     if (!normalizedIdCard(person.id_card || person.idCard)) { person.id_card = normalizedIdCard(record.idCard); person.idCard = normalizedIdCard(record.idCard); changedFields.push('idCard'); }
-    const card = normalizeBankCard(record.bankCard); const knownAccount = card && bankAccounts(person).find((item) => normalizeBankCard(item.cardNumber) === card);
+    const preserveCard = preserve.has('银行卡号') || preserve.has('银行卡状态');
+    const card = preserveCard ? '' : normalizeBankCard(record.bankCard); const knownAccount = card && bankAccounts(person).find((item) => normalizeBankCard(item.cardNumber) === card);
+    const bankName = preserveCard || preserve.has('开户行') ? '' : text(record.bankName);
     if (card && !defaultBankCard(person)) {
       setDefaultBankCard(person, card, { source: 'farmland-subsidy-import', now });
       const account = bankAccounts(person).find((item) => normalizeBankCard(item.cardNumber) === card);
-      if (account && text(record.bankName)) account.bankName = text(record.bankName);
-      if (text(record.bankName)) person.bank_name = text(record.bankName);
+      if (account && bankName) account.bankName = bankName;
+      if (bankName && !present(person.bank_name) && !present(person.bankName)) person.bank_name = bankName;
       changedFields.push('bankCard');
-    } else if (knownAccount && !text(knownAccount.bankName) && text(record.bankName)) { knownAccount.bankName = text(record.bankName); if (!text(person.bank_name || person.bankName)) person.bank_name = text(record.bankName); changedFields.push('bankName'); }
-    else if (!text(person.bank_name || person.bankName) && text(record.bankName)) { person.bank_name = text(record.bankName); changedFields.push('bankName'); }
+    } else if (knownAccount && !present(knownAccount.bankName) && bankName) { knownAccount.bankName = bankName; if (!present(person.bank_name) && !present(person.bankName)) person.bank_name = bankName; changedFields.push('bankName'); }
+    else if (!present(person.bank_name) && !present(person.bankName) && bankName) { person.bank_name = bankName; changedFields.push('bankName'); }
     appendSubsidyResidentHistory(person, subsidyResidentImportHistory(record, ledger, now));
     person.updated_at = nowIso(now);
     return changedFields;
   }
 
-  function importFarmlandSubsidyResidents({ ledger, selectedRecordIds = [], personnel = [] } = {}, { now = new Date() } = {}) {
-    const nextLedger = structuredClone(ledger); const nextPersonnel = structuredClone(personnel || []); const plan = subsidyResidentImportPlan(nextLedger, selectedRecordIds, nextPersonnel);
+  function importFarmlandSubsidyResidents({ ledger, selectedRecordIds = [], personnel = [] } = {}, { now = new Date(), strict = false, allowDifferences = false, includeSynced = false } = {}) {
+    assertActiveFarmlandSubsidyLedger(ledger);
+    const nextLedger = structuredClone(ledger); const nextPersonnel = structuredClone(personnel || []); const plan = subsidyResidentImportPlan(nextLedger, selectedRecordIds, nextPersonnel, { strict, allowDifferences, includeSynced });
     const results = []; let serial = 0;
     for (const item of plan) {
       if (item.status === 'manual') { results.push(item); continue; }
@@ -1369,9 +1470,19 @@
       else {
         serial += 1;
         person = { id: `personnel-subsidy-${now instanceof Date ? now.getTime() : Date.now()}-${serial}`, created_at: nowIso(now) };
+        if (strict) {
+          const identity = (subsidyIdentity || root.CommunityIdentityCard)?.validate(item.record.idCard);
+          if (identity?.valid) { person.gender = identity.gender; person.birth_date = identity.birthDate; }
+        }
         nextPersonnel.push(person);
       }
-      const changedFields = fillResidentFromSubsidy(person, record, nextLedger, now);
+      const changedFields = fillResidentFromSubsidy(person, record, nextLedger, now, { preserveDifferences: allowDifferences ? item.conflicts || [] : [], typedGroups: strict });
+      if (allowDifferences && record.residentDataReview?.status === 'pending' && JSON.stringify(record.residentDataReview.conflicts) !== JSON.stringify(item.conflicts || [])) {
+        const previous = { ...structuredClone(record.residentDataReview), status: 'auto_rechecked', resolvedAt: nowIso(now), operator: '系统自动核对', reason: '电话占位值按空值补充；分组按各自用途核对，原值与原始差异保留' };
+        record.residentDataReviewHistory = [...(record.residentDataReviewHistory || []), previous];
+        record.residentDataReview = { ...previous, status: 'auto_resolved', conflicts: [] };
+      }
+      if (allowDifferences && item.conflicts?.length) record.residentDataReview = { status: 'pending', personId: personId(person), conflicts: structuredClone(item.conflicts), detectedAt: nowIso(now) };
       record.personId = personId(person); record.matchStatus = 'matched'; record.associationStatus = 'matched'; record.residentSyncStatus = 'synced'; record.associationNote = '由地力补贴批量导入居民档案并自动关联'; record.updatedAt = nowIso(now);
       results.push({ ...item, personId: personId(person), changedFields, status: item.status === 'create' ? 'created' : 'merged' });
     }
@@ -1380,13 +1491,33 @@
     return { ledger: nextLedger, personnel: nextPersonnel, results, summary };
   }
 
+  function autoAssociateFarmlandSubsidyResidents(ledger, personnel = [], { now = new Date() } = {}) {
+    assertActiveFarmlandSubsidyLedger(ledger);
+    const plan = subsidyAutoAssociationPlan(ledger, personnel);
+    const ids = plan.filter((item) => item.status === 'merge').map((item) => item.recordId);
+    if (!ids.length) return { ledger, personnel, results: [], summary: { created: 0, merged: 0, manual: 0 } };
+    const result = importFarmlandSubsidyResidents({ ledger, personnel, selectedRecordIds: ids }, { now, strict: true, allowDifferences: true, includeSynced: true });
+    for (const item of result.results) {
+      const record = result.ledger.records.find((entry) => entry.id === item.recordId);
+      record.associationNote = record.residentDataReview?.status === 'pending' ? '身份证和姓名一致，已自动关联；资料差异待核对，保留居民原值' : '身份证唯一且姓名一致，自动关联并只补空白';
+    }
+    return result;
+  }
+
+  function subsidyAutoAssociationPlan(ledger, personnel = []) {
+    const records = activeFarmlandSubsidyRecords(ledger).filter((record) => record.residentSyncStatus !== 'synced' || record.residentDataReview?.status === 'pending');
+    return subsidyResidentImportPlan(ledger, records.map((record) => record.id), personnel, { strict: true, allowDifferences: true, includeSynced: true }).filter((item) => item.record.residentSyncStatus !== 'synced' || JSON.stringify(item.conflicts || []) !== JSON.stringify(item.record.residentDataReview?.conflicts || []));
+  }
+
   function resolveFarmlandSubsidyResidentConflict({ ledger, recordId, personId: selectedPersonId, personnel = [], resolution = 'keep' } = {}, { now = new Date() } = {}) {
+    assertActiveFarmlandSubsidyLedger(ledger);
     const nextLedger = structuredClone(ledger); const nextPersonnel = structuredClone(personnel || []);
     const record = (nextLedger?.records || []).find((item) => text(item.id) === text(recordId));
     const person = nextPersonnel.find((item) => personId(item) === text(selectedPersonId));
     if (!record) throw new Error('未找到补贴记录');
+    if (isFarmlandSubsidyRecycled(record)) throw new Error('该补贴明细已移入回收站，请先恢复');
     if (!person) throw new Error('未找到确认关联的居民档案');
-    const changedFields = fillResidentFromSubsidy(person, record, nextLedger, now);
+    const changedFields = fillResidentFromSubsidy(person, record, nextLedger, now, { typedGroups: true });
     if (resolution === 'adopt') {
       const phone = normalizedPhone(record.phone); if (phone && residentPhone(person) !== phone) { person.phone = phone; changedFields.push('phone'); }
       const card = normalizeBankCard(record.bankCard);
@@ -1403,21 +1534,164 @@
   }
 
   function subsidyRecordsNeedingResidentSync(ledger) {
-    return (ledger?.records || []).filter((record) => record.matchStatus !== 'matched' || text(record.residentSyncStatus) !== 'synced');
+    return activeFarmlandSubsidyRecords(ledger).filter((record) => record.matchStatus !== 'matched' || text(record.residentSyncStatus) !== 'synced' || record.residentDataReview?.status === 'pending');
   }
 
-  function correctFarmlandSubsidyRecord(ledger, recordId, value, { personnel = [], now = new Date() } = {}) {
-    if (!text(value.correctionReason)) throw new Error('更正补贴数据必须填写原因');
-    const current = (ledger?.records || []).find((item) => item.id === recordId);
-    if (!current) throw new Error('未找到补贴记录');
-    const next = structuredClone(ledger); const index = next.records.findIndex((item) => item.id === recordId);
-    const replacement = normalizedSubsidyRecord({ ...current, ...value }, personnel, { now, id: current.id }); replacement.createdAt = current.createdAt;
-    next.records.splice(index, 1, replacement); next.status = 'correcting'; next.updatedAt = nowIso(now);
-    next.corrections.push({ id: identifier('farmland-subsidy-correction', now instanceof Date ? now.getTime() : Date.now()), recordId, reason: text(value.correctionReason), before: current, after: replacement, correctedAt: nowIso(now) });
+  function completeFarmlandSubsidyDataReview(ledger, recordId, { reason, operator } = {}, { now = new Date() } = {}) {
+    assertActiveFarmlandSubsidyLedger(ledger);
+    if (!text(reason) || text(reason).length > 500) throw new Error('请填写核对说明（1–500 字）');
+    if (!text(operator)) throw new Error('未确认核对账号，请重新打开');
+    const record = activeFarmlandSubsidyRecords(ledger).find((item) => item.id === recordId);
+    if (!record || record.residentDataReview?.status !== 'pending') throw new Error('未找到待核对差异，可能已被其他操作处理');
+    if (record.residentSyncStatus !== 'synced' || !text(record.personId) || record.personId !== record.residentDataReview.personId) throw new Error('居民关联已变化，请先核实身份');
+    const next = structuredClone(ledger), target = next.records.find((item) => item.id === recordId);
+    target.residentDataReview = { ...target.residentDataReview, status: 'kept', reason: text(reason), operator: text(operator), resolvedAt: nowIso(now) };
+    target.residentDataReviewHistory = [...(target.residentDataReviewHistory || []), structuredClone(target.residentDataReview)];
+    target.updatedAt = nowIso(now); next.updatedAt = nowIso(now);
     return next;
   }
 
+  function correctFarmlandSubsidyRecord(ledger, recordId, value, { personnel = [], now = new Date() } = {}) {
+    assertActiveFarmlandSubsidyLedger(ledger);
+    if (!text(value.correctionReason)) throw new Error('更正补贴数据必须填写原因');
+    const current = (ledger?.records || []).find((item) => item.id === recordId);
+    if (!current) throw new Error('未找到补贴记录');
+    if (isFarmlandSubsidyRecycled(current)) throw new Error('该补贴明细已移入回收站，请先恢复');
+    const next = structuredClone(ledger); const index = next.records.findIndex((item) => item.id === recordId);
+    const replacement = { ...structuredClone(current), ...normalizedSubsidyRecord({ ...current, ...value }, personnel, { now, id: current.id }) }; replacement.createdAt = current.createdAt;
+    next.records.splice(index, 1, replacement); next.status = 'correcting'; next.updatedAt = nowIso(now);
+    next.corrections = [...(next.corrections || []), { id: identifier('farmland-subsidy-correction', now instanceof Date ? now.getTime() : Date.now()), recordId, reason: text(value.correctionReason), before: structuredClone(current), after: structuredClone(replacement), correctedAt: nowIso(now) }];
+    return next;
+  }
+
+  // Each scheme owns its basis; shared rosters are explicit, versioned suggestions.
+  function contractFeeCommonRosters(plans) {
+    const latest = new Map();
+    for (const plan of plans || []) for (const group of plan.groups || []) {
+      const roster = group.allocationMeta?.commonRoster;
+      if (roster && (!latest.has(group.groupName) || roster.at > latest.get(group.groupName).at)) latest.set(group.groupName, structuredClone(roster));
+    }
+    return latest;
+  }
+  function contractFeeUseRoster(group, roster) {
+    const next = structuredClone(group);
+    next.items = roster.items.map((item, i) => ({ ...structuredClone(item), id: `${next.id}-roster-${i}`, fixedAmountCents: 0, finalAmountCents: 0, manualAmount: false }));
+    next.fieldDefinitions = structuredClone(roster.fieldDefinitions); next.basisFieldId = roster.basisFieldId; next.allocationType = roster.allocationType;
+    next.tailRecipientItemId = ''; next.expectedBasisTotal = null;
+    return next;
+  }
+  function contractFeePublishRoster(group, { date = '', reason = '', now = new Date() } = {}) {
+    if (!text(reason)) throw Error('请填写更新常用名册的说明');
+    const next = structuredClone(group); next.allocationMeta ||= {};
+    next.allocationMeta.commonRosterHistory=[...(next.allocationMeta.commonRosterHistory||[]),...(next.allocationMeta.commonRoster?[structuredClone(next.allocationMeta.commonRoster)]:[])];
+    next.allocationMeta.commonRoster = { at: nowIso(now), date, reason, items: structuredClone(group.items), fieldDefinitions: structuredClone(group.fieldDefinitions), basisFieldId: group.basisFieldId, allocationType: group.allocationType };
+    return next;
+  }
+  function contractFeeRecordChanges(before, next, { date = '', reason = '', now = new Date() } = {}) {
+    const result = structuredClone(next), changes = [];
+    for (const g of result.groups) {
+      const old = before?.groups?.find(x => x.id === g.id);
+      for (const row of g.items) {
+        const previous = old?.items?.find(x => x.householdId === row.householdId);
+        for (const key of ['population', 'acreage']) if (previous && Number(previous[key]) !== Number(row[key])) changes.push({ groupName: g.groupName, householdId: row.householdId, name: row.householderName, field: key, before: previous[key], after: row[key], date, reason, at: nowIso(now) });
+      }
+    }
+    if (changes.length && !text(reason)) throw Error('人口或亩数已变化，请填写核定说明');
+    result.allocationMeta ||= {}; result.allocationMeta.changes = [...(before?.allocationMeta?.changes || []), ...changes]; return result;
+  }
+  function contractFeeReuse(plan, year, { now = new Date(), id } = {}) {
+    if(plan.allocationMeta?.components?.length)throw Error('合并方案请分别沿用原始项目，核定本年各笔依据后重新合并');
+    if (!/^20\d{2}$/.test(text(year))) throw Error('请输入四位年度');
+    const next = copyContractFeeDistributionPlan(plan, { year, now, id });
+    delete next.recycleInfo; delete next.recycleHistory;
+    next.status = 'draft'; next.retainedAmountCents = 0; next.retainedReason = ''; next.distributableAmountCents = 0;
+    next.allocationMeta = { changes: [], reusedFrom: plan.id };
+    for (const g of next.groups) {
+      g.allocatedAmountCents = 0; g.tailRecipientItemId = ''; delete g.allocationMeta;
+      for (const row of g.items) { row.fixedAmountCents = 0; row.finalAmountCents = 0; row.baseAmountCents = 0; row.tailAmountCents = 0; row.manualAmount = false; delete row.sourceData?.allocationSources; }
+    }
+    return next;
+  }
+  function contractFeeSourceUsers(plans, planId, groupId, excludeId = '', batches = []) {
+    batches=batches.filter(b=>!b.voidedAt);
+    return (plans || []).filter(p => p.id !== excludeId && (!p.recycleInfo || batches.some(b => b.planId === p.id))).filter(p => (p.allocationMeta?.components || []).some(c => c.planId === planId && c.groupId === groupId));
+  }
+  function contractFeeMerge(plans, selected, { name, year, now = new Date(), id, batches = [] } = {}) {
+    batches=batches.filter(b=>!b.voidedAt);
+    if (selected.length < 1 || new Set(selected.map(s=>s.planId+'|'+s.groupId)).size !== selected.length) throw Error('请选择不重复的组别分配方案');
+    const groups = new Map(), components = [], reserved = new Map();
+    for (const ref of selected) {
+      const plan = plans.find(p => p.id === ref.planId && !p.recycleInfo), raw = plan?.groups.find(g => g.id === ref.groupId);
+      if (!raw || plan.allocationMeta?.components?.length) throw Error('来源方案已变化，或是合并方案，请选择原始项目');
+      if(plan.isTest)throw Error('测试项目不能参与正式合并发放');
+      if (text(plan.year) !== text(year)) throw Error('请选择同一年度的来源');
+      if (batches.some(b=>b.planId===plan.id&&(!b.groups?.length||b.groups.some(g=>(g.sourceGroupId||g.id)===raw.id)))) throw Error('来源已有发放表，请先在原记录核对，避免重复发放');
+      if (contractFeeSourceUsers(plans, plan.id, raw.id, '', batches).length) throw Error('来源已纳入其他合并方案');
+      const group = recalculateContractFeeBatchGroup(raw);
+      if (group.unallocatedCents || Math.abs(group.basisDifference || 0)>0.0000001 || !group.items.some(i=>i.active!==false)) throw Error(`${raw.groupName}请先核对依据和尾差`);
+      if(new Set(group.items.filter(i=>i.active!==false).map(i=>i.householdId)).size!==group.items.filter(i=>i.active!==false).length)throw Error('来源名单含同户重复，请先核对');
+      const component = { planId: plan.id, groupId: raw.id, projectId: plan.projectId, name: plan.projectName || plan.parcelName, groupName: raw.groupName, amountCents: group.allocatedAmountCents, snapshot: structuredClone(raw), fundingSources: structuredClone(plan.allocationMeta?.fundingSources||[]) };
+      components.push(component);
+      for (const source of plan.allocationMeta?.fundingSources || []) { if (reserved.has(source.id)&&reserved.get(source.id)!==plan.id) throw Error('多个来源包含同一笔承包费，请核对'); reserved.set(source.id,plan.id); }
+      if (!groups.has(raw.groupName)) groups.set(raw.groupName, { groupName: raw.groupName, allocationType: 'fixed', allocatedAmountCents: 0, fieldDefinitions:normalizeContractFeeFieldDefinitions().map(f=>({...f,visibleInEditor:false,visibleInExport:false,visibleInSignature:false})), outputTemplateSnapshot:{columns:[{header:'序号',fieldKey:'sequence'},{header:'户主姓名',fieldKey:'householderName'},{header:'收款人姓名',fieldKey:'recipientName'},{header:'合并金额（元）',fieldKey:'amount'},{header:'银行卡号',fieldKey:'bankCard'},{header:'备注',fieldKey:'notes'}]}, items: [] });
+      const target = groups.get(raw.groupName); target.allocatedAmountCents += group.allocatedAmountCents;
+      for (const row of group.items.filter(i=>i.active!==false)) {
+        let dest = target.items.find(i=>i.householdId===row.householdId);
+        if (dest && [ 'householderName','recipientName','bankCard','idCard'].some(k=>text(dest[k])!==text(row[k]))) throw Error('同一户的身份或收款资料不一致，请先核对');
+        if (!dest) { dest = { ...structuredClone(row), fixedAmountCents: 0, sourceData: { ...structuredClone(row.sourceData), allocationSources: [] } }; target.items.push(dest); }
+        dest.fixedAmountCents += row.finalAmountCents;
+        dest.sourceData.allocationSources.push({ name: component.name, planId: plan.id, groupId: raw.id, amountCents: row.finalAmountCents, population: row.population, acreage: row.acreage, basis: raw.allocationType });
+      }
+    }
+    const next = createContractFeeDistributionPlan({ year, projectName: text(name) || '承包费合并发放', distributableAmountCents: [...groups.values()].reduce((s,g)=>s+g.allocatedAmountCents,0), groups: [...groups.values()] }, { now, id });
+    next.allocationMeta = { components, mergedAt: nowIso(now) }; return next;
+  }
+  const contractFeeStable=v=>JSON.stringify(v,(k,x)=>k==='updatedAt'?undefined:x);
+  function validateContractFeeSources(next, plans, batches = []) {
+    batches=batches.filter(b=>!b.voidedAt);
+    const refs = next.allocationMeta?.components || [];
+    for (const c of refs) {
+      const source = plans.find(p=>p.id===c.planId), group = source?.groups.find(g=>g.id===c.groupId);
+      if (!group || (source.recycleInfo && !plans.some(p=>p.id===next.id)) || contractFeeStable(group)!==contractFeeStable(c.snapshot)||contractFeeStable(source.allocationMeta?.fundingSources||[])!==contractFeeStable(c.fundingSources||[])) throw Error('合并来源已变化，请重新核对');
+      if (contractFeeSourceUsers(plans,c.planId,c.groupId,next.id,batches).length || batches.some(b=>b.planId===c.planId)) throw Error('该来源已安排或已有发放表');
+    }
+    if (refs.length) {
+      const rebuilt=contractFeeMerge(plans.filter(p=>p.id!==next.id),refs,{name:next.projectName,year:next.year,batches});
+      if (JSON.stringify(next.groups.map(g=>[g.groupName,g.allocatedAmountCents,g.items.map(i=>[i.householdId,i.fixedAmountCents])]))!==JSON.stringify(rebuilt.groups.map(g=>[g.groupName,g.allocatedAmountCents,g.items.map(i=>[i.householdId,i.fixedAmountCents])]))) throw Error('合并金额或名单已变化，请返回来源调整后重新合并');
+    }
+    if(next.groups.some(g=>contractFeeSourceUsers(plans,next.id,g.id,'',batches).length)&&contractFeeStable(next.allocationMeta?.fundingSources||[])!==contractFeeStable(plans.find(p=>p.id===next.id)?.allocationMeta?.fundingSources||[]))throw Error('来源已纳入合并方案，费用来源不能重写');
+    for (const group of next.groups) if (contractFeeSourceUsers(plans,next.id,group.id,'',batches).length && contractFeeStable(group)!==contractFeeStable(plans.find(p=>p.id===next.id)?.groups.find(g=>g.id===group.id))) throw Error('该组已纳入合并方案，请先取消未发放的合并方案');
+    const sources = next.allocationMeta?.fundingSources || [];
+    if (new Set(sources.map(s=>s.id)).size!==sources.length) throw Error('承包费来源重复');
+    if (sources.length && sources.reduce((s,r)=>s+Number(r.amountCents),0)<next.distributableAmountCents) throw Error('各组分配与留存合计超过费用来源合计');
+    for (const s of sources) {
+      if (!text(s.name) || !Number.isSafeInteger(s.amountCents) || s.amountCents < 0) throw Error('请核对来源名称和金额');
+      if (plans.some(p=>p.id!==next.id && (!p.recycleInfo || batches.some(b=>b.planId===p.id)) && (p.allocationMeta?.fundingSources||[]).some(r=>r.id===s.id))) throw Error('这笔承包费来源已在其他方案安排');
+    }
+    return true;
+  }
+
+  function assertContractFeeTransition(before, after) {
+    for(const batch of (after.contractFeeDistributionBatches||[]).filter(b=>!b.voidedAt&&!(before.contractFeeDistributionBatches||[]).some(old=>old.id===b.id))){const p=(after.contractFeeDistributionPlans||[]).find(p=>p.id===batch.planId);if(p?.groups.some(g=>(!batch.groups?.length||batch.groups.some(bg=>(bg.sourceGroupId||bg.id)===g.id))&&contractFeeSourceUsers(after.contractFeeDistributionPlans,p.id,g.id,'',after.contractFeeDistributionBatches).length))throw Error('来源已纳入合并方案，不能重复生成发放表');}
+    contractWorkspace()?.assertBatchChanges(before, after);
+    const old=before.contractFeeDistributionPlans||[], plans=after.contractFeeDistributionPlans||[], batches=(after.contractFeeDistributionBatches||[]).filter(b=>!b.voidedAt);
+    for(const next of plans){
+      const previous=old.find(p=>p.id===next.id);if(previous&&JSON.stringify(previous)===JSON.stringify(next))continue;
+      if(previous && batches.some(b=>b.planId===next.id) && ['retainedAmountCents','retainedReason'].some(k=>JSON.stringify(previous[k])!==JSON.stringify(next[k])))throw Error('已有发放表的留存依据不能重写');
+      if(next.recycleInfo){if(next.groups.some(g=>contractFeeSourceUsers(plans,next.id,g.id,'',batches).length))throw Error('来源已经纳入其他方案，不能移除');continue;}
+      validateContractFeeSources(next,plans.map(p=>p.id===next.id&&previous?previous:p),batches);
+    }
+    for(const batch of batches)if(!(before.contractFeeDistributionBatches||[]).some(b=>b.id===batch.id)){
+      const p=plans.find(p=>p.id===batch.planId);if(p?.groups.filter(g=>(batch.groups||[]).some(bg=>(bg.sourceGroupId||bg.id)===g.id)).some(g=>contractFeeSourceUsers(plans,p.id,g.id,'',batches).length))throw Error('来源已纳入合并方案，不能重复生成发放表');
+      if(p?.allocationMeta?.components?.length)validateContractFeeSources(p,plans,batches.filter(b=>b.id!==batch.id));
+    }
+    for(const p of old)if(!plans.some(n=>n.id===p.id)&&(p.groups||[]).some(g=>contractFeeSourceUsers(plans,p.id,g.id,'',batches).length))throw Error('有关联分配方案的来源不能删除');
+    return true;
+  }
   const api = {
+    get residentIdentityPolicy(){return residentMatcher();},
+    get paymentAccountPolicy(){return paymentAccounts();},
+    get workspacePolicy() { return contractWorkspace(); },
     amountToCents, centsToYuan, numberValue, normalizeBankCard, personName, personGroup, personStatus, personId,
     bankAccounts, isCurrentBankAccount, defaultBankCard, setDefaultBankCard, addBankAccount, updateBankAccount, deactivateBankAccount, appendResidentOperation, calculateAmount, matchImportedRows, createContract, createLedger,
     copyLedger, replaceLedgerPerson, createBatch, summarizeBatch, validateBatch, deriveBatchStatus, reviewBatch,
@@ -1432,8 +1706,10 @@
     summarizeDisbursementBatch, reviewDisbursementBatch, markDisbursementBatchPaid, summarizeDisbursementDashboard, recycleDisbursementBatch, restoreDisbursementBatch, copyDisbursementBatch, disbursementBatchIssues, disbursementBatchSyncStatus,
     DISBURSEMENT_TEMPLATE_KEYS, normalizeTemplateColumns, normalizeProfile, templateItem, createTemplateDisbursementBatch, prepareTemplateDisbursementBatch, markTemplateDisbursementPrinted,
     disbursementResidentCandidates, disbursementResidentSyncPlan, disbursementResidentImportPlan, syncDisbursementBatchResidents, completeTemplateDisbursementBatch,
+    isFarmlandSubsidyRecycled, activeFarmlandSubsidyRecords, assertActiveFarmlandSubsidyLedger, assertFarmlandSubsidyYearAvailable, changeFarmlandSubsidyRecycle, autoAssociateFarmlandSubsidyResidents, subsidyAutoAssociationPlan, completeFarmlandSubsidyDataReview,
     normalizedSubsidyRecord, createFarmlandSubsidyLedger, summarizeFarmlandSubsidyLedger, validateFarmlandSubsidyLedger, farmlandSubsidyPersonCandidates, subsidyRecordsNeedingResidentSync, subsidyResidentImportPlan, importFarmlandSubsidyResidents, resolveFarmlandSubsidyResidentConflict, correctFarmlandSubsidyRecord,
   };
+  Object.assign(api, { assertContractFeeTransition, contractFeeCommonRosters, contractFeeUseRoster, contractFeePublishRoster, contractFeeRecordChanges, contractFeeReuse, contractFeeSourceUsers, contractFeeMerge, validateContractFeeSources });
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.ContractFeeModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13,5 +13,8 @@
   }
   function changes(op){const before=flatten(op.before),after=flatten(op.after);return [...new Set([...before.keys(),...after.keys()])].filter(key=>before.get(key)!==after.get(key)).map(label=>({label,before:before.get(label)||'未登记',after:after.get(label)||'已移除'}));}
   function undoReason(op){if(op.status==='undone')return '本次操作已撤销';if(op.status==='cancelled')return '操作已取消，未写入数据';if(op.status==='failed')return '操作未成功，无需撤销';if(op.type==='undo')return '这是一条撤销记录，无需再次撤销';if(!op.recoverable)return '此记录没有可恢复快照，无法直接撤销';if(op.status!=='completed')return '操作尚未完成，暂不能撤销';return '';}
-  return {changes,status:op=>statuses[op.status]||'状态待核对',operator:op=>op.operator?.name||op.operator?.phone||op.operatorName||op.createdBy||'历史记录未记载',undoReason};
+  const statusTone=op=>({completed:'success',undone:'warning',cancelled:'muted',failed:'danger',pending:'info'})[op.status]||'muted';
+  const moduleTone=op=>/居民|党员|民情/u.test(op.module||'')?'blue':/证明|公文/u.test(op.module||'')?'purple':/财务|资金|承包费/u.test(op.module||'')?'amber':/土地|工作|值班/u.test(op.module||'')?'green':'teal';
+  const counts=rows=>({total:rows.length,recoverable:rows.filter(op=>op.recoverable&&op.status==='completed').length,undone:rows.filter(op=>op.status==='undone').length});
+  return {changes,statusTone,moduleTone,counts,status:op=>statuses[op.status]||'状态待核对',operator:op=>op.operator?.name||op.operator?.phone||op.operatorName||op.createdBy||'历史记录未记载',undoReason};
 });

@@ -1,0 +1,7 @@
+[
+  { "mode": "community", "source": "村民档案 · 村民小组 · 村务值班", "expected": "居民档案 · 居民小组 · 社区值班" },
+  { "mode": "village", "source": "居民档案 · 居民小组 · 社区值班", "expected": "村民档案 · 村民小组 · 村务值班" },
+  { "mode": "community", "source": "全村常住人口 / 村情数据全景统计", "expected": "全社区常住人口 / 社区数据全景统计" },
+  { "mode": "village", "source": "社区数据全景统计 / 社区党支部", "expected": "村情数据全景统计 / 村党支部" },
+  { "mode": "missing", "source": "居民一户一档", "expected": "居民一户一档" }
+]

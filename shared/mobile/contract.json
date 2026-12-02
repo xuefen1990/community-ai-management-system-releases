@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "businessVersion": "1.3.12",
+  "protocolRevision": 1,
+  "mainRoles": [
+    "main_account",
+    "unit_admin"
+  ],
+  "resourceCategories": [
+    "人员",
+    "机械",
+    "材料",
+    "车辆"
+  ],
+  "resourceUnits": {
+    "人员": "人",
+    "机械": "台",
+    "材料": "吨",
+    "车辆": "辆"
+  },
+  "limits": {
+    "attachmentBytes": 20971520,
+    "attachmentsPerRecord": 12,
+    "offlineHours": 24,
+    "chunkBytes": 262144
+  },
+  "features": [
+    "home.overview",
+    "residents.search",
+    "residents.pinyin",
+    "residents.tags",
+    "residents.details",
+    "residents.household",
+    "residents.customFields",
+    "residents.attachments",
+    "work.search",
+    "work.details",
+    "work.progress",
+    "work.totals",
+    "work.report",
+    "work.photos",
+    "work.drafts",
+    "work.pendingEdit",
+    "work.durableOutbox",
+    "work.retry",
+    "finance.mainOnly",
+    "finance.records",
+    "finance.filters",
+    "finance.balance",
+    "finance.attachments",
+    "connection.accountLogin",
+    "connection.initialPassword",
+    "connection.pair",
+    "connection.discovery",
+    "connection.manualReconnect",
+    "connection.sync",
+    "connection.offline",
+    "connection.accountIsolation",
+    "profile.largeText",
+    "residents.edit",
+    "residents.create",
+    "residents.householdEdit",
+    "residents.specialEdit",
+    "work.edit",
+    "work.create",
+    "finance.edit",
+    "finance.create",
+    "connection.longOffline",
+    "connection.durableEdits",
+    "connection.conflicts"
+  ],
+  "platformDifferences": {
+    "android": [
+      "Keystore/SQLCipher",
+      "HTTPS certificate pin",
+      "Manual workspace sync; obsolete OS sync jobs are retired on upgrade",
+      "CameraX high-resolution QR analysis with focus/auto zoom and independent offline Java fallback",
+      "Verified APK update download and Android system installation; WeChat continues its own publication flow"
+    ],
+    "wechat": [
+      "encrypted WeChat storage and encrypted files",
+      "QR-bound authenticated LAN channel",
+      "Manual workspace sync; leaving the foreground interrupts active LAN requests"
+    ]
+  },
+  "accountModes": [
+    "cloud",
+    "standalone"
+  ],
+  "syncProtocolVersion": 2
+}

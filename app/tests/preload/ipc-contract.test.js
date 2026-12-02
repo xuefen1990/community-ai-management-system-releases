@@ -6,7 +6,14 @@ const test = require('node:test');
 const { INVOKE_CHANNELS, SEND_CHANNELS, EVENT_CHANNELS } = require('../../src/shared/ipc-contract');
 
 test('compatibility contract retains all original preload API entries', () => {
-  assert.equal(Object.keys(INVOKE_CHANNELS).length, 145);
+  assert.equal(Object.keys(INVOKE_CHANNELS).length, 155);
+  assert.equal(INVOKE_CHANNELS.selectFundsWorkbook,'select-funds-workbook');
+  assert.equal(INVOKE_CHANNELS.exportFundsWorkbook,'export-funds-workbook');
+  assert.equal(INVOKE_CHANNELS.openFundsWorkbookSource,'open-funds-workbook-source');
+  assert.equal(INVOKE_CHANNELS.historicalDisbursementImport, 'historical-disbursement-import');
+  assert.equal(INVOKE_CHANNELS.getOrthoTilesConfig, 'get-ortho-tiles-config');
+  assert.equal(INVOKE_CHANNELS.selectOrthoTilesDir, 'select-ortho-tiles-dir');
+  assert.equal(INVOKE_CHANNELS.clearOrthoTilesConfig, 'clear-ortho-tiles-config');
   assert.equal(INVOKE_CHANNELS.getVillageMapTile, 'get-village-map-tile');
   assert.equal(INVOKE_CHANNELS.getMapServiceConfig, 'get-map-service-config');
   assert.equal(INVOKE_CHANNELS.saveMapServiceConfig, 'save-map-service-config');
@@ -81,6 +88,9 @@ test('compatibility contract retains all original preload API entries', () => {
   assert.equal(INVOKE_CHANNELS.draftCertificateWithAi, 'draft-certificate-with-ai');
   assert.equal(INVOKE_CHANNELS.createDraftDocument, 'create-draft-document');
   assert.equal(INVOKE_CHANNELS.getDraftLayoutDefaults, 'get-draft-layout-defaults');
+  assert.equal(INVOKE_CHANNELS.saveDraftLayoutDefaults, 'save-draft-layout-defaults');
+  assert.equal(INVOKE_CHANNELS.previewDraftDocument, 'preview-draft-document');
+  assert.equal(INVOKE_CHANNELS.selectDraftReference, 'select-draft-reference');
   assert.equal(INVOKE_CHANNELS.generateDraftDocument, 'generate-draft-document');
   assert.equal(INVOKE_CHANNELS.converseDraftDocument, 'converse-draft-document');
   assert.equal(INVOKE_CHANNELS.reopenDraftDocument, 'reopen-draft-document');

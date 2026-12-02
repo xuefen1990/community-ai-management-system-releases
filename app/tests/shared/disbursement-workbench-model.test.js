@@ -3,21 +3,31 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const W = require('../../src/shared/disbursement-workbench-model');
 const model = require('../../src/shared/contract-fee-model');
-const people = [{ id:'p1', name:'张三', group:'一组', id_card:'320100199001010011', bankCard:'1234567890123456' }, { id:'p2', name:'张三', group:'二组', id_card:'320100199001010022' }];
+const people = [{ id:'p1', name:'张三', group:'一组', id_card:'320100199001010011', bankCard:'1234567890123456' }, { id:'p2', name:'张三', group:'二组', id_card:'11010519491231002X' }];
 const template = { id:'t', key:'casual_labor', name:'杂工', fields:['工日'], builtIn:true };
+test('A4 defaults to automatic pagination while explicit counts and A5 remain reusable',()=>{
+  const normalize = settings => model.createDisbursementTemplate({name:'合成模板',fields:['金额'],workbenchPrintSettings:settings}).workbenchPrintSettings;
+  assert.equal(normalize({paper:'A4',rowsPerPage:20}).paginationMode,'auto');
+  assert.equal(normalize({paper:'A5'}).paginationMode,'manual');
+  const settings=normalize({paper:'A4',paginationMode:'manual',rowsPerPage:80});
+  assert.equal(settings.rowsPerPage,80);assert.equal(settings.paginationMode,'manual');
+  const saved=model.createDisbursementTemplate({name:'合成打印模板',fields:['金额'],paper:'A4',rowsPerPage:80,workbenchPrintSettings:settings});
+  assert.equal(saved.workbenchPrintSettings.rowsPerPage,80);assert.equal(saved.workbenchPrintSettings.paginationMode,'manual');
+  assert.equal(normalize(saved.workbenchPrintSettings).rowsPerPage,80);
+});
 test('resident candidates bounded, duplicates never silently selected', () => {
   const result = W.candidates('张三',people,model); assert.equal(result.exact.length,2);
   assert.equal(W.candidates('',people,model).matches.length,0);
   assert.equal(W.candidates('张',Array.from({length:1000}, (_,i)=>({...people[0],id:String(i)})),model).matches.length,20);
 });
-test('historical reuse links duplicate names only with a unique identifier and keeps the original bank card', () => {
+test('reused homonyms require review unless the source has a verified identity, and keep the source card', () => {
   const source = { items: [{ name: '张三', groupName: '一组', bankCard: '1234567890123456', amountCents: 10000 }] };
   const linked = W.reuse(source, { key: 'position_salary' }, people, model)[0];
-  assert.equal(linked.personId, 'p1');
+  assert.equal(linked.personId || '', '');
   assert.equal(linked.bankCard, '1234567890123456');
   const ambiguous = W.reuse({ items: [{ name: '张三', groupName: '一组', amountCents: 10000 }] }, { key: 'position_salary' }, people, model)[0];
   assert.equal(ambiguous.personId || '', '');
-  assert.equal(W.matchResident({ name: '张三', idCard: '320100199001010022' }, people, model).id, 'p2');
+  assert.equal(W.matchResident({ name: '张三', idCard: '11010519491231002X' }, people, model).id, 'p2');
   assert.equal(W.matchResident({ name: '张三', groupName: '二组', bankCard: '1234567890123456' }, people, model), null);
   assert.equal(W.matchResident({ name: '张三', idCard: 'wrong', bankCard: '1234567890123456' }, people, model), null);
 });
@@ -129,6 +139,22 @@ test('copied batch drops original draft identity and remaps cell layout', () => 
   assert.equal(next.workbenchDraft,undefined);assert.equal(next.visualLayout.heights['copy-item-1'],12);assert.equal(next.visualLayout.cells['copy-item-1:name'].bold,true);
   assert.equal(original.id,'b');
 });
+test('reuse creates pending payments without inheriting the previous batch review explanation', () => {
+  const original = { id: 'paid-batch', status: 'completed', completedAt: '2026-11-08',
+    items: [{ id: 'paid-row', name: '模拟居民', amountCents: 10000, paymentStatus: 'paid', paidAt: '2026-11-08', paymentNote: '已办理' }],
+    duplicatePaymentReviews: [{ checkedAt: '2026-11-08', reason: '上期补发差额', matches: [{ previous: { batchId: 'older-batch' } }] }],
+  };
+  const before = structuredClone(original);
+  const copied = model.copyDisbursementBatch(original, [], { id: 'new-period' });
+  assert.equal(copied.status, 'draft');
+  assert.equal(copied.copiedFromBatchId, original.id);
+  assert.equal(copied.items[0].amountCents, 10000);
+  assert.equal(copied.items[0].paymentStatus, 'pending');
+  assert.equal(copied.items[0].paidAt, null);
+  assert.equal(copied.items[0].paymentNote, '');
+  assert.equal(copied.duplicatePaymentReviews, undefined);
+  assert.deepEqual(original, before);
+});
 test('incomplete drafts cannot be prepared, printed or completed through legacy actions', () => {
   const batch={status:'draft',items:[],workbenchDraft:{ready:false}};
   for(const fn of [model.prepareTemplateDisbursementBatch,model.markTemplateDisbursementPrinted,model.completeTemplateDisbursementBatch]) assert.throws(()=>fn(batch),/草稿尚未填写完整/u);
@@ -173,4 +199,70 @@ test('bulk filling only blanks keeps existing group values and rejects reference
   const contractColumns = W.columns({ key:'contract_fee' }, 'contract_fee').map((column) => column.key);
   assert.equal(contractColumns.filter((key) => key === 'groupName').length, 1);
   assert.throws(() => W.bulk(rows, { ids:['a'], key:'originalAmount', value:'1' }, { key:'casual_labor' }, model), /原表金额/u);
+});
+
+test('saved resident associations reach the draft without replacing newer identity edits or amounts',()=>{
+ const captured=[{id:'r',name:'合成甲',bankCard:'001',personId:'',finalAmount:'100'}],saved=[{id:'r',personId:'resident',recipientKind:'resident',amountCents:10000}],rows=structuredClone(captured);rows[0].finalAmount='120';
+ const accepted=W.acceptSavedRows(rows,captured,saved);assert.equal(accepted[0].personId,'resident');assert.equal(accepted[0].finalAmount,'120');assert.equal(rows[0].personId,'');
+ rows[0].name='合成乙';assert.equal(W.acceptSavedRows(rows,captured,saved)[0].personId,'');
+});
+
+
+test('metadata positions separate the first header, repeated fields and last footer without altering legacy fields', () => {
+  const visual = { metadataFields: [
+    {key:'period',label:'发放期间'}, {key:'handler',label:'经办人'}, {key:'notes',label:'内部备注'},
+    {key:'custom:scheme',label:'分配方案',placement:'lastFooter',multiline:true},
+    {key:'custom:group',label:'组别',placement:'everyHeader'},
+  ]};
+  assert.deepEqual(W.pageMetadata(visual,'header',0,3).map(f=>f.key), ['period','custom:group']);
+  assert.deepEqual(W.pageMetadata(visual,'header',1,3).map(f=>f.key), ['custom:group']);
+  assert.deepEqual(W.pageMetadata(visual,'footer',0,3).map(f=>f.key), ['handler']);
+  assert.deepEqual(W.pageMetadata(visual,'footer',2,3).map(f=>f.key), ['handler','custom:scheme']);
+  assert.deepEqual(W.pageMetadata({...visual,headingMode:'every'},'header',1,3).map(f=>f.key), ['period','custom:group']);
+  assert.ok(!W.pageMetadata({...visual,showPeriod:false},'header',0,1).some(f=>f.key==='period'));
+  assert.equal(visual.metadataFields[0].placement, undefined);
+  const saved=W.build({id:'positions',templateKey:'casual_labor',templateId:'t',period:'2026年',metadataValues:{scheme:'按面积分配\n经审核确认'},visualLayout:visual,rows:[{id:'r',name:'张三',finalAmount:'100',adjustmentReason:'人工核定'}]},null,template,[],model,{strict:true});
+  assert.deepEqual(saved.visualLayout.metadataFields,visual.metadataFields);
+  assert.equal(saved.metadataValues.scheme,'按面积分配\n经审核确认');
+});
+
+
+test('contract allocation statement uses the approved group basis and separate rates, not resident population', () => {
+  const source={projectName:'大枣园',groups:[
+    {id:'a',groupName:'东三组',allocationType:'acreage',basisFieldId:'acreage',expectedBasisTotal:11.47,basisTotal:11.470000000000002,allocatedAmountCents:860250,referenceUnitPriceCents:75000,items:[{id:'private',idCard:'should-not-copy',bankCard:'should-not-copy'}]},
+    {id:'p',groupName:'东四组',allocationType:'population',basisFieldId:'population',expectedBasisTotal:6,basisTotal:6,allocatedAmountCents:60000,referenceUnitPriceCents:10000},
+  ]};
+  const snapshot=W.allocationSnapshot(source);
+  assert.ok(!JSON.stringify(snapshot).includes('should-not-copy'));
+  const statement=W.allocationScheme(snapshot,[{groupName:'东三组',quantity:11.47,finalAmount:8602.50},{groupName:'东四组',quantity:6,householdPopulation:999,finalAmount:600}]);
+  assert.ok(statement.includes('东三组“大枣园”承包费共计8602.50元，按照全组核定计发面积11.47亩平均分配，每亩750.00元。'));
+  assert.ok(statement.includes('核定计发人口6口人平均分配，每口人100.00元。'));
+  assert.ok(!statement.includes('999')&&!statement.includes('00000000002'));
+  assert.equal(statement.split('\n').length,2);
+});
+
+test('contract statement handles fixed allocations, unavailable basis and individual adjustments honestly', () => {
+  const source={projectName:'合并承包费',groups:[{groupName:'西一组',allocationType:'fixed',allocatedAmountCents:15000000},{groupName:'一组',allocationType:'acreage',basisTotal:0,allocatedAmountCents:10000},{groupName:'二组',allocationType:'population',basisTotal:10,referenceUnitPriceCents:1000,allocatedAmountCents:10000,hasManualAmounts:true,tailDifferenceCents:1}]};
+  const statement=W.allocationScheme(source,[{groupName:'二组',quantity:9,finalAmount:99,manualAmount:true}]);
+  assert.ok(statement.includes('西一组“合并承包费”共计150000.00元，按本次核定的逐户金额分配。'));
+  assert.ok(statement.includes('尚待核对')&&!statement.includes('Infinity')&&!statement.includes('NaN'));
+  assert.ok(statement.includes('参考标准每口人10.00元')&&statement.includes('逐户单独调整'));
+  assert.ok(statement.includes('尾差0.01元')&&statement.includes('明细合计99.00元')&&statement.includes('计发依据合计9口人'));
+});
+
+test('automatic allocation metadata adopts an empty scheme, preserves manual text and saves its compact snapshot', () => {
+  const source={projectName:'鱼塘',groups:[{groupName:'东一组',allocationType:'population',basisTotal:2,allocatedAmountCents:20000,referenceUnitPriceCents:10000}]};
+  const draft={id:'scheme',templateId:'t',templateKey:'casual_labor',period:'2026',rows:[{id:'r',name:'合成居民',groupName:'东一组',quantity:2,unitPrice:100,finalAmount:'200'}],metadataValues:{scheme:''},visualLayout:{metadataFields:[{key:'custom:scheme',label:'分配方案',placement:'lastFooter'}]}};
+  W.ensureAllocationScheme(draft,source);
+  assert.equal(draft.visualLayout.metadataFields.length,1);
+  assert.equal(draft.visualLayout.metadataFields[0].generator,'contractFeeAllocation');
+  assert.ok(draft.metadataValues.scheme.includes('每口人100.00元'));
+  const saved=W.build(draft,null,template,[],model,{strict:true});
+  assert.ok(saved.metadataValues.scheme.includes('每口人100.00元'));
+  assert.equal(saved.contractFeeAllocationSnapshot.groups[0].basisTotal,2);
+  draft.metadataValues.scheme='手工核定说明';draft.visualLayout.metadataFields[0].generator='manual';
+  W.ensureAllocationScheme(draft,source);assert.equal(draft.metadataValues.scheme,'手工核定说明');
+  draft.visualLayout.metadataFields[0].label='本组分配说明';W.ensureAllocationScheme(draft,source);assert.equal(draft.visualLayout.metadataFields.length,1);assert.equal(draft.metadataValues.scheme,'手工核定说明');
+  draft.visualLayout.metadataFields=[];draft.visualLayout.allocationSchemeEnabled=false;
+  W.ensureAllocationScheme(draft,source);assert.equal(draft.visualLayout.metadataFields.length,0);
 });

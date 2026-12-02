@@ -106,3 +106,15 @@ test('子电脑归档只把文件送往主电脑，不在子电脑建立业务�
   assert.equal(database.documents[0].sourcePath, '');
   await assert.rejects(fs.access(service.directory), { code: 'ENOENT' });
 });
+
+test('land-only account archives and opens only files linked to an existing parcel', async t => {
+  const f=await fixture(t);await f.store.update(db=>{db.landParcel=[{id:'land-1',code:'L001',parcel_name:'合成地块',areaMu:1}];});
+  f.service.authorize=async ({path,workspaceContext})=>{if(workspaceContext?.accountId==='old')throw Object.assign(Error('账号已变化'),{code:'ACCOUNT_CHANGED'});if(path!=='/land-parcels')throw Object.assign(Error('没有档案柜权限'),{code:'FORBIDDEN'});};
+  const denied=await f.service.request({action:'archive',sourceFilePath:f.source});assert.equal(denied.code,'FORBIDDEN');
+  const result=await f.service.request({action:'archive',scope:'land',landParcelId:'land-1',sourceFilePath:f.source,links:[{targetType:'person',personId:'unrelated'}]});assert.equal(result.success,true);
+  assert.deepEqual(result.document.links,[{targetType:'land_parcel',landParcelId:'land-1',landParcelNo:'L001'}]);
+  assert.equal((await f.service.request({action:'open',scope:'land',landParcelId:'land-1',documentId:result.document.id})).success,true);
+  assert.equal((await f.service.request({action:'archive',scope:'land',landParcelId:'missing',sourceFilePath:f.source})).code,'NOT_FOUND');
+  assert.equal((await f.service.request({action:'archive',scope:'land',landParcelId:'land-1',sourceFilePath:f.source,workspaceContext:{accountId:'old'}})).code,'ACCOUNT_CHANGED');
+  assert.equal((await f.store.read()).documents.length,1);
+});

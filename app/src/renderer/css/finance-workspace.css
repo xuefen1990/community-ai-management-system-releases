@@ -107,3 +107,137 @@
 .fin-import-batch-tools label { display: grid; gap: 8px; }
 .fin-import-batch-tools input { min-width: 220px; }
 .fin-import-details > details { margin: 14px 0; }
+
+/* Bank details stay readable: identifiers and money never wrap. */
+.fin-workspace .fin-ledger-scroll{overflow:auto;max-height:min(64vh,720px);border:1px solid #d6e2e0;border-radius:8px;scrollbar-gutter:stable}
+.fin-workspace .fin-ledger-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-size:13px;line-height:1.4}
+.fin-workspace .fin-ledger-table th,.fin-workspace .fin-ledger-table td{padding:9px 10px;box-sizing:border-box;white-space:nowrap;border-bottom:1px solid #e6eeec;background:#fff}
+.fin-workspace .fin-ledger-table th{position:sticky;top:0;z-index:3;background:#e9f2f0;color:#365653;font-size:13px;font-weight:600}
+.fin-workspace .fin-ledger-table tbody tr:nth-child(even) td{background:#f7faf9}
+.fin-workspace .fin-ledger-table tbody tr:hover td{background:#edf6f2}
+.fin-workspace .fin-ledger-table .fin-sticky-select{position:sticky;left:0;min-width:38px;width:38px;z-index:2}
+.fin-workspace .fin-ledger-table .fin-sticky-date{position:sticky;left:38px;min-width:108px;width:108px;z-index:2}
+.fin-workspace .fin-ledger-table .fin-sticky-summary{position:sticky;left:146px;min-width:230px;width:230px;max-width:230px;z-index:2;box-shadow:3px 0 5px #183b3010}
+.fin-workspace .fin-ledger-table .fin-sticky-actions{position:sticky;right:0;min-width:116px;z-index:2;box-shadow:-3px 0 5px #183b3010}
+.fin-workspace .fin-ledger-table thead .fin-sticky-select,.fin-workspace .fin-ledger-table thead .fin-sticky-date,.fin-workspace .fin-ledger-table thead .fin-sticky-summary,.fin-workspace .fin-ledger-table thead .fin-sticky-actions{z-index:4;background:#e9f2f0}
+.fin-workspace .fin-ledger-table .fin-cell-text{display:block;max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fin-workspace .fin-ledger-table .fin-summary-cell{font-size:14px;font-weight:500}
+.fin-workspace .fin-ledger-table .fin-counterparty-cell{min-width:210px}
+.fin-workspace .fin-ledger-table .fin-account-cell,.fin-workspace .fin-ledger-table .fin-serial-cell{min-width:225px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums}
+.fin-workspace .fin-ledger-table .fin-account-cell .fin-cell-text,.fin-workspace .fin-ledger-table .fin-serial-cell .fin-cell-text{max-width:none}
+.fin-workspace .fin-ledger-table .fin-info-cell{min-width:240px}
+.fin-workspace .fin-ledger-table .fin-category-cell{min-width:140px}
+.fin-workspace .fin-ledger-table .fin-amount,.fin-workspace .fin-ledger-table .fin-number{text-align:right;font-variant-numeric:tabular-nums;min-width:128px}
+.fin-workspace .fin-ledger-table .fin-income-amount{color:#147545;font-weight:650}
+.fin-workspace .fin-ledger-table .fin-expense-amount{color:#b43b37;font-weight:650}
+.fin-workspace .fin-ledger-table .fin-balance-cell{font-size:13px}
+.fin-workspace .fin-ledger-table .fin-sticky-actions button{padding:4px 7px;font-size:12px}
+.fin-workspace .fin-scroll-hint{margin:8px 0;color:#667d76;font-size:12px}
+.fin-workspace .fin-form textarea{box-sizing:border-box;width:100%;border:1px solid #cadbd6;border-radius:8px;padding:10px 12px;font:inherit;resize:vertical}
+@media(max-width:1100px){.fin-workspace .fin-ledger-table .fin-sticky-summary{left:auto;position:static;box-shadow:none}.fin-workspace .fin-ledger-table th.fin-sticky-summary{position:sticky;top:0}}
+.fin-workspace .fin-ledger-table .fin-tag.expense{background:#fff0ee;color:#a53332;border-color:#efc4bf}
+.fin-workspace .fin-ledger-table .fin-tag.income{background:#e8f5ee;color:#147545;border-color:#b8ddc8}
+.fin-filter-totals{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:12px 0;padding:10px 12px;background:#eff7f4;border:1px solid #d2e4dc;border-radius:8px;font-size:13px;color:#526b61}
+.fin-filter-totals strong{color:#285e49}.fin-filter-totals span{white-space:nowrap}.fin-filter-totals b{font-weight:650;font-variant-numeric:tabular-nums}.fin-filter-totals .fin-income-amount{color:#147545}.fin-filter-totals .fin-expense-amount{color:#b43b37}
+.fin-page-position{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* Daily ledger first; analysis remains available without occupying list space. */
+.fin-nav{display:flex;gap:6px;padding:7px 10px;margin-bottom:14px;border:1px solid #d8e6e0;border-radius:9px;background:#fff;flex-wrap:wrap}
+.fin-workspace .fin-nav button{border:0;background:transparent;font-weight:600;padding:9px 16px;color:#5e756b}.fin-workspace .fin-nav button.active{background:#e3f3eb;color:#167451}.fin-nav button span{display:inline-block;padding:1px 6px;border-radius:10px;background:#ffebc8;color:#8b601d;font-size:11px}
+.fin-ledger-balance .fin-account-balance{padding:11px 15px;margin-bottom:12px;border-radius:9px}.fin-ledger-balance .fin-account-balance strong{font-size:21px}.fin-ledger-balance .fin-account-balance small{font-size:11px}.fin-ledger-balance .fin-account-balance button{padding:6px 10px;font-size:12px}
+.fin-workspace .fin-list-tools{gap:8px}.fin-list-tools input[data-extra-filter]{width:160px}.fin-list-tools select{max-width:190px}.fin-list-tools .fin-search-box{width:300px}.fin-list-tools button,.fin-list-tools select{font-size:12px}
+.fin-more-filters{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;padding:12px;border:1px solid #dbe8e2;border-radius:8px;background:#f6faf8;margin-bottom:12px}.fin-more-filters[hidden]{display:none}.fin-more-filters label{display:grid;gap:5px;font-size:12px;color:#567263}.fin-more-filters input{width:150px}.fin-batch-scope{padding:9px 12px;background:#eef2fc;border-radius:7px;color:#4d648b;font-size:12px}
+.fin-workspace .fin-balance-review-banner{padding:8px 12px;margin:9px 0;gap:9px;font-size:12px;border-radius:8px}.fin-balance-review-banner.is-quiet{background:#f4f8f6;border-color:#e0e9e4;color:#65786f}.fin-balance-review-banner.has-warning{background:#fff8eb;border-color:#ebd4a7;color:#8b631f}.fin-balance-review-banner button{font-size:12px;padding:5px 9px}
+.fin-review-heading{padding:14px 16px;background:#fff;border:1px solid #d9e7df;border-radius:8px;margin-bottom:12px}.fin-workspace tr.fin-first-difference td{background:#fff3da}.fin-workspace .fin-source-balance{color:#587a9d;font-variant-numeric:tabular-nums}
+.fin-workspace .fin-ledger-table .fin-summary-link{display:block;width:100%;padding:0;border:0;background:transparent;text-align:left;color:#2c483c;font-weight:600;font-size:14px;border-radius:2px}.fin-summary-link:focus-visible{outline:2px solid #258a61;outline-offset:3px}.fin-workspace .fin-ledger-table .fin-sticky-actions{min-width:145px}.fin-category-chip{display:inline-block;color:#386b99;background:#edf4fb;padding:3px 6px;border-radius:4px;font-size:12px;max-width:100%}
+.fin-column-settings{padding:14px;border:1px solid #cbded3;background:#f7fbf8;border-radius:9px;margin:14px 0}.fin-column-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin:12px 0}.fin-column-grid label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;border-bottom:1px solid #e0ebe4;padding:8px 0;font-size:12px}.fin-column-grid label>span{display:flex;align-items:center;gap:5px}.fin-workspace .fin-column-grid input[type=number]{width:66px;padding:5px;font-size:12px}
+.fin-detail-backdrop{position:fixed;inset:0;background:#132f3b60;z-index:100010}
+.fin-detail-panel{position:fixed;top:12px;right:12px;bottom:12px;width:min(560px,calc(100vw - 24px));display:flex;flex-direction:column;background:#fff;border:1px solid #cee1d7;border-radius:12px;box-shadow:-10px 0 40px #173e3533;z-index:100011;color:#2f443c}
+.fin-detail-panel>header{padding:16px 18px;display:flex;gap:15px;align-items:flex-start;justify-content:space-between;background:#eef8f2;border-bottom:1px solid #d8e7de;border-radius:12px 12px 0 0}.fin-detail-panel>header>div{min-width:0}.fin-detail-panel>header h2{font-size:18px;line-height:1.5;overflow-wrap:anywhere;margin-top:5px}.fin-detail-panel>header small{font-size:11px;color:#53806a}.fin-detail-panel>header button{font-size:24px;line-height:1;padding:3px 8px;border:0;background:transparent;flex:none}
+.fin-detail-content{flex:1;min-height:0;overflow:auto;padding:18px;overscroll-behavior:contain}.fin-detail-amount{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.fin-detail-amount span{display:block;font-size:12px;font-weight:400;color:#7b8c84;margin-top:7px}.fin-detail-content h3{margin:22px 0 12px;font-size:14px;border-left:3px solid #4384a9;padding-left:9px;color:#315b72}.fin-detail-content dl{margin:0;background:#f8faf9;border:1px solid #e2eae5;border-radius:8px;padding:0 12px}.fin-detail-field{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid #e2eae5;font-size:13px;line-height:1.65}.fin-detail-field:last-child{border-bottom:0}.fin-detail-field dt{color:#728079}.fin-detail-field dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.fin-detail-content p{font-size:12px;line-height:1.8;overflow-wrap:anywhere}.fin-detail-content details{margin-top:16px;font-size:12px}.fin-detail-content summary{cursor:pointer;color:#3b735b}.fin-detail-panel>footer{padding:12px 18px;border-top:1px solid #dce8e0;display:flex;justify-content:flex-end;gap:10px}
+.fin-category-source{display:inline-block;font-size:11px;padding:4px 9px;border-radius:5px;background:#edf0f3;color:#667582}.fin-category-source[data-tone=ai]{background:#f0eafb;color:#71529b}.fin-category-source[data-tone=rules]{background:#e9f1fc;color:#386b9b}.fin-category-source[data-tone=manual]{background:#e4f4ea;color:#29714e}.fin-category-source[data-tone=source]{background:#eaf5f5;color:#357b79}.fin-category-source[data-tone=default]{background:#fff1d9;color:#92631b}
+@media(max-width:1100px){.fin-nav{gap:3px}.fin-workspace .fin-nav button{padding:8px 11px}.fin-ledger-balance .fin-account-balance>div{gap:6px 12px}.fin-ledger-balance .fin-account-balance small{flex-basis:100%}.fin-workspace .fin-ledger-scroll{max-height:58vh}.fin-detail-field{grid-template-columns:95px minmax(0,1fr)}}
+body.dark-theme .fin-detail-panel,body.dark-theme .fin-column-settings,body.dark-theme .fin-more-filters{background:var(--bg-card);color:var(--text-primary)}body.dark-theme .fin-detail-panel header,body.dark-theme .fin-detail-content dl{background:var(--bg-card-solid,var(--bg-card))}body.dark-theme .fin-detail-field dd{color:var(--text-primary)}
+@media print{.fin-detail-backdrop,.fin-detail-panel,.fin-nav{display:none!important}}
+/* Keep the first screen useful for checking transactions on small windows. */
+.fin-workspace .fin-datebar{gap:6px;padding:8px 12px}.fin-workspace .fin-datebar button{padding:6px 9px;font-size:12px}.fin-datebar strong,.fin-datebar label{font-size:12px}.fin-workspace .fin-datebar input{padding:5px 7px;font-size:12px;width:126px;min-height:31px}
+.fin-workspace .fin-list-tools .fin-search-box{width:250px}.fin-workspace .fin-list-tools input,.fin-workspace .fin-list-tools select{padding:7px 9px;font-size:12px}.fin-workspace .fin-list-tools button{padding:7px 9px}.fin-workspace .fin-list-tools button[hidden]{display:none}
+.fin-workspace .fin-recent-hint{font-size:11px;margin-bottom:9px!important}.fin-workspace .fin-chart-filters:empty{display:none}.fin-detail-panel{z-index:2147483646}.fin-detail-backdrop{z-index:2147483645}.fin-detail-panel .fin-detail-amount.fin-income-amount{color:#147545}.fin-detail-panel .fin-detail-amount.fin-expense-amount{color:#b43b37}
+@media(max-width:1100px){.fin-workspace .fin-datebar{gap:5px}.fin-workspace .fin-datebar input{width:116px}.fin-workspace .fin-datebar button{padding:5px 7px}.fin-workspace .fin-datebar label{gap:4px}.fin-workspace .fin-list-tools .fin-search-box{width:210px}.fin-workspace .fin-list-tools select{max-width:140px}.fin-ledger-balance .fin-account-balance{padding:8px 12px}.fin-ledger-balance .fin-account-balance strong{font-size:19px}.fin-ledger-balance .fin-account-balance small{flex-basis:auto}.fin-ledger-balance .fin-account-balance>div{gap:5px 10px}.fin-workspace .fin-balance-review-banner span{min-width:160px}.fin-workspace .fin-filter-totals{font-size:12px;padding:8px 10px;gap:6px 12px}}
+.fin-workspace [data-ledger-panel]{padding:12px 14px}.fin-workspace [data-ledger-panel]>.fin-panel-title{margin-bottom:8px}.fin-workspace [data-ledger-panel]>.fin-panel-title h2{font-size:16px}
+@media(max-width:1100px){
+ body.community-green-skin .app-main .fin-ledger-pagination{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;padding:5px 120px 5px 6px;font-size:11px}
+ .fin-ledger-pagination>span:first-child{grid-column:1;grid-row:1}.fin-ledger-pagination>.fin-page-position{grid-column:1;grid-row:1;justify-self:end}.fin-ledger-pagination>label{grid-column:2;grid-row:1;font-size:11px;gap:4px}
+ .fin-ledger-pagination>.fin-pages{grid-column:1;grid-row:2;width:auto;justify-content:flex-start;gap:4px;flex-wrap:nowrap}.fin-ledger-pagination>.fin-page-jump{grid-column:2;grid-row:2;gap:4px;flex-wrap:nowrap;font-size:11px}.fin-workspace .fin-ledger-pagination button{padding:4px 6px;font-size:11px}.fin-workspace .fin-ledger-pagination select{padding:4px 6px;font-size:11px}.fin-workspace .fin-ledger-pagination input{width:48px;padding:4px 5px;font-size:11px}.fin-page-gap{padding:0 1px}
+}
+
+.fin-account-balance>.fin-balance-actions{flex:none;align-items:center;gap:8px}.fin-workspace .fin-review-shortcut{color:#93621f;border-color:#e6d2ad;background:#fff8eb;white-space:nowrap}
+@media(max-width:1100px){.fin-ledger-balance .fin-account-balance small{flex-basis:100%}.fin-ledger-balance .fin-account-balance>.fin-balance-actions{flex-basis:auto;flex-wrap:wrap;justify-content:flex-end;max-width:220px}.fin-ledger-balance .fin-account-balance button{padding:5px 8px}}
+
+/* The modal owns interaction while open; the floating launcher must not cover its footer. */
+body:has(.app-main .fin-detail-panel) #aiCopilotToggleBtn{visibility:hidden}
+
+/* The daily ledger gives its remaining height to rows, with controls and
+   pagination in the flow rather than laid over the table. */
+@media screen {
+ .fin-workspace.fin-ledger-layout{height:100%;min-height:520px;display:flex;flex-direction:column;padding:10px 14px 6px;gap:6px}
+ .fin-ledger-layout> :not([data-ledger-panel]){flex-shrink:0}
+ body.community-fixed-page-headers .fin-ledger-layout>.fin-head[data-page-sticky-title]{padding:6px 8px!important;margin:0;gap:10px}
+ .fin-ledger-layout>.fin-head h1{font-size:20px;margin:0}
+ .fin-ledger-layout>.fin-head p{display:none}
+ .fin-ledger-layout .fin-head-actions button{padding:5px 9px;font-size:12px;min-height:30px}
+ .fin-ledger-layout>.fin-nav{margin:0;padding:3px 6px;gap:4px;border-radius:7px}
+ .fin-ledger-layout>.fin-nav button{padding:5px 13px;min-height:30px;font-size:13px}
+ .fin-ledger-layout>.fin-datebar{margin:0;padding:4px 8px;border-radius:7px;gap:6px}
+ .fin-ledger-layout>.fin-datebar button{padding:4px 8px;min-height:28px}
+ .fin-ledger-layout>.fin-datebar input{padding:3px 6px;min-height:28px}
+ /* Dates and totals already expose the range; retain the explanation for
+    assistive technology without reserving another visible line. */
+ .fin-ledger-layout>.fin-recent-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0!important;padding:0}
+ .fin-ledger-layout>.fin-ledger-balance .fin-account-balance{margin:0;padding:5px 10px;border-radius:7px;gap:8px;min-height:36px}
+ .fin-ledger-layout .fin-ledger-balance .fin-account-balance>div{gap:5px 10px;align-items:center}
+ .fin-ledger-layout .fin-ledger-balance .fin-account-balance small{flex-basis:auto}
+ .fin-ledger-layout .fin-ledger-balance .fin-account-balance span{font-size:12px}
+ .fin-ledger-layout .fin-ledger-balance .fin-account-balance strong{font-size:18px;white-space:nowrap}
+ .fin-ledger-layout .fin-ledger-balance .fin-account-balance button{padding:3px 7px;font-size:11px;min-height:26px}
+ .fin-ledger-layout>[data-ledger-panel]{display:flex;flex-direction:column;flex:1;min-height:220px;margin:0;padding:7px 9px 0;border-radius:8px}
+ .fin-ledger-controls{flex:none;max-height:40%;overflow:auto;scrollbar-gutter:stable}
+ .fin-list-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
+ body.community-green-skin .fin-ledger-layout .fin-list-toolbar>.fin-panel-title{padding:0;margin:0;gap:8px}
+ .fin-ledger-layout .fin-list-toolbar h2{font-size:14px;white-space:nowrap}
+ .fin-ledger-layout [data-ledger-count]{font-size:11px;white-space:nowrap}
+ .fin-ledger-layout .fin-list-tools{flex:1;margin:0;gap:5px}
+ .fin-ledger-layout .fin-list-tools .fin-search-box{width:230px}
+ .fin-ledger-layout .fin-list-tools input,.fin-ledger-layout .fin-list-tools select,.fin-ledger-layout .fin-list-tools button{padding:5px 7px;min-height:29px;font-size:12px}
+ .fin-ledger-layout .fin-more-filters{padding:8px;margin:7px 0 0;gap:8px}
+ .fin-ledger-layout .fin-column-settings{margin:7px 0 0;padding:10px}
+ .fin-ledger-layout .fin-chart-filters{margin:6px 0 0;gap:6px}
+ .fin-ledger-layout .fin-chart-filters strong{padding:3px 8px;font-size:12px}
+ .fin-ledger-layout [data-ledger-results]{display:flex;flex-direction:column;flex:1;min-height:140px}
+ .fin-ledger-layout .fin-filter-totals{flex:none;font-size:12px;padding:5px 8px;margin:6px 0;gap:4px 12px;border-radius:5px}
+ .fin-ledger-layout .fin-ledger-scroll{flex:1;min-height:70px;max-height:none;overscroll-behavior:contain;border-radius:5px}
+ .fin-workspace.fin-ledger-layout .fin-ledger-table{font-size:13px;line-height:1.4}
+ .fin-workspace.fin-ledger-layout .fin-ledger-table th{height:32px;padding:5px 8px;font-size:12px}
+ .fin-workspace.fin-ledger-layout .fin-ledger-table td{height:36px;padding:5px 8px}
+ .fin-workspace.fin-ledger-layout .fin-ledger-table .fin-summary-link{font-size:13px}
+ .fin-ledger-layout .fin-category-chip{padding:2px 5px;font-size:12px}
+ .fin-ledger-layout .fin-tag{padding:2px 7px;font-size:12px}
+ .fin-ledger-layout .fin-balance-line{display:flex;justify-content:flex-end;align-items:center;gap:5px;white-space:nowrap}
+ .fin-ledger-layout .fin-balance-line strong{display:inline;font-size:13px;font-weight:600}
+ .fin-workspace.fin-ledger-layout .fin-ledger-table .fin-balance-status{flex:none;min-width:18px;padding:1px 4px;border-radius:4px;font-size:10px;line-height:16px;border:1px solid transparent}
+ .fin-balance-status.is-matched{background:#e6f4ec;color:#1d754c}.fin-balance-status.is-warning{background:#fff1d8;color:#90540c;border-color:#ecc68b!important}.fin-balance-status.is-neutral{background:#f0f3f5;color:#667683}
+ .fin-workspace.fin-ledger-layout .fin-ledger-table .fin-sticky-actions button{padding:3px 6px;font-size:12px}
+ .fin-ledger-layout .fin-scroll-hint{display:none}
+ body.community-green-skin .app-main .fin-ledger-layout .fin-ledger-pagination{position:static;flex:none;margin:4px 0 0;min-height:34px;padding-top:3px;padding-bottom:3px;gap:4px 8px;font-size:11px}
+ .fin-ledger-layout .fin-ledger-pagination :is(button,select,input){padding:3px 5px;font-size:11px;min-height:26px}
+ .fin-ledger-layout .fin-ledger-pagination label{gap:4px}
+ .fin-ledger-layout .fin-ledger-pagination .fin-pages{gap:3px}
+ @media(max-width:1100px){
+  .fin-workspace.fin-ledger-layout{padding:7px 10px 5px;gap:5px}
+  .fin-ledger-layout .fin-head-actions{gap:4px}
+  .fin-ledger-layout .fin-head-actions button{padding:4px 7px}
+  .fin-ledger-layout .fin-list-tools .fin-search-box{width:190px}
+  .fin-ledger-layout .fin-list-tools select{max-width:130px}
+  .fin-ledger-layout .fin-ledger-balance .fin-account-balance small{font-size:10px}
+ }
+}

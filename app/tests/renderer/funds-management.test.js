@@ -32,7 +32,7 @@ test('发放管理按类别办理，删除前拦截未完成批次，历史发�
     centsToYuan(cents) { return (Number(cents) / 100).toFixed(2); },
   };
   const window = { communityFoundation: true, ContractFeeModel: model, ContractFeeExcelParser: {}, ContractFeeLedgerUI: {}, showToast(message) { notices.push(message); }, confirm() { return true; }, communityFoundationApi: { async readDb() { return database; }, async writeDb() { return { ok: true }; } } };
-  const source = fs.readFileSync(path.join(__dirname, '../../src/renderer/js/contract-fee-workspace.js'), 'utf8');
+  const source = ['funds-duplicate-review.js', 'contract-fee-views.js', 'contract-fee-workspace.js'].map(name => fs.readFileSync(path.join(__dirname, '../../src/renderer/js', name), 'utf8')).join('\n');
   vm.runInNewContext(source, { window, document, Element, structuredClone, console });
   await window.ContractFeeWorkspace.init(new Element());
   await window.ContractFeeWorkspace.loadDatabase();
@@ -60,6 +60,7 @@ test('发放管理按类别办理，删除前拦截未完成批次，历史发�
   assert.doesNotMatch(target.innerHTML, /固定工资/u);
   await click('view', 'all');
   assert.match(target.innerHTML, /九月工资/u);
+  await click('action', 'history-batch', 'paid-batch');
   assert.match(target.innerHTML, /张三/u);
   assert.equal(completed.templateSnapshot.title, '旧版工资表');
 });

@@ -1,6 +1,8 @@
 'use strict';
 
 const { canRead } = require('./document-recommendation');
+const { safeSignals } = require('./writing-profile-service');
+const { writingPrivateValues } = require('./writing-privacy');
 
 const ALLOWED_BUSINESS_COLLECTIONS = Object.freeze([
   'personnel', 'households', 'partyMembers', 'visitRecords', 'dutyRecords',
@@ -46,34 +48,56 @@ function buildBusinessReference(database, reference) {
     sourceTitle: reference.title || `${reference.collection} 已选 ${records.length} 条`, usedExcerpt,
     selectedBy: reference.selectedBy === 'recommended' ? 'recommended' : 'user',
     promptText: `【业务数据：${reference.title || reference.collection}】\n${usedExcerpt}`,
+    privateValues: writingPrivateValues(records),
   };
 }
 
+function buildStyleReference(database, accountId, reference, profile) {
+  const document = (database.documentDrafts || []).find(item => item.id === reference.documentId);
+  if (!document || document.ownerUserId !== accountId || document.status !== 'final' || document.styleLearningAllowed === false) throw new Error('该文稿不能作为个人写法参考');
+  const version = (database.documentVersions || []).find(item => item.id === reference.versionId && item.documentId === document.id);
+  if (!version) throw new Error('历史写法版本不存在');
+  const signals = safeSignals(version.contentText), blocked=new Set(profile?.suppressedStyleSignals||[]);
+  if(blocked.has('learned-closing')){delete signals.phraseCounts[signals.closing.replace(/[。！]$/u,'')];signals.closing='';}
+  if(blocked.has('learned-salutation'))signals.salutation='';
+  if(blocked.has('learned-headings'))signals.headingStyle='';
+  const usedExcerpt = [signals.headingStyle, signals.closing ? `通用结尾：${signals.closing}` : '', signals.salutation ? `通用称谓：${signals.salutation}` : '',
+    blocked.has('learned-paragraphs')?'':`常用段落约 ${signals.averageParagraphLength} 字`, Object.keys(signals.phraseCounts).length ? `通用措辞：${Object.keys(signals.phraseCounts).join('、')}` : ''].filter(Boolean).join('；');
+  return { sourceType: 'style', sourceCollection: 'documentDrafts', sourceRecordId: document.id, sourceVersionId: version.id,
+    sourceTitle: document.title, usedExcerpt, selectedBy: 'recommended', promptText: `【历史写法，仅参考结构与措辞】\n${usedExcerpt}` };
+}
+
 function buildDocumentContext({ database, accountId, template, fields, selectedReferences = [], profile = null, maxChars = 12_000 }) {
-  const references = selectedReferences.map((reference) => reference.type === 'document'
+  const references = selectedReferences.map((reference) => reference.type === 'style' ? buildStyleReference(database, accountId, reference, profile) : reference.type === 'material' ? {sourceType:'material',sourceCollection:'localReference',sourceRecordId:String(reference.name||'参考资料'),sourceVersionId:null,sourceTitle:String(reference.name||'参考资料'),usedExcerpt:String(reference.text||'').slice(0,8000),selectedBy:'user',promptText:'【人工选择的参考文件：'+String(reference.name||'参考资料')+'】\n'+String(reference.text||'').slice(0,8000)} : reference.type === 'document'
     ? buildDocumentReference(database, accountId, reference)
     : buildBusinessReference(database, reference));
   const header = [
     `公文模板：${template.name}`,
     `章节顺序：${(template.sections || []).join('、')}`,
     `用户填写字段：${stableJson(fields)}`,
-    profile ? `个人写作偏好：${stableJson(profile)}` : '',
+    profile ? `个人写作偏好（本次当前要求优先）：${stableJson(profile.memories ? {语气:profile.preferredTone,记忆:profile.memories.slice(0,40).map(item => ({来源:item.origin,要求:item.text}))} : profile)}`.slice(0, 3500) : '',
     '要求：只依据用户填写字段与下列已选来源拟写；不得杜撰主体、金额、期限或事实；合同必须提示人工核验。',
   ].filter(Boolean).join('\n');
 
   let remaining = Math.max(0, maxChars - header.length - 40);
   const included = [];
+  const privateValues = writingPrivateValues(fields);
   const omitted = [];
   const ordered = [...references].sort((left, right) => (left.selectedBy === 'user' ? -1 : 1) - (right.selectedBy === 'user' ? -1 : 1));
   for (const reference of ordered) {
     if (reference.promptText.length <= remaining) {
       included.push(reference.promptText);
+      for (const value of reference.privateValues || []) privateValues.add(value);
       remaining -= reference.promptText.length;
     } else {
       omitted.push({ sourceRecordId: reference.sourceRecordId, sourceTitle: reference.sourceTitle, reason: '上下文长度限制' });
     }
   }
-  return { prompt: `${header}\n\n已选参考资料：\n${included.join('\n\n') || '无'}`, references, omitted };
+  return {
+    prompt: `${header}\n\n已选参考资料：\n${included.join('\n\n') || '无'}`,
+    references: references.map(({ privateValues: _values, ...reference }) => reference),
+    omitted, privateValues,
+  };
 }
 
 module.exports = { ALLOWED_BUSINESS_COLLECTIONS, buildDocumentContext, stableJson };

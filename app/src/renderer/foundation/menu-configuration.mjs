@@ -1,23 +1,24 @@
 const CONFIG_KEY = 'cwt_menu_visibility_config';
 
 // Default presentation only; stable keys, routes and saved aliases stay intact.
-const DEFAULT_LABELS = { personnel: '居民档案' };
+const DEFAULT_LABELS = { personnel: '居民档案', 'visit-records': '诉求与巡查' };
 const withDefaultLabel = menu => DEFAULT_LABELS[menu.key]
   ? { ...menu, label: DEFAULT_LABELS[menu.key] }
   : menu;
 
 const MENU_GROUPS = [
   { label: '常用', keys: ['overview', 'statistics'] },
-  { label: '居民服务', keys: ['personnel', 'party', 'visit-records'] },
-  { label: '办公文书', keys: ['document-drafting', 'certificate-management', 'documents'] },
+  { label: '居民服务', keys: ['personnel', 'community-housing', 'party', 'visit-records', 'village-map'] },
+  { label: '办公文书', keys: ['document-drafting', 'meetings', 'certificate-management', 'documents'] },
   { label: '资金土地', keys: ['contract-fees', 'finance', 'land'] },
-  { label: '值班事项', keys: ['village-duty', 'work-management'] },
+  { label: '值班事项', keys: ['village-duty', 'work-management', 'custom-ledgers'] },
   { label: '智能与系统', keys: ['ai-assistant-records', 'settings'] },
 ];
 const DEFAULT_MENU_KEYS = MENU_GROUPS.flatMap(group => group.keys);
 
 export function menuGroupLabel(key) {
-  return MENU_GROUPS.find(group => group.keys.includes(key))?.label || '';
+  const label = MENU_GROUPS.find(group => group.keys.includes(key))?.label || '';
+  return globalThis.CommunityWorkModeUi?.text(label) ?? label;
 }
 
 export function orderDefaultMenus(menus) {
@@ -63,7 +64,8 @@ export function menuRows(menus, config = {}) {
     label: DEFAULT_LABELS[menu.key] || menu.label,
     svgContent: menu.svgContent,
     icon: menu.icon,
-    visible: menu.key === 'settings' || config[menu.key]?.visible !== false,
+    visible: globalThis.CommunityWorkModeUi?.menuVisible(menu.key, config[menu.key]?.visible)
+      ?? (menu.key === 'settings' || config[menu.key]?.visible !== false),
     customAlias: config[menu.key]?.customAlias || '',
     order: index + 1,
   }));

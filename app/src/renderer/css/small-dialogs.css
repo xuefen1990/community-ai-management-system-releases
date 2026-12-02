@@ -1,0 +1,193 @@
+/* Shared screen controls for application dialogs. Paper and full-screen
+   workbenches keep their own layout; no business actions are changed here. */
+@media screen {
+  body {
+    --dialog-surface: var(--bg-card, #fff);
+    --dialog-text: var(--text-primary, #263445);
+    --dialog-muted: var(--text-secondary, #627286);
+    --dialog-border: var(--border-color, #dce5e7);
+    --dialog-accent: var(--primary, #059669);
+    --dialog-accent-hover: var(--primary-hover, #047857);
+    --dialog-soft: color-mix(in srgb, var(--dialog-accent) 8%, var(--dialog-surface));
+    --dialog-danger: #be3935;
+    --dialog-danger-hover: #a92e2b;
+    --dialog-danger-soft: color-mix(in srgb, var(--dialog-danger) 7%, var(--dialog-surface));
+    --dialog-ring: color-mix(in srgb, var(--dialog-accent) 20%, transparent);
+  }
+  body.dark-theme { --dialog-danger: #d94c47; --dialog-danger-hover: #c03d39; }
+
+  body :is(.cfl-action-dialog > section, .cfl-mapping-dialog, .el-message-box,
+    .el-dialog:not(.person-form-el-dialog), .modal-card, .cf-modal, .fwb-modal,
+    .cm-dialog, .ff-dialog, .foundation-cadre-modal, .reference300-key-dialog,
+    .special-category-editor, .community-stat-detail, .resident-review-dialog) {
+    box-sizing: border-box;
+    max-width: calc(100vw - 32px);
+    border: 1px solid var(--dialog-border);
+    border-radius: 14px;
+    background: var(--dialog-surface);
+    color: var(--dialog-text);
+    box-shadow: 0 22px 64px #173b302b, 0 4px 16px #173b3012;
+    -webkit-app-region: no-drag;
+  }
+
+  /* Legacy dialogs have several wrappers; role catches present and future
+     dialogs, while explicit exclusions protect paper and full-screen tools. */
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:not(:where(.wb-window *, .community-data-screen *, .foundation-assistant-panel *,
+      .ai-file-viewer *, .fin-detail-panel *, .person-form-el-dialog *, .cm-a4 *)) {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 7px 14px;
+    border: 1px solid var(--dialog-border);
+    border-radius: 8px;
+    background: var(--dialog-surface);
+    color: var(--dialog-text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.4;
+    vertical-align: middle;
+    cursor: pointer;
+    transition: background-color .15s, border-color .15s, box-shadow .15s;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:hover:not(:disabled):not(:where(.wb-window *, .community-data-screen *,
+      .foundation-assistant-panel *, .ai-file-viewer *, .fin-detail-panel *, .person-form-el-dialog *, .cm-a4 *)) {
+    background: var(--dialog-soft);
+    border-color: color-mix(in srgb, var(--dialog-accent) 45%, var(--dialog-border));
+    color: var(--dialog-accent-hover);
+  }
+
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select, textarea):not(:where(.el-input *, .el-select *, .el-textarea *, .el-date-editor *,
+      .wb-window *, .community-data-screen *, .foundation-assistant-panel *, .ai-file-viewer *,
+      .fin-detail-panel *, .person-form-el-dialog *, .cm-a4 *, .cf-preview-workspace *)) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 36px;
+    padding: 8px 11px;
+    border: 1px solid var(--dialog-border);
+    border-radius: 8px;
+    background: var(--dialog-surface);
+    color: var(--dialog-text);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.5;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    textarea:not(:where(.el-textarea__inner, .cm-a4 *, .wb-window *)) { min-height: 80px; resize: vertical; }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    :is(input, textarea)::placeholder { color: var(--text-muted, #8a98a9); }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--dialog-accent); }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    :is(input, select, textarea):focus:not(:where(.el-input *, .el-select *, .el-textarea *, .el-date-editor *,
+      .wb-window *, .community-data-screen *, .foundation-assistant-panel *, .ai-file-viewer *, .fin-detail-panel *, .person-form-el-dialog *, .cm-a4 *)) {
+    outline: none;
+    border-color: var(--dialog-accent);
+    box-shadow: 0 0 0 3px var(--dialog-ring);
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog) button:focus-visible {
+    outline: 2px solid var(--dialog-accent);
+    outline-offset: 3px;
+  }
+
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:is(.primary, .btn-primary, .el-button--primary, .cm-primary, .ff-primary,
+      .resident-review-primary, .special-category-button.primary, [type="submit"], [data-dialog-tone="primary"]) {
+    background: var(--dialog-accent);
+    border-color: var(--dialog-accent);
+    color: #fff;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:is(.primary, .btn-primary, .el-button--primary, .cm-primary, .ff-primary,
+      .resident-review-primary, .special-category-button.primary, [type="submit"], [data-dialog-tone="primary"]):hover:not(:disabled) {
+    background: var(--dialog-accent-hover);
+    border-color: var(--dialog-accent-hover);
+    color: #fff;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:is(.danger, .btn-danger, .el-button--danger, [data-dialog-tone="danger"]) {
+    background: var(--dialog-danger);
+    border-color: var(--dialog-danger);
+    color: #fff;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:is(.danger, .btn-danger, .el-button--danger, [data-dialog-tone="danger"]):hover:not(:disabled) {
+    background: var(--dialog-danger-hover);
+    border-color: var(--dialog-danger-hover);
+    color: #fff;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:is(.is-plain.el-button--danger, .special-category-button.danger) {
+    background: var(--dialog-danger-soft);
+    color: var(--dialog-danger);
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    :is(button, input, select, textarea):disabled { opacity: .5; cursor: not-allowed; }
+
+  /* Dialog footers remain reachable when content is long or the window narrow. */
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    :is(footer, .cf-modal-foot, .modal-footer, .el-dialog__footer, .el-message-box__btns, .resident-review-footer, .dialog-footer-actions, .dialog-footer-flex, .dialog-footer-layout, .special-category-editor-actions) {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    :is(footer, .cf-modal-foot, .modal-footer, .el-dialog__footer, .el-message-box__btns, .resident-review-footer, .dialog-footer-actions, .dialog-footer-flex, .dialog-footer-layout, .special-category-editor-actions) button {
+    min-width: 80px;
+    min-height: 36px;
+    margin-left: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog)
+    button:is(.cf-close, .close-modal-btn, .el-dialog__headerbtn, .el-message-box__headerbtn,
+      [aria-label^="关闭"], [aria-label^="收起"]) {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--dialog-muted);
+    font-size: 20px;
+  }
+  body :is(.cfl-action-dialog > section, .reference300-key-dialog) {
+    width: min(560px, 100%);
+    max-height: calc(100dvh - 40px);
+    padding: 24px;
+    overflow: auto;
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  body .cfl-action-dialog h3 { margin: 0 0 14px; font-size: 18px; line-height: 1.4; font-weight: 650; }
+  body .cfl-action-dialog form { gap: 14px; }
+  body .cfl-action-dialog form > p { margin: 0; color: var(--dialog-muted); overflow-wrap: anywhere; }
+  body .cfl-action-dialog label { gap: 7px; font-size: 13px; font-weight: 550; }
+  body .cfl-action-dialog label > :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { width: 100%; }
+  body .cfl-action-dialog footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--dialog-border); }
+  body .cfl-dialog-error:empty { display: none; }
+  body .cfl-dialog-error { margin: 12px 0 0; padding: 9px 11px; border-radius: 8px; background: var(--dialog-danger-soft); color: var(--dialog-danger); font-size: 13px; }
+  /* A floating launcher must not cover a modal's footer in short windows. */
+  body:has(:is(.cfl-action-dialog, .cfl-mapping-layer, .fwb-modal-backdrop,
+    .cf-modal-overlay, .cm-modal, .resident-review-overlay, .special-category-backdrop,
+    .reference300-key-backdrop, .foundation-cadre-modal-backdrop,
+    .el-overlay:not([style*="display: none"]):not([hidden]) > .el-overlay-dialog[aria-modal="true"])) .foundation-ai-launcher {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  @media (max-width: 600px) {
+    body :is(.cfl-action-dialog > section, .reference300-key-dialog) { padding: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    body :is([role="dialog"]:not(.wb-window, .community-data-screen, .foundation-assistant-panel, .ai-file-viewer, .fin-detail-panel, .person-form-el-dialog), .el-message-box, .modal-card, .cfl-mapping-dialog) :is(button, input, select, textarea) { transition: none; }
+  }
+}

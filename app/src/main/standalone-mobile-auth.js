@@ -15,9 +15,9 @@ async function forwardStandaloneAuth(mobile, req, route, input) {
   if (!pairing || (mobile.pairings.get(pairing) || 0) <= Date.now()) {
     device = (await mobile.devices())[String(req.headers['x-device-id'] || '')];
     const digest = createHash('sha256').update(String(req.headers['x-device-key'] || '')).digest('hex');
-    if (!device || !/^[a-f0-9]{64}$/.test(device.keyHash || '') || !timingSafeEqual(Buffer.from(digest), Buffer.from(device.keyHash))) fail(403, '请先扫描主电脑的新配对码');
+    if (!device || device.revoked || !/^[a-f0-9]{64}$/.test(device.keyHash || '') || !timingSafeEqual(Buffer.from(digest), Buffer.from(device.keyHash))) fail(403, '请先扫描主电脑的新配对码');
   }
-  const authorization = req.headers.authorization;
+  let authorization = req.headers.authorization;
   async function send(target, method, body) {
     const response = await workspace.fetchImpl(`${base.origin}/api/auth${target}`, {
       method, headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
@@ -32,7 +32,18 @@ async function forwardStandaloneAuth(mobile, req, route, input) {
   }
   if (route === '/login') {
     const result = await send(route, 'POST', { phone: input?.phone, password: input?.password });
-    check(result.user); return result;
+    check(result.user);
+    if (device) await mobile.syncV2.activate(String(req.headers['x-device-id']), result.user, result.token);
+    return result;
+  }
+  if (String(authorization || '').startsWith('Bearer mobile2.') && route === '/password') {
+    const user = await mobile.syncV2.authorize(req); check(user);
+    // A mobile sync token is not an account JWT. Verify the supplied old
+    // password locally before calling the existing account password endpoint.
+    authorization = undefined;
+    const login = await send('/login', 'POST', { phone: user.phone, password: input?.oldPassword });
+    check(login.user); authorization = `Bearer ${login.token}`;
+    return send('/password', 'PUT', { oldPassword: input?.oldPassword, newPassword: input?.newPassword });
   }
   const profile = await send('/profile', 'GET'); check(profile.user);
   if (route === '/profile') return profile;

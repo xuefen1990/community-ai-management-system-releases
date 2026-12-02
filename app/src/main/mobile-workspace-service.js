@@ -14,6 +14,7 @@ const { transactionBalances } = require('./finance-transaction-balances');
 const { buildPersonnelView } = require('./foundation-data-model');
 const { catalogOf } = require('./finance-category-service');
 const mobileContract = require('./mobile-contract.generated.json');
+const WorkMode = require('../shared/work-mode');
 const { MiniProgramChannel } = require('./mini-program-channel');
 
 const PREFIX = '/api/mobile/v1';
@@ -49,6 +50,7 @@ class MobileWorkspaceService {
     this.devicesPath = path.join(this.directory, 'devices.json');
     this.pairings = new Map(); this.deviceQueue = Promise.resolve(); this.server = null;
     this.miniProgram = new MiniProgramChannel(this, miniProgramPort);
+    this.syncV2 = new (require('./mobile-sync-v2').MobileSyncV2)(this);
   }
   async start() {
     if (this.server?.listening || this.workspace.config?.shareEnabled === false) return;
@@ -84,18 +86,19 @@ class MobileWorkspaceService {
       workCreate: Boolean(permission(user, 'work', 'create', owner)), finance: mainOwner(user, owner) };
   }
   async account(req, paired = true) {
+    if (String(req.headers.authorization || '').startsWith('Bearer mobile2.')) return this.syncV2.authorize(req);
     const user = await this.workspace.authorize(req, { refreshAfterMs: 5 * 60000, maxOfflineAgeMs: 24 * 3600000 });
     if (paired) {
       const device = (await this.devices())[String(req.headers['x-device-id'] || '')];
       const digest = hash(String(req.headers['x-device-key'] || ''));
-      if (!device || device.userId !== user.id || !/^[a-f0-9]{64}$/u.test(device.keyHash || '') || !timingSafeEqual(Buffer.from(digest), Buffer.from(device.keyHash))) fail(403, '手机未配对或已被解除绑定');
+      if (!device || device.revoked || device.userId !== user.id || !/^[a-f0-9]{64}$/u.test(device.keyHash || '') || !timingSafeEqual(Buffer.from(digest), Buffer.from(device.keyHash))) fail(403, '手机未配对或已被解除绑定');
     }
     return user;
   }
   async snapshot(user) {
     const source = await this.workspace.readWorkspace(), access = this.capabilities(user), selected = {};
     const collections = [
-      ...(access.residents ? ['personnel', 'households', 'specialPersonnelProfiles', 'specialCategories', 'village_groups'] : []),
+      ...(access.residents ? ['personnel', 'households', 'specialPersonnelProfiles', 'specialCategories', 'village_groups', 'residentCustomFields'] : []),
       ...(access.work ? ['workItems', 'workProgressRecords', 'workResourceEntries', 'workAcceptances', 'workEvidence'] : []),
       ...(access.finance ? ['financeRecords', 'finances', 'financeCategories', 'financeOpeningBalance', 'resourceContracts', 'contractFeeLedgers', 'contractFeeBatches', 'contractFeeReceipts', 'contractFeeAdvances', 'contractFeeDistributionPlans', 'contractFeeDistributionBatches'] : []),
     ];
@@ -123,6 +126,7 @@ class MobileWorkspaceService {
     // Only resident/display configuration crosses into a member's phone.
     selected.settings = Object.fromEntries(Object.entries({ ...(source.data.settings || {}), ...(source.data.foundationSettings || {}) }).filter(([key]) => /^(?:villageName|village_name|region|personnel|resident|household|special|customFields|fieldConfig|basicSettings)/i.test(key)
       && !/finance|balance|password|token|key|secret/i.test(key)));
+    selected.settings[WorkMode.setting] = WorkMode.fromDatabase(source.data);
     const files = new Map();
     const sanitize = (value, key = '', parent = {}) => {
       if (Array.isArray(value)) return value.map(item => sanitize(item, key));
@@ -202,6 +206,7 @@ class MobileWorkspaceService {
   }
   async handle(req, res) {
     try {
+      if (req.url.startsWith('/api/mobile/v2/')) { await this.syncV2.handle(req, res, jsonBody); return; }
       const url = new URL(req.url, 'https://localhost'), route = url.pathname.slice(PREFIX.length);
       if (!url.pathname.startsWith(PREFIX + '/')) fail(404, '接口不存在');
       if (route.startsWith('/auth/')) {
@@ -209,7 +214,7 @@ class MobileWorkspaceService {
         const result = await require('./standalone-mobile-auth').forwardStandaloneAuth(this, req, route.slice(5), input);
         this.workspace.send(res, 200, result); return;
       }
-      if (route === '/status' && req.method === 'GET') { this.workspace.send(res, 200, { protocol: 'village-mobile-v1', ...this.info(), ownerId: this.workspace.config.ownerId }); return; }
+      if (route === '/status' && req.method === 'GET') { this.workspace.send(res, 200, { protocol: 'village-mobile-v1', ...this.info(), ownerId: this.workspace.config.ownerId, syncProtocolVersion: this.workspace.config.authMode === 'standalone' ? 2 : 1 }); return; }
       if (route === '/pair' && req.method === 'POST') {
         const input = await jsonBody(req), user = await this.workspace.authorize(req, { refreshAfterMs: 0, maxOfflineAgeMs: 0 });
         const result = await this.serialDevice(async () => {
@@ -221,6 +226,7 @@ class MobileWorkspaceService {
           await this.workspace.writeJson(this.devicesPath, devices); this.pairings.delete(input.pairingToken);
           return { deviceId, deviceKey: secret, ...(await this.snapshot(user)).payload };
         });
+        await this.syncV2.activate(result.deviceId, user, req.headers.authorization);
         this.workspace.send(res, 200, result); return;
       }
       const user = await this.account(req);
@@ -253,7 +259,7 @@ class MobileWorkspaceService {
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length, 'X-Content-Sha256': hash(bytes), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(bytes); return;
       }
       fail(404, '接口不存在');
-    } catch (error) { this.workspace.send(res, error.status || 500, { error: error.status ? error.message : '手机同步暂不可用，请检查主电脑' }); }
+    } catch (error) { this.workspace.send(res, error.status || 500, { error: error.status ? error.message : '手机同步暂不可用，请检查主电脑', ...(error.code ? { errorCode: error.code } : {}) }); }
   }
 }
 module.exports = { MobileWorkspaceService, mainOwner, permission, canonical };

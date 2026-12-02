@@ -1,0 +1,77 @@
+{
+  "record": {
+    "projectId": "internal-project",
+    "entryId": "internal-entry",
+    "filePath": "/private/internal.xlsx",
+    "sourceType": "funds_workbook",
+    "projectName": "2026年合成地力补贴",
+    "householdPopulation": 4,
+    "quantity": 3,
+    "amountCents": 36000,
+    "paidCents": 0,
+    "paymentStatus": "returned",
+    "paymentAttempts": [
+      {
+        "status": "paid",
+        "amountCents": 36000,
+        "date": ""
+      },
+      {
+        "status": "returned",
+        "amountCents": 36000,
+        "reason": "银行退回"
+      }
+    ],
+    "historicalFlag": false,
+    "zero": 0,
+    "fundsSourceGroups": [
+      "东三组"
+    ],
+    "relationshipRole": "recipient",
+    "receivedAmountCents": 36000,
+    "aggregationKey": "internal-source"
+  },
+  "expectedEnums": [
+    [
+      "sourceType",
+      "funds_workbook",
+      "资金年度项目"
+    ],
+    [
+      "paymentStatus",
+      "returned",
+      "银行退回，待补发"
+    ],
+    [
+      "status",
+      "paid",
+      "已发放"
+    ],
+    [
+      "status",
+      "returned",
+      "银行退回，待补发"
+    ],
+    [
+      "relationshipRole",
+      "recipient",
+      "代收"
+    ]
+  ],
+  "hidden": [
+    "projectId",
+    "entryId",
+    "filePath",
+    "aggregationKey"
+  ],
+  "labels": [
+    "fundsParticipation",
+    "disbursementHistory",
+    "projectName",
+    "householdPopulation",
+    "paymentAttempts",
+    "relationshipRole",
+    "receivedAmountCents",
+    "fundsSourceGroups"
+  ]
+}

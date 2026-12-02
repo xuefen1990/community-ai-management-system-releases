@@ -8,6 +8,10 @@
   flex-wrap: wrap;
 }
 @media (max-width: 1100px) {
+  .header-top-row[data-v-cc5d17c0] { align-items: flex-start; }
+  .header-info[data-v-cc5d17c0] { flex: 1 0 100%; min-width: 0; }
+  .header-actions[data-v-cc5d17c0] { max-width: 100%; }
+  .header-info h2[data-v-cc5d17c0] { overflow-wrap: anywhere; }
   .duty-stage-grid[data-v-ea987fdf] {
     grid-auto-rows: max-content;
     align-content: start;

@@ -1,0 +1,48 @@
+'use strict';
+const {app,BrowserWindow,ipcMain,dialog}=require('electron');
+const fs=require('node:fs/promises'),path=require('node:path'),assert=require('node:assert/strict');
+const {JsonDatabaseStore}=require('../../src/main/database-store');
+const {registerCompatibilityHandlers}=require('../../src/main/ipc-handlers');
+const {MapService}=require('../../src/main/map-service');
+const root=process.env.FOUNDATION_ELECTRON_TEST_DIR;if(!root?.includes('/community-foundation-electron-'))throw Error('Disposable test profile required');
+app.setPath('userData',path.join(root,'isolated-user-data'));
+const timer=setTimeout(()=>app.exit(2),95000);
+app.whenReady().then(async()=>{let win;const errors=[];try{
+ const store=new JsonDatabaseStore({userDataPath:app.getPath('userData')});
+ const people=Array.from({length:6000},(_,i)=>({id:`fixture-${i}`,idCard:i===0?'11010519491231002X':i===1?'110105199001010015':'',name:`合成居民${String(i).padStart(5,'0')}`,gender:i%2?'女':'男',birthDate:'1990-01-01',householdNo:'H'+Math.floor(i/4),relationToHead:i%4?'子':'户主',village_group:'合成一组',registryStatus:'正常',tags:i%10===0?['党员']:[],customFields:{zero:0,flag:false,hidden:'保留资料'}}));
+ people[0].bankAccounts=[{id:'owner-card',cardNumber:'6222000000001000',bankName:'合成农商行',accountName:people[0].name,isDefault:true,status:'active'},{id:'owner-old-card',cardNumber:'6222000000001999',bankName:'合成历史银行',accountName:people[0].name,status:'historical',active:false}];
+ people[0].disbursementHistory=Array.from({length:12},(_,i)=>({id:'paid-'+i,recordId:'paid-'+i,batchId:'synthetic-batch-'+i,batchDate:'2026-01-'+String(i+1).padStart(2,'0'),categoryName:i%2?'合成务工':'合成补助',workItem:'合成发放事项'+i,amountCents:12345,bankCard:'6222000000001000',paymentStatus:'paid'}));
+ people[0].residentOperationLog=[{id:'retained-operation',action:'合成历史发放',description:'用于核对历史操作保留',occurredAt:'2026-01-12T10:00:00Z'}];
+ people[0].importSources=[{sourceType:'disbursement',recordSummary:'合成原始发放来源',importedAt:'2026-01-12T10:00:00Z'}];
+ people[1].bankAccounts=[{id:'member-card',cardNumber:'6222000000002000',bankName:'合成成员银行',accountName:people[1].name,isDefault:true,status:'active'}];
+ people[1].disbursementHistory=[{id:'member-paid',categoryName:'合成成员补助',batchDate:'2026-02-03',amountCents:67890,paymentStatus:'paid'}];
+ await store.write({settings:{villageName:'合成测试社区'},personnel:people,foundationSettings:{map_center_coordinates:'[34.1,118.1]',map_zoom_level:'14',map_boundary_coords:'[[34.1,118.1],[34.2,118.1],[34.1,118.2]]'},mapBuildings:[]});
+ let member=false,memberPermissions=['view'];
+ const authService={session:{user:{id:'fixture-owner'}},request:async()=>({}),getStatus:async()=>({authenticated:true,entitlement:{type:'licensed'},account:member?{id:'fixture-member',mainAccountId:'fixture-owner',role:'member',permissions:{personnel:memberPermissions},name:'合成只读成员'}:{id:'fixture-owner',mainAccountId:'fixture-owner',role:'unit_admin',phone:'10000000000',name:'合成账号'}}),getServerConfig:async()=>({mode:'standalone',baseUrl:'http://127.0.0.1:1'}),getLoginPrefill:async()=>({phone:'',password:''})};app.setLoginItemSettings=()=>{};
+ const mapService=new MapService({userDataPath:app.getPath('userData'),safeStorage:{isEncryptionAvailable:()=>false},fetchImpl:async()=>{await new Promise(resolve=>setTimeout(resolve,200));return{ok:true,arrayBuffer:async()=>Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')).buffer};}});
+ registerCompatibilityHandlers({app,ipcMain,dialog,databaseStore:store,authService,mapService,shell:{openPath:async()=>''}});
+ for(const[channel,value]of Object.entries({'check-for-app-update':{ok:true,disabled:true},'get-ai-assistant-conversation':{messages:[]},'list-ai-assistant-files':[],'list-ai-assistant-operations':[],'get-ai-settings':{mode:'online',online:{hasApiKey:false}},'get-update-diagnostics':{}}))if(!ipcMain._invokeHandlers.has(channel))ipcMain.handle(channel,async()=>value);
+ win=new BrowserWindow({show:false,width:1600,height:950,webPreferences:{offscreen:true,backgroundThrottling:false,contextIsolation:true,sandbox:false,nodeIntegration:false,webSecurity:true,preload:path.resolve(__dirname,'../../src/preload/index.js')}});
+ win.webContents.on('console-message',async(_e,level,message)=>{if(message.startsWith('[capture]')){const name=message.slice(9);if(!/^[a-z0-9-]+$/.test(name))throw Error('Invalid capture name');await fs.writeFile(path.join(root,name+'.png'),(await win.webContents.capturePage()).toPNG());await win.webContents.executeJavaScript('window.__captureDone='+JSON.stringify(name));}if(level>=3)errors.push(message);console.log('[renderer]',message.slice(0,500));});await win.loadFile(path.resolve(__dirname,'../../src/renderer/foundation/index.html'),{hash:'/overview'});
+
+ const result=await win.webContents.executeJavaScript(`(async()=>{
+ const pause=ms=>new Promise(r=>setTimeout(r,ms)),wait=async(fn,label)=>{for(let i=0;i<160;i++){if(fn())return;await pause(30)}throw Error('Timeout '+label)};
+ const {foundation}=await import(new URL('./bootstrap.mjs',location.href).href);const {useReferencePeopleStore}=await import(new URL('./vendor/reference300.mjs',location.href).href);
+ await foundation.router.push('/personnel');await wait(()=>document.querySelector('[data-testid="reference300-residents"] table'),'residents');const store=useReferencePeopleStore();await store.load({force:true});
+ store.sensitiveVisible=true;store.filters.search='合成居民00000';store.page=1;await pause(200);document.querySelector('[data-testid="person-name-fixture-0"]').click();await wait(()=>document.querySelector('[data-testid="edit-household-member"]'),'family');
+ const before=(await window.api.businessRequest({path:'/api/v3/people/editor?id=fixture-0'})).data.person;
+ if(!document.querySelector('[data-testid="resident-location-summary"]'))throw Error('Location summary missing');
+ document.querySelector('[data-testid="edit-household-member"]').click();await wait(()=>document.querySelector('[data-resident-location-field="registeredGroup"]'),'location inputs');
+ const set=(key,value)=>{const input=document.querySelector('[data-resident-location-field="'+key+'"]');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}))};set('registeredGroup','东一组');set('residentialCommunity','运河雅居');
+ document.querySelector('.resident-location-fields').scrollIntoView({block:'center'});await pause(600);
+ console.log('[capture]resident-location-fields');await wait(()=>window.__captureDone==='resident-location-fields','screenshot');
+ const footer=document.querySelector('.person-form-el-dialog .el-dialog__footer');const save=[...footer.querySelectorAll('button')].find(button=>button.textContent.includes('确认保存'));if(!save)throw Error('Save missing');save.click();
+ await wait(()=>!document.querySelector('[data-resident-location-field]'),'save editor');const after=(await window.api.businessRequest({path:'/api/v3/people/editor?id=fixture-0'})).data.person;
+ if(after.registeredGroup!=='东一组'||after.residentialCommunity!=='运河雅居')throw Error('Location values not saved');
+ for(const key of ['bankAccounts','disbursementHistory','household_id','householdNo','village_group','villageGroup'])if(before[key]!==undefined&&JSON.stringify(before[key])!==JSON.stringify(after[key]))throw Error('Existing field changed '+key);
+ if((before.household_id||before.householdNo)!==(after.household_id||after.householdNo))throw Error('Household link changed');
+ for(const key of ['zero','flag','hidden'])if(JSON.stringify(before.customFields?.[key])!==JSON.stringify(after.customFields?.[key]))throw Error('Historical custom field changed '+key);
+ return{editorInputs:true,canonicalSaved:true,oldGroupPreserved:true,accountsAndHistoryPreserved:true,full6000Fixture:true};
+ })()`);
+ await fs.writeFile(path.join(root,'resident-locations-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));clearTimeout(timer);win.destroy();app.exit(0);
+}catch(error){console.error(error);await fs.mkdir(root,{recursive:true});await fs.writeFile(path.join(root,'failure.txt'),error.stack);clearTimeout(timer);win?.destroy();app.exit(1);}});

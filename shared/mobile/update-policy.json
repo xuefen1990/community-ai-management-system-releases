@@ -1,0 +1,9 @@
+{
+  "origin": "https://xuefeng0901.cn",
+  "checkPath": "/api/update/check",
+  "downloadPrefix": "/api/update/download/",
+  "platform": "android",
+  "channel": "stable",
+  "maxBytes": 524288000,
+  "requestTimeoutSeconds": 30
+}

@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 const { INVOKE_CHANNELS, SEND_CHANNELS, EVENT_CHANNELS, FOUNDATION_CHANNELS } = require('../shared/ipc-contract');
 
 function invoke(methodName, ...argumentsList) {
@@ -16,6 +16,13 @@ function subscribe(methodName, callback) {
 }
 
 const api = {
+  // Native zoom reflows the viewport. CSS zoom leaves 100vh-sized pages
+  // taller than the window and can hide pagination at 115 percent.
+  setZoomFactor: value => {
+    const factor=Number(value);
+    if (![0.92,1,1.15].includes(factor) || typeof webFrame?.setZoomFactor !== 'function') return false;
+    webFrame.setZoomFactor(factor);return true;
+  },
   readDb: () => invoke('readDb'),
   writeDb: (value) => invoke('writeDb', value),
   createDbBackup: () => invoke('createDbBackup'),
@@ -26,6 +33,7 @@ const api = {
   writeLandImport: (value) => invoke('writeLandImport', value),
   restoreLandImportVersion: (value) => invoke('restoreLandImportVersion', value),
   archiveFile: (value) => invoke('archiveFile', value),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   deleteFile: (sourcePath) => invoke('deleteFile', { sourcePath }),
   moveToTrash: (sourcePath) => invoke('moveToTrash', { sourcePath }),
   restoreFromTrash: (trashPath, originalPath) => invoke('restoreFromTrash', { trashPath, originalPath }),
@@ -36,8 +44,12 @@ const api = {
   openPath: (value) => invoke('openPath', value),
   readExcelColumns: (value) => invoke('readExcelColumns', value),
   selectExcelFile: () => invoke('selectExcelFile'),
+  selectFundsWorkbook: () => invoke('selectFundsWorkbook'),
+  exportFundsWorkbook: value => invoke('exportFundsWorkbook', value),
+  openFundsWorkbookSource: value => invoke('openFundsWorkbookSource', value),
   selectAndReadContractFeeExcel: () => invoke('selectAndReadContractFeeExcel'),
   selectAndReadDisbursementExcel: () => invoke('selectAndReadDisbursementExcel'),
+  historicalDisbursementImport: value => invoke('historicalDisbursementImport', value),
   exportTemplateDisbursementWorkbook: (value) => invoke('exportTemplateDisbursementWorkbook', value),
   listDisbursementPrinters: () => invoke('listDisbursementPrinters'),
   printDisbursementPages: (value) => invoke('printDisbursementPages', value),
@@ -59,7 +71,7 @@ const api = {
   saveAccountPreferences: (value) => invoke('saveAccountPreferences', value),
   setLanShareAuthState: (value) => invoke('setLanShareAuthState', value),
   writeOperationLog: (value) => invoke('writeOperationLog', value),
-  getMobileUploadInfo: () => invoke('getMobileUploadInfo'),
+  getMobileUploadInfo: (options) => invoke('getMobileUploadInfo', options),
   onMobileFileUploaded: (callback) => subscribe('onMobileFileUploaded', callback),
   onMobileVoiceParseRequest: (callback) => subscribe('onMobileVoiceParseRequest', callback),
   onMobileVoiceConfirmSave: (callback) => subscribe('onMobileVoiceConfirmSave', callback),
@@ -97,12 +109,15 @@ const api = {
   checkRemoteServerConnection: (value) => invoke('checkRemoteServerConnection', value),
   getLocalBackendStatus: () => invoke('getLocalBackendStatus'),
   retryLocalBackend: () => invoke('retryLocalBackend'),
-  checkForAppUpdate: () => invoke('checkForAppUpdate'),
+  checkForAppUpdate: options => invoke('checkForAppUpdate', options),
   downloadAppUpdate: () => invoke('downloadAppUpdate'),
   installAppUpdate: () => invoke('installAppUpdate'),
   onAppUpdateStatus: (callback) => subscribe('onAppUpdateStatus', callback),
   importLocalModel: () => invoke('importLocalModel'),
   getMapServiceConfig: () => invoke('getMapServiceConfig'),
+  getOrthoTilesConfig: () => invoke('getOrthoTilesConfig'),
+  selectOrthoTilesDir: () => invoke('selectOrthoTilesDir'),
+  clearOrthoTilesConfig: () => invoke('clearOrthoTilesConfig'),
   getVillageMapTile: value => invoke('getVillageMapTile', value),
   saveMapServiceConfig: value => invoke('saveMapServiceConfig', value),
   searchVillageMap: value => invoke('searchVillageMap', value),
@@ -144,13 +159,16 @@ const api = {
   draftCertificateWithAi: (value) => invoke('draftCertificateWithAi', value || {}),
   listDocumentTemplates: (documentKind) => invoke('listDocumentTemplates', { documentKind }),
   getDraftLayoutDefaults: (value) => invoke('getDraftLayoutDefaults', value || {}),
+  saveDraftLayoutDefaults: (value) => invoke('saveDraftLayoutDefaults', value || {}),
+  previewDraftDocument: (value) => invoke('previewDraftDocument', value || {}),
+  selectDraftReference: () => invoke('selectDraftReference'),
   listDraftDocuments: (filters) => invoke('listDraftDocuments', filters || {}),
   getDraftDocument: (documentId) => invoke('getDraftDocument', { documentId }),
   createDraftDocument: (value) => invoke('createDraftDocument', value),
   saveDraftDocument: (value) => invoke('saveDraftDocument', value),
   saveDraftVersion: (value) => invoke('saveDraftVersion', value),
   restoreDraftVersion: (value) => invoke('restoreDraftVersion', value),
-  finalizeDraftDocument: (documentId) => invoke('finalizeDraftDocument', { documentId }),
+  finalizeDraftDocument: (value) => invoke('finalizeDraftDocument', typeof value === 'string' ? { documentId: value } : value),
   reopenDraftDocument: (documentId) => invoke('reopenDraftDocument', { documentId }),
   archiveDraftDocument: (documentId) => invoke('archiveDraftDocument', { documentId }),
   recommendDraftReferences: (value) => invoke('recommendDraftReferences', value || {}),
@@ -158,9 +176,9 @@ const api = {
   generateDraftDocument: (value) => invoke('generateDraftDocument', value),
   converseDraftDocument: (value) => invoke('converseDraftDocument', value),
   createDraftFromHistory: (value) => invoke('createDraftFromHistory', value),
-  getWritingProfile: () => invoke('getWritingProfile'),
+  getWritingProfile: (value) => invoke('getWritingProfile', value),
   saveWritingProfile: (value) => invoke('saveWritingProfile', value),
-  resetWritingProfile: () => invoke('resetWritingProfile'),
+  resetWritingProfile: (value) => invoke('resetWritingProfile', value),
   exportDraftDocument: (value) => invoke('exportDraftDocument', value),
   printDraftDocument: (value) => invoke('printDraftDocument', value),
   selectCertificateWordTemplate: (value) => invoke('selectCertificateWordTemplate', value),

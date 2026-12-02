@@ -13,8 +13,8 @@ const {
 test('detects document kind and selects a useful default template', () => {
   assert.equal(detectDocumentKind('请写一份垃圾清运服务合同'), 'contract');
   assert.equal(detectDocumentKind('申请拨付过渡房费用的请示'), 'report');
-  assert.equal(defaultTemplateFor('contract', '房屋租赁协议'), 'contract-lease');
-  assert.equal(defaultTemplateFor('report', '申请拨付费用的请示'), 'report-request');
+  assert.equal(defaultTemplateFor('contract', '房屋租赁协议'), 'contract-free');
+  assert.equal(defaultTemplateFor('report', '申请拨付费用的请示'), 'report-free');
 });
 
 test('preferred kind overrides automatic recognition', () => {
@@ -91,25 +91,11 @@ test('empty AI content is rejected', () => {
 });
 
 
-test('compact template catalog preserves every template and exact required-field definitions', () => {
-  const { listTemplates } = require('../../src/main/document-template-catalog');
-  const messages = buildConversationMessages({ conversation: [{ role: 'user', content: '写情况报告' }],
-    currentContent: '人工核对的原稿', referencePrompt: '已确认的参考来源全文' });
-  const lines = messages[0].content.split('\n');
-  const templates = JSON.parse(lines.find(line => line.startsWith('可选模板：')).slice('可选模板：'.length));
-  const prefix = '模板字段定义（按 fieldsSchema 取用）：';
-  const schemas = JSON.parse(lines.find(line => line.startsWith(prefix)).slice(prefix.length));
-  const expected = listTemplates().filter(item => !item.isCustom);
-  assert.deepEqual(templates.map(item => item.id), expected.map(item => item.id));
-  for (const template of templates) {
-    const original = expected.find(item => item.id === template.id);
-    assert.deepEqual(schemas[template.fieldsSchema], original.fields.map(field => ({ key: field.key, label: field.label, required: Boolean(field.required) })));
-  }
-  assert.equal(Object.keys(schemas).length, 2);
-  assert.match(messages[1].content, /人工核对的原稿/u);
-  assert.match(messages[1].content, /已确认的参考来源全文/u);
+test('free drafting does not offer fixed templates or force report chapters', () => {
+  const messages=buildConversationMessages({conversation:[{role:'user',content:'写通知'}],currentContent:'人工核对的原稿',referencePrompt:'已确认的参考来源全文'});
+  assert.match(messages[0].content,/不套用固定模板/);assert.match(messages[0].content,/通知/);assert.doesNotMatch(messages[0].content,/可选模板：|report-request|contract-lease/);
+  assert.match(messages[1].content,/人工核对的原稿/);assert.match(messages[1].content,/已确认的参考来源全文/);
 });
-
 
 test('complete JSON with a redundant closing brace is usable; incomplete JSON never becomes a draft', () => {
   const value = { documentKind: 'report', templateId: 'report-work', fields: { title: '测试报告' }, documentText: '已确认事实，保留{占位符}和"引号"。' };

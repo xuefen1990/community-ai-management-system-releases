@@ -38,6 +38,7 @@
       $('[data-action="bulk-apply"]').click(); await pause();
       assert($('[data-cell="finalAmount"]').value==='660.00','bulk price recalculates selected person');
       $('[data-action="columns-panel"]').click(); await pause();
+      $('[data-field-tab="columns"]').click(); await pause();
       change($('[data-new-column]'),'人口'); change($('[data-new-column-type]'),'number'); $('[data-action="column-add"]').click(); await pause();
       const population = document.querySelector('[data-cell^="custom:"]');
       assert(population,'custom number column added'); change(population,'13');
@@ -45,8 +46,10 @@
       change($('[data-rule-mode]'),'multiply'); change($('[data-rule-quantity]'),population.dataset.cell); change($('[data-rule-price]'),'unitPrice');
       $('[data-action="rule-apply"]').click(); await pause();
       assert($('[data-cell="finalAmount"]').value==='1560.00','custom population calculation');
-      $('[data-action="columns-panel"]').click(); await pause(); $('[data-action="header-add"]').click(); await pause();
+      $('[data-action="columns-panel"]').click(); await pause(); $('[data-field-tab="extra"]').click(); await pause(); $('[data-action="header-add"]').click(); await pause();
       change($('[data-header-label="0"]'),'补贴项目'); change($('[data-header-value="0"]'),'环境整治');
+      $('[data-field-tab="metadata"]').click(); await pause();
+      change($('[data-new-meta-placement]'),'header');
       change($('[data-new-meta-label]'),'发放依据'); $('[data-action="meta-add"]').click(); await pause();
       change($('[data-meta-field^="custom:"]'),'测试依据');
       change($('[data-meta-field="period"]'),'7~9月');

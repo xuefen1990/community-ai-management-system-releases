@@ -25,11 +25,11 @@ function makeHarness({ accountId = 'u1', aiContent = 'AI 生成正文', aiRespon
   const service = new DocumentDraftingService({
     databaseStore: store,
     getCurrentAccount: async () => currentAccountId ? ({ id: currentAccountId }) : null,
-    aiRouter: { chat: async ({ messages, task }) => {
+    aiRouter: { onlineChat: async (messages, task) => {
       aiTasks.push(task);
       aiPrompts.push(messages);
       const content = Array.isArray(aiResponses) && aiResponses.length ? aiResponses.shift() : aiContent;
-      return { content, provider: 'local', model: 'test-model' };
+      return { content, provider: 'online', model: 'test-model' };
     } },
     now: () => new Date('2026-08-13T08:00:00.000Z'),
     createId: (prefix) => `${prefix}-${++sequence}`,
@@ -167,6 +167,20 @@ test('empty AI output does not create a new version', async () => {
   assert.equal(harness.database.documentVersions.length, 1);
 });
 
+test('selected public-document references mask recognized personal details before generation', async () => {
+  const h = makeHarness();
+  const resident = { id: 'private-reference', name: '合成委托人', idCard: '32130219800101009X', address: '合成小区测试单元', phone: '13900000000' };
+  const source = await h.service.createDraft({ templateId: 'report-work-summary', fields: validReportFields, visibility: 'shared' });
+  await h.service.saveDraft({ documentId: source.document.id, contentText: `姓名：${resident.name}，身份证号：${resident.idCard}，联系地址：${resident.address}，电话：${resident.phone}。` });
+  const version = await h.service.saveVersion({ documentId: source.document.id });
+  const target = await h.service.createDraft({ templateId: 'report-work-summary', fields: validReportFields });
+  await h.service.generate({ documentId: target.document.id,
+    selectedReferences: [{ type: 'document', documentId: source.document.id, versionId: version.id, selectedBy: 'user' }] });
+  const prompt = h.aiPrompts[0].map(message => message.content).join('\n');
+  for (const key of ['name', 'idCard', 'address', 'phone']) assert.ok(!prompt.includes(resident[key]));
+  assert.match(prompt, /LOCAL_/u);
+});
+
 test('cross-kind creation seeds an explicit source reference without copying risky fields', async () => {
   const harness = makeHarness();
   const source = await harness.service.createDraft({ templateId: 'report-work-summary', fields: validReportFields });
@@ -227,7 +241,7 @@ test('opening an older report recovers its saved footer date from document HTML'
   assert.equal(reopened.versions[0].layoutSnapshot.issuedDate, '2025-12-06');
 });
 
-test('direct drafting creates a draft and generates the first version without storing chat messages', async () => {
+test('direct drafting creates a draft and generates the first version and preserves conversation for later recovery', async () => {
   const harness = makeHarness({ aiResponses: [JSON.stringify({
     documentKind: 'report', templateId: 'report-request', status: 'ready', assistantMessage: '已生成请示',
     fields: { title: '关于拨付过渡房费用的请示', period: '2026年8月', recipient: '上级部门', keyPoints: '申请拨付36000元过渡房费用' },
@@ -241,7 +255,7 @@ test('direct drafting creates a draft and generates the first version without st
   assert.equal(harness.aiTasks[0].maxTokens, 4096);
   assert.equal(result.document.documentKind, 'report');
   assert.equal(result.version.versionNumber, 2);
-  assert.equal(harness.database.documentDraftMessages.length, 0);
+  assert.equal(harness.database.documentDraftMessages.length, 2);
   assert.equal(harness.database.documentDrafts[0].conversationState.status, 'ready');
 });
 
@@ -260,7 +274,7 @@ test('direct drafting generates an incomplete contract immediately with explicit
   assert.equal(result.document.fieldSnapshot.partyA, '【待补充】');
   assert.equal(result.document.fieldSnapshot.payment, '【待补充】');
   assert.equal(harness.database.documentVersions.length, 2);
-  assert.equal(harness.database.documentDraftMessages.length, 0);
+  assert.equal(harness.database.documentDraftMessages.length, 2);
 });
 
 test('typed history intent does not interrupt generation with a confirmation conversation', async () => {

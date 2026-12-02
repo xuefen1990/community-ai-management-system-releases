@@ -38,10 +38,11 @@ test('the active foundation shell uses the resident label and current community 
   assert.equal(adapted.includes('村民一户一档'), false, 'the active shell must not restore the old section name');
   assert.equal(adapted.includes('村民“一户一档”档案库'), false, 'the active shell must not restore the old resident archive heading');
   assert.match(adapted, /居民一户一档/u);
-  assert.match(adapted, /居民“一户一档”档案库/u);
+  assert.match(adapted, /"👥 居民档案"/u);
   assert.match(adapted, /new URL\("\.\.\/community-logo\.png",import\.meta\.url\)/u);
   const runtime = await readFile(runtimePath, 'utf8');
   assert.equal(runtime.includes('村民一户一档'), false, 'the actual renderer runtime must carry the updated label');
+  assert.match(runtime, /"👥 居民档案"/u);
   assert.match(runtime, /new URL\("\.\.\/community-logo\.png",import\.meta\.url\)/u);
 });
 

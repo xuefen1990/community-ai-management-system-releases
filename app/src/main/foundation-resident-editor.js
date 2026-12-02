@@ -1,5 +1,5 @@
 'use strict';
-const { revision, checkVersion, upsertPeople, findPersonRecord, fail } = require('./foundation-data-model');
+const { revision, checkVersion, upsertPeople, findPersonRecord, buildPersonnelView, fail } = require('./foundation-data-model');
 const { isDeepStrictEqual } = require('node:util');
 const identityCard = require('../shared/chinese-identity-card');
 const ACCOUNT_KEYS = ['bankAccounts', 'bank_card', 'bank_account', 'bankCard', 'residentOperationLog'];
@@ -7,6 +7,10 @@ function editorSnapshot(db, id) {
   const person = findPersonRecord(db, id)?.record;
   if (!person) fail('NOT_FOUND', '居民资料不存在，请刷新后重试');
   return { person: structuredClone(person), version: revision(person), customFields: structuredClone(db.residentCustomFields || []), customFieldsVersion: revision(db.residentCustomFields || []) };
+}
+function preserveUnsubmittedFields(previous,changes){
+  if (!previous || typeof previous !== 'object' || Array.isArray(previous) || !changes || typeof changes !== 'object' || Array.isArray(changes)) return structuredClone(changes);
+  return Object.fromEntries([...new Set([...Object.keys(previous),...Object.keys(changes)])].map(key=>[key,Object.hasOwn(changes,key)?preserveUnsubmittedFields(previous[key],changes[key]):structuredClone(previous[key])]));
 }
 async function saveEditor(db, input, { authorize, now, uuid }) {
   const original = editorSnapshot(db, input.id);
@@ -38,7 +42,8 @@ async function saveEditor(db, input, { authorize, now, uuid }) {
     fields.birthDate = identityProfile.birthDate;
     fields.gender = identityProfile.gender;
   }
-  fields.customFields = { ...(fields.customFields || {}) };
+  const originalView = buildPersonnelView(db).people.find(person => String(person.id) === String(input.id));
+  fields.customFields = preserveUnsubmittedFields(originalView?.customFields || {}, fields.customFields || {});
   for (const def of definitions) if (Object.hasOwn(input.customValues || {}, def.id)) fields.customFields[def.id] = input.customValues[def.id];
   const result = upsertPeople(db, [{ ...input, fields }], { now, uuid });
   if (result.failed.length) fail('INVALID_INPUT', result.failed[0].message || result.failed[0].error || '居民资料保存失败');

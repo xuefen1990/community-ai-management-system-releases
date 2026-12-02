@@ -1,0 +1,76 @@
+'use strict';
+
+module.exports = async function fundsDuplicateDomScenarios() {
+  const assert = (ok, message) => { if (!ok) throw Error(message); };
+  let waitIndex = 0;
+  const wait = async (check) => { const step = ++waitIndex; for (let i = 0; i < 150; i++) { if (check()) return; await new Promise((resolve) => setTimeout(resolve, 10)); } throw Error('Duplicate-review DOM timeout at step ' + step + ': ' + auditNotices.slice(-3).join('; ')); };
+  const click = (selector) => document.querySelector(selector).click();
+  const start = (action) => click('#audit-actions [data-cf-action="' + action + '"]');
+  const save = () => click('#cf-modal-overlay .cf-modal-foot .btn-primary');
+  const review = (action) => click('#cf-duplicate-overlay [data-action="' + action + '"]');
+  auditDatabase.personnel = [{ id: 'person-a', name: '模拟甲', village_group: '模拟组' }, { id: 'person-b', name: '模拟乙' }];
+  auditDatabase.disbursementCategories = [{ id: 'salary', code: 'salary', name: '模拟工资', active: true }];
+  auditDatabase.disbursementBatches = [
+    { id: 'shared-batch', title: '模拟本期工资', templateKey: 'position_salary', categoryId: 'salary', categoryName: '模拟工资', period: '2026-11', batchDate: '2026-11-08', status: 'printed', items: [{ id: 'new-a', personId: 'person-a', name: '模拟甲', groupName: '模拟组', amountCents: 5000, paymentStatus: 'pending' }, { id: 'new-b', personId: 'person-b', name: '模拟乙', amountCents: 10000, paymentStatus: 'pending' }] },
+    { id: 'previous-paid', title: '模拟原已发工资', categoryId: 'salary', categoryName: '模拟工资', period: '2026年11月', batchDate: '2026-11-01', status: 'completed', items: Array.from({ length: 55 }, (_, i) => ({ id: 'old-item-' + i, personId: i ? 'other-person-' + i : 'person-a', name: i ? '其他模拟人员' + i : '模拟甲', groupName: '模拟组', bankCard: '000012345678901234', amountCents: 20000, paymentStatus: 'paid' })) },
+  ];
+  await ContractFeeWorkspace.loadDatabase();
+  const previous = JSON.stringify(auditDatabase.disbursementBatches[1]), initialWrites = auditWrites.length;
+  start('complete-template');
+  document.querySelector('[data-cf-payment-result="new-a"] [name="status"]').value = 'paid';
+  document.querySelector('[data-cf-payment-result="new-a"] [name="note"]').value = '原选择与备注保留';
+  save(); await wait(() => document.querySelector('#cf-duplicate-overlay'));
+  assert(auditWrites.length === initialWrites, 'Review wrote a payment before confirmation');
+  assert(document.getElementById('cf-modal-overlay').inert, 'Original result form remained active');
+  click('#cf-duplicate-overlay [data-source="0"]');
+  assert(document.querySelectorAll('#cf-duplicate-overlay tbody tr').length === 20, 'Original batch not paginated');
+  review('source-next');
+  assert(document.querySelector('#cf-duplicate-overlay .cf-duplicate-pager').textContent.includes('第 2 / 3 页'), 'Original batch page did not change');
+  assert(!document.querySelector('#cf-duplicate-overlay input, #cf-duplicate-overlay textarea'), 'Original batch view became editable');
+  review('back'); review('cancel');
+  await wait(() => !document.querySelector('#cf-duplicate-overlay') && !document.getElementById('cf-modal-overlay').inert);
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  assert(document.querySelector('[data-cf-payment-result="new-a"] [name="note"]').value === '原选择与备注保留', 'Cancel lost original input');
+  save(); await wait(() => document.querySelector('#cf-duplicate-overlay'));
+  review('continue');
+  assert(auditWrites.length === initialWrites && !document.querySelector('#cf-duplicate-overlay [role="alert"]').hidden, 'Blank explanation was accepted');
+  document.querySelector('#cf-duplicate-reason').value = '核对为本月补发差额';
+  auditDatabase.disbursementBatches.push({ ...structuredClone(auditDatabase.disbursementBatches[1]), id: 'concurrent-paid', title: '模拟核对期间新增已发记录' });
+  review('continue');
+  await wait(() => document.querySelector('#cf-duplicate-overlay')?.textContent.includes('已发记录发生变化'));
+  assert(auditWrites.length === initialWrites, 'Stale review was accepted');
+  review('continue'); await wait(() => !document.querySelector('#cf-modal-overlay'));
+  assert(auditWrites.length === initialWrites + 1, 'Confirmed payment not persisted once');
+  assert(auditDatabase.disbursementBatches[0].duplicatePaymentReviews[0].matches.length === 2, 'Review evidence missing');
+  assert(auditDatabase.personnel[0].disbursementHistory.length === 1, 'Resident history repeated');
+  assert(JSON.stringify(auditDatabase.disbursementBatches[1]) === previous, 'Original batch was changed');
+
+  const payload = { targetModule: 'disbursement', data: { fileName: '合成历史导入.xls', sheets: [{ sheetName: '2026年11月', sections: [{ sectionIndex: 0, headerRowNumber: 1, title: '合成历史工资', date: '2026-11-08', controlTotal: '50', columns: ['姓名', '金额', '说明'], rows: [{ name: '模拟甲', groupName: '模拟组', bankCard: '000012345678901234', amount: '50', sourceRowNumber: 2, rawData: { 姓名: '模拟甲', 金额: 50, 零值: 0, 标记: false } }] }] }] } };
+  await ContractFeeWorkspace.openAiBusinessFile(payload);
+  document.querySelector('#cf-paid-category').value = 'salary'; document.querySelector('#cf-paid-actual-confirm').checked = true;
+  click('[data-cf-action="confirm-paid-excel-import"]'); await wait(() => document.querySelector('#cf-duplicate-overlay'));
+  assert(auditWrites.length === initialWrites + 1, 'Historical import bypassed review');
+  review('cancel'); await wait(() => !document.querySelector('#cf-duplicate-overlay'));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  assert(document.querySelector('#cf-paid-actual-confirm').checked, 'Import cancel lost confirmation input');
+  click('[data-cf-action="confirm-paid-excel-import"]'); await wait(() => document.querySelector('#cf-duplicate-overlay'));
+  document.querySelector('#cf-duplicate-reason').value = '经核对为独立历史补登'; review('continue');
+  await wait(() => !document.querySelector('#cf-modal-overlay'));
+  const imported = auditDatabase.disbursementBatches.find((batch) => batch.importSource?.fileName === '合成历史导入.xls');
+  assert(imported.duplicatePaymentReviews[0].reason === '经核对为独立历史补登', 'Import explanation not retained');
+  assert(imported.items[0].bankCard === '000012345678901234' && imported.items[0].originalData.零值 === 0 && imported.items[0].originalData.标记 === false, 'Import values changed');
+  const afterImport = auditWrites.length;
+  await ContractFeeWorkspace.openAiBusinessFile(payload);
+  document.querySelector('#cf-paid-category').value = 'salary'; document.querySelector('#cf-paid-actual-confirm').checked = true;
+  const noticeCount = auditNotices.length; click('[data-cf-action="confirm-paid-excel-import"]');
+  await wait(() => auditNotices.length > noticeCount);
+  assert(auditWrites.length === afterImport && auditNotices.at(-1).includes('已导入'), 'Exact reimport protection regressed');
+  click('#cf-modal-overlay [data-cf-action="close-modal"]');
+  await ContractFeeWorkspace.loadDatabase(); ContractFeeWorkspace.render();
+  click('[data-cf-view="all"]');
+  const importedRow = [...document.querySelectorAll('.cf-history-list tbody tr')].find((row) => row.dataset.id === imported.id);
+  importedRow.click();
+  assert(document.querySelector('.cf-history-detail').textContent.includes('经核对为独立历史补登'), 'Saved explanation not visible in batch detail');
+  click('[data-cf-action="close-history-detail"]');
+  return { cancelPreservedInputs: true, originalBatchReadOnlyAndPaged: true, noWriteBeforeConfirmation: true, reasonRequired: true, concurrentHistoryRechecked: true, approvalAndHistoryOnce: true, historicalImportReviewed: true, originalZeroFalseAndCardPreserved: true, exactReimportBlocked: true, savedReasonVisible: true };
+};

@@ -3,7 +3,8 @@ const path = require('node:path');
 const XLSX = require('xlsx');
 const { fail } = require('./foundation-data-model');
 const HEADER_TERMS = new Set(['姓名', '居民姓名', '村民姓名', '人员姓名', '身份证号', '身份证号码', '户号', '居民小组', '村民小组', '小组', '联系电话', '性别',
-  '地块编号', '地块名称', '承包人', '承包方', '面积', '面积亩', '土地类型', '合同开始时间', '合同结束时间', '来访人', '来访日期', '工单编号', '事项内容']);
+  '地块编号', '地块名称', '承包人', '承包方', '面积', '面积亩', '土地类型', '合同开始时间', '合同结束时间', '来访人', '来访日期', '工单编号', '事项内容',
+  '小区', '小区名称', '楼栋', '楼栋名称', '单元', '房号', '门牌号', '房屋用途', '使用状态']);
 const normalize = value => String(value ?? '').trim().replace(/[\s（）()]/g, '');
 function parseFoundationGrid(grid) {
   if (!Array.isArray(grid)) fail('INVALID_EXCEL', '表格内容不正确');

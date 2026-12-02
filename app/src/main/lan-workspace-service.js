@@ -2,6 +2,7 @@
 
 const http = require('node:http');
 const fs = require('node:fs/promises');
+const { LanDesktopUpdateStore, route: desktopUpdateRoute } = require('./lan-desktop-updates');
 const path = require('node:path');
 const os = require('node:os');
 const { randomUUID, createHash } = require('node:crypto');
@@ -13,19 +14,23 @@ const { LanAiState, normalizeImportedState } = require('./lan-ai-state');
 const { assertLocalDataPath } = require('./local-file-boundary');
 const { hashFile } = require('./foundation-backup-service');
 const { MobileWorkspaceService, mainOwner } = require('./mobile-workspace-service');
+const { PAIRING_PATH, createDesktopCode, respondToDesktopPairing } = require('./desktop-pairing');
 
 const PORT = 3000;
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 const MODULES = {
-  settings: 'settings', personnel: 'personnel', specialPersonnelProfiles: 'personnel', households: 'personnel',
+  mapBuildings: 'personnel', settings: 'settings', personnel: 'personnel', specialPersonnelProfiles: 'personnel', households: 'personnel',
+  communitySites: 'personnel', communityBuildings: 'personnel', communityUnits: 'personnel', communityProperties: 'personnel',
+  communityPropertyPeople: 'personnel', communityMerchants: 'personnel', communityLeases: 'personnel', communityHousingFields: 'personnel',
+  communityMeetings: 'work',
   partyMembers: 'party', partyActivists: 'party', partyBranches: 'party', partyDues: 'party', partyMeetings: 'party', visitRecords: 'visit',
   dutyRecords: 'work', dutyCadres: 'work', dutyPublicPosts: 'work', dutyFlexible: 'work', workItems: 'work', workEvidence: 'work', workProgressRecords: 'work',
-  workResourceEntries: 'work', workAcceptances: 'work', lands: 'land', landParcel: 'land',
+  workResourceEntries: 'work', workAcceptances: 'work', lands: 'land', landParcel: 'land', landOperationReceipts: 'land', landImportRecords: 'land',
   financeCategories: 'finance', financeOpeningBalance: 'finance', finances: 'finance', financeRecords: 'finance', financeImportBatches: 'finance', resourceContracts: 'finance', contractFeeLedgers: 'finance',
   contractFeeBatches: 'finance', contractFeeReceipts: 'finance', contractFeeAdvances: 'finance',
   contractFeeDistributionPlans: 'finance', contractFeeDistributionBatches: 'finance',
   disbursementCategories: 'funds', disbursementBatches: 'funds', disbursementProfiles: 'funds',
-  farmlandSubsidyLedgers: 'funds', certificates: 'certificate', documents: 'archive',
+  fundsWorkbookProjects: 'funds', fundsWorkbookTemplates: 'funds',certificateRecords:'certificate',certificateTemplates:'certificate',certificateAiDraft:'certificate',certificateAiDrafts:'certificate', farmlandSubsidyLedgers: 'funds', certificates: 'certificate', documents: 'archive',
   documentDrafts: 'document', documentVersions: 'document', documentReferences: 'document',
   documentDraftMessages: 'document', documentTemplates: 'document', writingProfiles: 'document',
   aiAssistantOperations: 'settings', aiAssistantTasks: 'settings', aiFileIndexEntries: 'archive',
@@ -90,6 +95,7 @@ class LanWorkspaceService {
     this.userDataPath = userDataPath;
     this.filesDirectory = path.join(userDataPath, 'data', 'foundation-archives');
     this.directory = path.join(userDataPath, 'lan-workspace');
+    this.desktopUpdates = new LanDesktopUpdateStore(path.join(userDataPath, 'data', 'desktop-updates'));
     this.aiState = new LanAiState({ directory: this.directory });
     this.configPath = path.join(this.directory, 'config.json');
     this.grantsPath = path.join(this.directory, 'offline-grants.json');
@@ -303,6 +309,41 @@ class LanWorkspaceService {
 
   async mobilePairing(address) { return this.mobile.pairing(address || localAddresses()[0] || '127.0.0.1'); }
 
+  desktopPairing(address = localAddresses()[0]) {
+    if (this.config?.authMode !== 'standalone' || !this.info().enabled || !this.mobile.miniProgram.info()) throw new Error('请先在主电脑启用局域网共享');
+    if (!localAddresses().includes(address)) throw new Error('请选择主电脑当前使用的局域网地址');
+    const { code, token } = createDesktopCode(address, this.server.address().port);
+    if (this.desktopPairingToken) this.mobile.pairings.delete(this.desktopPairingToken);
+    const expiresAt = Date.now() + 5 * 60000;
+    this.desktopPairingToken = token;
+    this.mobile.pairings.set(token, expiresAt);
+    return { code, expiresAt };
+  }
+
+  async handleDesktopPairing(req, res) {
+    const token = this.desktopPairingToken;
+    const expiresAt = this.mobile.pairings.get(token);
+    const workspace = this.mobile.info();
+    const channel = this.mobile.miniProgram.info();
+    if (this.config?.authMode !== 'standalone' || !this.info().enabled || !workspace || !channel || !(expiresAt > Date.now())) {
+      return this.send(res, 404, { error: '电脑配对码无效或已过期' });
+    }
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of req) {
+      length += chunk.length;
+      if (length > 1024) return this.send(res, 413, { error: '配对请求过长' });
+      chunks.push(chunk);
+    }
+    let challenge;
+    try { challenge = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { return this.send(res, 400, { error: '配对请求格式不正确' }); }
+    const response = expiresAt > Date.now() && this.mobile.pairings.get(token) === expiresAt
+      && respondToDesktopPairing(token, challenge, { workspaceId: workspace.workspaceId, ownerId: this.config.ownerId,
+        channelPort: channel.port, expiresAt });
+    return this.send(res, response ? 200 : 404, response || { error: '电脑配对码无效或已过期' });
+  }
+
   async authorize(req, { refreshAfterMs = Infinity, maxOfflineAgeMs = Infinity } = {}) {
     const match = /^Bearer (\S+)$/u.exec(req.headers.authorization || '');
     if (!match) throw Object.assign(new Error('请先登录子账号'), { status: 401 });
@@ -383,7 +424,7 @@ class LanWorkspaceService {
   }
 
   send(res, status, data) {
-    if (res.destroyed) return;
+    if (res.destroyed || res.headersSent) return;
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.end(JSON.stringify(data));
   }
@@ -391,8 +432,15 @@ class LanWorkspaceService {
   async handle(req, res) {
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (['GET', 'HEAD'].includes(req.method) && url.pathname.startsWith(desktopUpdateRoute) &&
+          this.config?.authMode === 'standalone') {
+        await this.desktopUpdates.serve(req, res, url.pathname); return;
+      }
       if (req.method === 'GET' && url.pathname === '/api/health') {
         this.send(res, 200, { status: 'ok', service: 'community-ai-backend', mode: 'lan-workspace' }); return;
+      }
+      if (req.method === 'POST' && url.pathname === PAIRING_PATH) {
+        await this.handleDesktopPairing(req, res); return;
       }
       if (!['/api/unit/workspace/data', '/api/unit/workspace/business', '/api/unit/workspace/events', '/api/lan/status', '/api/unit/workspace/files'].includes(url.pathname)
         && !url.pathname.startsWith('/api/unit/workspace/files/')
@@ -401,7 +449,9 @@ class LanWorkspaceService {
       }
       const user = await this.authorize(req);
       if (url.pathname === '/api/unit/workspace/files' && req.method === 'POST') {
-        if (!this.can(user, 'documents', 'create')) throw Object.assign(new Error('没有归档文件的权限'), { status: 403 });
+        const landId=url.searchParams.get('landParcelId');
+        if(landId){if(!this.can(user,'landParcel','update'))throw Object.assign(new Error('没有修改地块附件的权限'),{status:403});const snapshot=await this.readWorkspace();if(!require('./foundation-domains').domainRows(snapshot.data,'/land-parcels').some(p=>String(p.id)===landId))throw Object.assign(new Error('地块不存在'),{status:404});}
+        if (!landId && !this.can(user, 'documents', 'create')) throw Object.assign(new Error('没有归档文件的权限'), { status: 403 });
         const rawName = req.headers['x-file-name'];
         let name;
         try { name = path.basename(decodeURIComponent(String(rawName || ''))); }
@@ -415,15 +465,17 @@ class LanWorkspaceService {
         const target = path.join(this.filesDirectory, `${id}${path.extname(name).slice(0, 16)}`);
         const content = Buffer.concat(chunks);
         await fs.writeFile(target, content, { flag: 'wx', mode: 0o600 });
-        this.send(res, 200, { id, path: target, name, sizeBytes: size,
+        let document;
+        if(landId){const operation=this.queue.catch(()=>{}).then(async()=>{const fresh=await this.authorize(req);if(!this.can(fresh,'landParcel','update'))throw Object.assign(new Error('地块权限已撤销'),{status:403});const current=await this.readWorkspace();const parcel=require('./foundation-domains').domainRows(current.data,'/land-parcels').find(p=>String(p.id)===landId);if(!parcel)throw new Error('地块已不存在');document={id,name,file_name:name,file_path:target,fileObjectRelativePath:target,storageArea:'archives',category:'其他证明文件',sizeBytes:size,links:[{targetType:'land_parcel',landParcelId:parcel.id,landParcelNo:parcel.parcelNo}],createdAt:new Date().toISOString()};(current.data.documents ||= []).push(document);const next={...current,version:current.version+1,updatedAt:new Date().toISOString(),updatedBy:user.id};await this.writeJson(this.dataPath,next);this.events.emit('change',{mainAccountId:this.config.ownerId,version:next.version});});this.queue=operation;try{await operation;}catch(error){await fs.unlink(target).catch(()=>{});throw error;}}
+        this.send(res, 200, { id, path: target, name, sizeBytes: size, ...(document?{document}:{}),
           sha256: createHash('sha256').update(content).digest('hex') }); return;
       }
       if (url.pathname.startsWith('/api/unit/workspace/files/') && req.method === 'GET') {
-        if (!this.can(user, 'documents', 'view')) throw Object.assign(new Error('没有查看档案的权限'), { status: 403 });
         const id = decodeURIComponent(url.pathname.slice('/api/unit/workspace/files/'.length));
         const snapshot = await this.readWorkspace();
         const record = (snapshot.data.documents || []).find(item => String(item.id) === id);
         if (!record) throw Object.assign(new Error('档案不存在'), { status: 404 });
+        if(!this.can(user,'documents','view') && !(this.can(user,'landParcel','view') && require('./foundation-domains').domainRows(snapshot.data,'/land-parcels').some(parcel=>require('./foundation-land-service').linked(record,parcel))))throw Object.assign(new Error('没有查看该附件的权限'),{status:403});
         const reference = record.fileObjectRelativePath || record.file_path || record.path;
         const file = await assertLocalDataPath(path.join(this.userDataPath, 'data'), reference);
         const stat = await fs.stat(file);
@@ -462,14 +514,23 @@ class LanWorkspaceService {
         let bytes = 0; const chunks = [];
         for await (const chunk of req) { bytes += chunk.length; if (bytes > MAX_BODY_BYTES) throw Object.assign(new Error('业务请求超出大小限制'), { status: 413 }); chunks.push(chunk); }
         const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (!/^\/api\/v3\/(party|duty)\//.test(new URL(input?.path || '/', 'http://localhost').pathname)) throw Object.assign(new Error('不支持此共享业务接口'), { status: 400 });
+        const pathname = new URL(input?.path || '/', 'http://localhost').pathname;
+        const fundsWorkbook = /^\/api\/v3\/funds-workbooks(?:\/residents-preview)?\/?$/.test(pathname);
+        const certificate=/^\/api\/v3\/certificate-(?:templates|records|residents|ai-drafts?)(?:\/|$)/.test(pathname);
+        const sharedRead = /^\/api\/v3\/(?:work-mode|dashboard\/member-overview|certificate-archive(?:\/[^/]+)?)\/?$/u.test(pathname);
+        if (sharedRead && (this.config?.authMode !== 'standalone' || String(input.method || 'GET').toUpperCase() !== 'GET')) throw Object.assign(new Error('此独立版共享接口只允许查询'), { status: 403 });
+        const community = /^\/api\/v3\/(?:community-housing|meetings|service-records)(?:\/|$)/u.test(pathname);
+        if (!sharedRead && !fundsWorkbook && !certificate && !community && !/^\/api\/v3\/(?:(party|duty)\/|land-parcels(?:[/?]|$)|map-buildings(?:[/?]|$)|households\/[^/?]+(?:\/|$))/.test(pathname)) throw Object.assign(new Error('不支持此共享业务接口'), { status: 400 });
         const { FoundationBusinessService } = require('./foundation-business-service');
         const { FoundationAuthService } = require('./foundation-auth-service');
-        const auth = new FoundationAuthService({ authService: { getStatus: async () => ({ authenticated: true, account: user, entitlement: { type: 'licensed' } }) } });
+        const auth = new FoundationAuthService({ authService: { getStatus: async () => ({ authenticated: true, mode: this.config?.authMode, account: fundsWorkbook||certificate||sharedRead||community ? await this.authorize(req) : user, entitlement: { type: 'licensed' } }) } });
         const store = {
+          dataDirectory: path.join(this.userDataPath, 'data'),
           read: async () => structuredClone((await this.readWorkspace()).data),
           createBackup: async () => {
-            const backup = path.join(this.directory, 'backups', `party-duty-${Date.now()}-${randomUUID()}.json`);
+            const backup = fundsWorkbook
+              ? path.join(this.userDataPath, 'data', 'backups', `funds-workbook-${Date.now()}-${randomUUID()}.json`)
+              : path.join(this.directory, 'backups', `${community ? 'community' : 'party-duty'}-${Date.now()}-${randomUUID()}.json`);
             await fs.mkdir(path.dirname(backup), { recursive: true });
             await this.writeJson(backup, (await this.readWorkspace()).data);
             return { ok: true };
@@ -500,6 +561,7 @@ class LanWorkspaceService {
         let length = 0; const chunks = [];
         for await (const chunk of req) { length += chunk.length; if (length > MAX_BODY_BYTES) throw Object.assign(new Error('共享数据超出大小限制'), { status: 413 }); chunks.push(chunk); }
         const patch = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (patch.workspaceContext && (String(patch.workspaceContext.accountId || '') !== String(user.id) || String(patch.workspaceContext.ownerId || '') !== String(user.mainAccountId || user.id))) throw Object.assign(new Error('账号或工作区已变化，请重新打开资料'), {status:403});
         if (!patch.data || typeof patch.data !== 'object' || Array.isArray(patch.data)) throw Object.assign(new Error('共享数据格式不正确'), { status: 400 });
         const operation = this.queue.catch(() => {}).then(async () => {
           const current = await this.readWorkspace();
@@ -508,6 +570,7 @@ class LanWorkspaceService {
           for (const [key, value] of Object.entries(patch.data)) {
             if (['__proto__', 'constructor', 'prototype'].includes(key)) throw Object.assign(new Error('字段名不正确'), { status: 400 });
             if (isDeepStrictEqual(data[key], value)) continue;
+            if (key==='fundsWorkbookProjects'||key==='fundsWorkbookTemplates') throw Object.assign(new Error('年度项目请通过专用办理入口保存'),{status:403});
             if (MODULES[key] === 'finance' && !this.can(user, key, 'view')) throw Object.assign(new Error('财务仅限主账号使用'), { status: 403 });
             if (key === 'foundationDeletedRecords' && !ADMIN_ROLES.has(user.role)) {
               if (!Array.isArray(value) || !value.length || value.some(entry => entry?.domain !== '/finance-records'
@@ -525,8 +588,21 @@ class LanWorkspaceService {
                 throw Object.assign(new Error(`当前账号无权修改 ${key}`), { status: 403 });
               }
             }
+            if (key === 'mapBuildings') {
+              if (!Array.isArray(value) || value.length > 20000) throw Object.assign(new Error('房屋标记格式不正确'), { status: 400 });
+              const { validateFeature } = require('./map-buildings');
+              const { buildPersonnelView } = require('./foundation-data-model');
+              const people = new Map(buildPersonnelView(data).people.map(p => [String(p.id),p]));
+              const validated = value.map(f => {const prior=(current.data.mapBuildings||[]).find(row=>String(row.id)===String(f.id));return validateFeature(f, people,randomUUID,new Set([...(prior?.properties?.person_ids||[]),prior?.properties?.person_id].filter(Boolean)));});
+              if (new Set(validated.map(f => f.id)).size !== validated.length) throw Object.assign(new Error('房屋编号重复'), { status: 400 });
+              data[key] = validated;
+              (data.operationLogs ||= []).push({ id: randomUUID(), action: '保存局域网房屋标记', source: 'map-buildings', createdAt: new Date().toISOString(), accountId: user.id });
+              continue;
+            }
             data[key] = structuredClone(value);
           }
+          try{require('../shared/contract-fee-model').assertContractFeeTransition(current.data,data);}catch(error){throw Object.assign(error,{status:400});}
+          require('../shared/funds-finance-links').assertTransition(current.data, data);
           const previousFinance = new Map([...(current.data.finances || []), ...(current.data.financeRecords || [])].map(row => [String(row.id), row]));
           const categoryChanges = (data.financeRecords?.length ? data.financeRecords : data.finances || []).filter(row => ['ai', 'rules'].includes(row.categorySource) && previousFinance.has(String(row.id)) && previousFinance.get(String(row.id)).category !== row.category);
           if (categoryChanges.length) (data.operationLogs ||= []).push({ id: randomUUID(), action: '智能整理收支科目', residentIds: categoryChanges.map(row => row.id), createdAt: new Date().toISOString(), source: 'foundation', accountId: user.id });

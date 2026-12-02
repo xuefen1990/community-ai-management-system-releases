@@ -1,0 +1,11 @@
+.community-custom-ledger-page{position:relative;height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.community-custom-ledger-page>#tab-custom-modules{flex:1;min-height:0}
+.custom-ledger-recovery-entry{position:absolute;right:190px;top:30px;z-index:2;font-size:12px!important}
+.custom-ledger-recovery-list{list-style:none;padding:0;margin:0;max-height:55vh;overflow:auto}
+.custom-ledger-recovery-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--border-light,#e2e8f0)}
+button[data-custom-ledger-reminders]::after{content:attr(data-custom-ledger-reminders);margin-left:auto;background:#e4664e;color:white;border-radius:12px;padding:0 6px;font-size:12px;line-height:19px;min-width:19px;text-align:center}
+/* Long user-defined field labels must remain readable at the current font size. */
+.custom-record-form-dialog .el-form-item__label{white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.35;height:auto;align-items:center}
+/* Leave room for the shell's floating assistant without covering page jumps. */
+.community-custom-ledger-page .custom-table-footer{padding-inline-end:120px}
+.community-custom-ledger-page .custom-table-footer .el-pagination{flex-wrap:wrap;justify-content:flex-end;gap:8px;white-space:normal}

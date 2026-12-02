@@ -11,8 +11,8 @@ export function autoConnectHost(hosts, savedBaseUrl) {
   return matched.find(host => host.ip === savedIp) || (matched.length === 1 ? matched[0] : null);
 }
 
-export async function needsLanSetup(api) {
-  const { authenticated, account } = await api.getLocalAuthStatus();
+export async function needsLanSetup(api, status) {
+  const { authenticated, account } = status || await api.getLocalAuthStatus();
   if (!authenticated || !isChildAccount(account)) return false;
   try {
     return (await api.getLanShareInfo())?.connection?.status !== 'online';

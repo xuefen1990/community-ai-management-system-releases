@@ -15,11 +15,14 @@ function productStatus(status) {
 }
 
 function moduleForPath(path) {
-  if (/^\/(people|households|village-groups|special-categories|household-link-groups)(\/|$)/.test(path)) return 'personnel';
+  if (path === '/statistics/revision') return 'statistics';
+  if (/^\/(people|households|village-groups|special-categories|household-link-groups|map-buildings)(\/|$)/.test(path)) return 'personnel';
   if (path.startsWith('/party/')) return 'party';
   if (path.startsWith('/land-parcels')) return 'land';
   if (['/finance-records', '/finance-imports', '/finance-analysis', '/finance-opening-balance', '/finance-account-balance', '/finance-categories', '/finance-reclassifications', '/finance-balance-review', '/finance-balance-preview', '/finance-transaction-order'].some(prefix => path.startsWith(prefix))) return 'finance';
   if (path.startsWith('/service-records')) return 'visit';
+  if (/^\/community-housing(?:\/|$)/u.test(path)) return 'personnel';
+  if (/^\/meetings(?:\/|$)/u.test(path)) return 'work';
   if (path.startsWith('/duty/')) return 'work';
   if (path.startsWith('/certificate-')) return 'certificate';
   if (path.startsWith('/documents')) return 'archive';
@@ -70,12 +73,30 @@ class FoundationAuthService {
     if (!status.authenticated) fail('PRODUCT_AUTH_REQUIRED', "请先登录村居账号后使用试用授权");
     return productStatus(status);
   }
-  async authorize({ method, path, domain }) {
+  async authorize({ method, path, domain, workspaceContext, personId }) {
     const status = await this.status();
     if (!status.authenticated || !['licensed', 'trial'].includes(status.entitlement?.type) || status.account?.mustChangePassword) {
       fail('PRODUCT_AUTH_REQUIRED', productStatus(status).message || "请先登录有效的村居账号");
     }
     const account = status.account || {};
+    if (workspaceContext && (String(workspaceContext.accountId || '') !== String(account.id || '')
+      || String(workspaceContext.ownerId || '') !== String(account.mainAccountId || account.id || ''))) fail('ACCOUNT_CHANGED', '账号或工作区已变化，请重新打开资料后操作');
+    const permissions = account.permissions || {};
+    if (path === '/work-mode') {
+      if (method === 'GET' || method === 'PATCH' && ['main_account', 'unit_admin'].includes(account.role)
+        && String(account.mainAccountId || account.id) === String(account.id)) return;
+      fail('FORBIDDEN', '仅工作区主账号可切换工作模式');
+    }
+    if (path === '/dashboard/member-overview') {
+      if (status.mode === 'standalone' && method === 'GET' && account.role === 'member') return;
+      fail('FORBIDDEN', '仅连接主电脑的成员账号可读取此总览');
+    }
+    if (/^\/certificate-archive(?:\/[^/]+)?$/u.test(path)) {
+      if (method === 'GET' && status.mode === 'standalone' && (account.role !== 'member'
+        || permissions.certificate?.includes('view') || permissions.archive?.includes('view')
+        || personId && permissions.personnel?.includes('view'))) return;
+      fail('FORBIDDEN', '当前账号没有查询此证明档案的权限');
+    }
     if ((moduleForPath(path) === 'finance' || path === '/import-backup' && domain === 'finance')
       && (!['main_account', 'unit_admin'].includes(account.role) || String(account.mainAccountId || account.id) !== String(account.id))) fail('FORBIDDEN', '财务仅限主账号使用');
     if (path === '/people/merge' || path === '/people/merge-preview') {
@@ -85,7 +106,6 @@ class FoundationAuthService {
     if (path === '/finance-opening-balance' && method !== 'GET') fail('FORBIDDEN', '仅主账号可设置期初余额');
     if (path === '/backup') fail('FORBIDDEN', '仅主账号可备份或恢复完整工作区');
     const action = method === 'GET' ? 'view' : method === 'DELETE' ? 'delete' : method === 'PATCH' || method === 'PUT' || path === '/people/batch-patch' ? 'update' : 'create';
-    const permissions = account.permissions || {};
     if (path === '/import-backup') {
       if (method === 'POST' && ['personnel', 'land', 'finance'].includes(domain) && (permissions[domain] || []).includes('view') && ['create', 'update'].some(action => permissions[domain].includes(action))) return;
       fail('FORBIDDEN', '当前账号没有该业务的导入权限');
@@ -97,6 +117,7 @@ class FoundationAuthService {
     // never imply permission to modify unit settings or another business area.
     if (method === 'GET' && ['/system-settings', '/dictionaries'].includes(path)) return;
     const allowed = permissions[module] || [];
+    if (path === '/map-buildings/import' && method === 'POST' && allowed.includes('view')) return;
     if (path === '/people/batch-upsert' && method === 'POST' && allowed.includes('view') && allowed.some(value => ['create', 'update'].includes(value))) return { personWriteActions: allowed };
     if (allowed.includes('view') && allowed.includes(action)) return;
     fail('FORBIDDEN', '当前账号没有执行此操作的权限');

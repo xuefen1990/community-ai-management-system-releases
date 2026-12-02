@@ -86,7 +86,7 @@ test('update service emits release details and downloads only after a request', 
   updater.emit('update-downloaded', { version: '0.2.0' });
 
   assert.deepEqual(statuses.slice(0, 3), [
-    { type: 'available', version: '0.2.0', releaseNotes: '修复登录问题', releaseDate: null },
+    { type: 'available', version: '0.2.0', currentVersion: '0.0.0', releaseNotes: '修复登录问题', releaseDate: null },
     { type: 'download-progress', percent: 50, transferred: 5, total: 10, bytesPerSecond: 2 },
     { type: 'downloaded', version: '0.2.0' },
   ]);
@@ -148,7 +148,7 @@ test('uses the backend update feed when its published record is available', asyn
   });
 
   assert.deepEqual(await service.check(), { ok: true, hasUpdate: true });
-  assert.deepEqual(statuses.at(-1), { type: 'available', version: '0.3.1', releaseNotes: '同步发行说明', releaseDate: null });
+  assert.deepEqual(statuses.at(-1), { type: 'available', version: '0.3.1', currentVersion: '0.3.0', releaseNotes: '同步发行说明', releaseDate: null });
   assert.deepEqual(updater.feedUrl, { provider: 'generic', url: 'http://backend.test/api/update/electron/' });
 });
 

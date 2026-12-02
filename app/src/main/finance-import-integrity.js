@@ -3,7 +3,7 @@ const { review, integrityOf } = require('../shared/finance-import-review');
 const { fail } = require('./foundation-data-model');
 const keyOf = row => `${encodeURIComponent(row.sheetName)}:${row.sourceRowNumber}`;
 const CORE = ['recordDate','recordType','amountCents','sourceBalanceCents','sourceOrder'];
-const MUTABLE = [...CORE,'summary','category','handler','counterparty','voucherNo','attachmentNote','remarks'];
+const MUTABLE = [...CORE,'summary','category','handler','counterparty','counterpartyAccount','transactionInfo','transactionTime','bankTransactionNo','voucherNo','attachmentNote','remarks'];
 
 function prepareFinanceImport(workbookService, input, existing, catalog) {
   const preview = workbookService.getPreview(input.previewId);

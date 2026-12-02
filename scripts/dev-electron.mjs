@@ -6,14 +6,15 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { prepareProfile } from './dev/profile.mjs';
+import { prepareProfile, selectDevelopmentProfile } from './dev/profile.mjs';
 import { refreshFoundation } from './dev/foundation.mjs';
 import { ensureElectronRuntime } from './dev/runtime.mjs';
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const require = createRequire(path.join(project, 'package.json'));
+// Preview and installer use the same pinned Electron runtime.
+const require = createRequire(path.join(project, 'app/package.json'));
 const stateDirectory = path.join(project, 'app/.dev');
-const profile = path.resolve(process.env.COMMUNITY_DEV_USER_DATA || path.join(stateDirectory, 'user-data'));
+const profile = await selectDevelopmentProfile({ stateDirectory, explicitProfile: process.env.COMMUNITY_DEV_USER_DATA });
 const port = Number(process.env.COMMUNITY_DEV_PORT || 3301);
 if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 3000) throw new Error('开发端口必须为 1024–65535，且不能使用正式端口 3000');
 const baseUrl = `http://127.0.0.1:${port}`;
@@ -44,7 +45,9 @@ function pipe(child, name) {
 }
 async function freePort() {
   const server = net.createServer();
-  await new Promise((resolve, reject) => { server.once('error', () => reject(new Error(`开发端口 ${port} 已被占用；不会连接其他服务。请关闭旧开发版或设置 COMMUNITY_DEV_PORT。`)));server.listen(port, '127.0.0.1', resolve); });
+  await new Promise((resolve, reject) => { server.once('error', error => reject(new Error(error.code === 'EADDRINUSE'
+    ? `开发端口 ${port} 已被占用；不会连接其他服务。请关闭旧开发版或设置 COMMUNITY_DEV_PORT。`
+    : `无法监听本机开发端口 ${port}：${error.code || error.message}。请在允许本机端口监听的终端运行 npm run dev。`, { cause: error })));server.listen(port, '127.0.0.1', resolve); });
   await new Promise(resolve => server.close(resolve));
 }
 async function stopChild(child, label) {
@@ -149,6 +152,12 @@ try {
     throw new Error(`Electron 开发运行时尚未安装，请先执行 npm run dev:setup：${error.message}`);
   }
   await ensureElectronRuntime(executable, log);
+  const installedRuntime = require('electron/package.json').version;
+  const expectedRuntime = JSON.parse(await fsp.readFile(path.join(project, 'app/package.json'), 'utf8')).devDependencies.electron;
+  if (installedRuntime !== expectedRuntime) throw new Error(`开发运行时 ${installedRuntime} 与打包约定 ${expectedRuntime} 不一致，请执行 npm run dev:setup`);
+  state.electronVersion = installedRuntime;
+  state.runtimeSource = 'app/node_modules/electron';
+  saveState();
   await freePort();
   const result = await prepareProfile({ project, profile, fresh: process.argv.includes('--fresh') });
   log(result.initialized ? '已建立独立开发数据副本，之后不会自动覆盖' : '使用现有开发数据副本');

@@ -17,6 +17,7 @@ function derivedId(kind, value) { return `foundation:${kind}:${encodeURIComponen
 const PERSON_FIELDS = Object.freeze({
   idCard: ['idCard', 'id_card'], name: ['name'], gender: ['gender'],
   birthDate: ['birth_date', 'birthDate'], phone: ['phone'], address: ['address'],
+  registeredGroup: ['registeredGroup', 'registered_group'], residentialCommunity: ['residentialCommunity', 'residential_community'],
   relationToHead: ['relation_to_head', 'relationToHead'], educationLevel: ['education_level', 'educationLevel'],
   ethnicity: ['ethnicity'], registryType: ['registry_type', 'registryType'],
   registryStatus: ['registry_status', 'registryStatus'], countInPopulation: ['include_in_pop', 'countInPopulation'],
@@ -36,6 +37,7 @@ function personFields(record) {
   result.registryStatus ||= result.registryType === '已注销' ? '已注销' : '正常';
   result.countInPopulation = field(record, PERSON_FIELDS.countInPopulation, true) !== false
     && field(record, PERSON_FIELDS.countInPopulation, true) !== 0;
+  result.fundsSourceGroups=copy(list(record.fundsSourceGroups));result.identityStatus=string(record.identityStatus);
   result.tags = copy(list(record.tags));
   result.customFields = copy(record.customFields || record.custom_fields || {});
   for (const key of SPECIAL_FIELDS) if (own(record, key)) {

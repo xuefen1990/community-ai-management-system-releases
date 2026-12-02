@@ -219,3 +219,55 @@ test('reads a complete farmland subsidy workbook and exports the five connected 
   assert.equal(exported.file.sheetNames.length, 5); assert.deepEqual(exported.file.sheetNames, ['附件1-1', '附件1-4', '附件2-1', '附件2-4', '地力补贴兑付清册']);
   await fs.rm(directory, { recursive: true, force: true });
 });
+
+test('subsidy export excludes recycled rows across all five sheets and rejects recycled ledgers', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'subsidy-recycle-export-'));
+  try {
+    const service = new ContractFeeFileService({ userDataPath: directory });
+    const ledger = { year: 2026, villageName: '合成社区', records: [
+      { id: 'active', name: '合成保留', groupName: '测试组', category: 'household', eligibleArea: 1, amountCents: 12000 },
+      { id: 'deleted-household', name: '合成回收农户', groupName: '测试组', category: 'household', eligibleArea: 8, amountCents: 96000, recycleInfo: { deletedAt: '2026-11-09' } },
+      { id: 'deleted-cadre', name: '合成回收干部', category: 'village_cadre', eligibleArea: 9, amountCents: 108000, recycleInfo: { deletedAt: '2026-11-09' } },
+    ] };
+    const result = await service.exportFarmlandSubsidyWorkbook({ outputDirectory: directory, ledger });
+    const workbook = XLSX.readFile(result.file.path);
+    const grids = workbook.SheetNames.map(name => XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1 }));
+    assert(!JSON.stringify(grids).includes('合成回收'));
+    const master = grids.at(-1);
+    assert.equal(master.length, 3);
+    assert.equal(master[2][1], '合成保留');
+    const summary = grids[2].find(row => row[2] === '测试组');
+    assert.equal(summary[3], 1); assert.equal(summary[7], 120);
+    await assert.rejects(service.exportFarmlandSubsidyWorkbook({ outputDirectory: directory, ledger: { ...ledger, recycleInfo: { deletedAt: '2026-11-09' } } }), /回收站/);
+  } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});
+
+test('merged contract workbook exports each household source basis and keeps bank text',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'contract-source-export-'));try{
+ const M=ContractFeeModel,make=(id,n,amount)=>M.createContractFeeDistributionPlan({year:2026,projectName:id,distributableAmount:amount,groups:[{id:id+'g',groupName:'西一组',allocationType:'population',allocatedAmount:amount,items:[{id:id+'i',householdId:'family',name:'合成甲',population:n,bankCard:'001234567890123'}]}]},{id});
+ const plans=[make('大枣园',6,600),make('示范园',5,500)],merged=M.contractFeeMerge(plans,plans.map(p=>({planId:p.id,groupId:p.groups[0].id})),{year:2026}),batch=M.createContractFeeDistributionBatch({plan:merged,batchDate:'2026-11-10'});
+ const result=await new ContractFeeFileService({userDataPath:dir}).exportContractFeeProjectWorkbook({batch,outputDirectory:dir}),wb=XLSX.readFile(result.file.path);
+ assert(wb.SheetNames.includes('费用来源汇总'));assert(wb.SheetNames.includes('逐户来源明细'));const rows=XLSX.utils.sheet_to_json(wb.Sheets['逐户来源明细'],{header:1});assert.equal(rows[2][4],6);assert.equal(rows[3][4],5);assert.equal(rows[2][7]+rows[3][7],1100);
+ const detail=wb.Sheets[wb.SheetNames.find(n=>n.includes('签字明细'))];assert(Object.values(detail).some(c=>c?.v==='001234567890123'&&c.t==='s'));
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
+
+test('workbench Excel exports selected header and multiline last footer exactly once after the total', async () => {
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'workbench-footer-'));
+  try {
+    const service=new ContractFeeFileService({userDataPath:directory});
+    const result=await service.exportTemplateDisbursementWorkbook({outputDirectory:directory,batch:{
+      title:'测试末页字段',period:'2026年',templateKey:'public_service',templateSnapshot:{builtIn:true},signers:{handler:'测试经办'},
+      metadataValues:{scheme:'按实际面积分配\n经小组审核'},
+      visualLayout:{metadataFields:[{key:'period',label:'发放期间',placement:'header'},{key:'handler',label:'经办人',placement:'lastFooter'},{key:'custom:scheme',label:'分配方案',placement:'lastFooter',multiline:true},{key:'notes',label:'内部备注',placement:'hidden'}],printColumns:[{key:'name',label:'姓名'},{key:'finalAmount',label:'金额',numeric:true}]},
+      notes:'不应打印的内部文字',items:[{name:'合成居民',amountCents:10000}]
+    }});
+    const grid=XLSX.utils.sheet_to_json(XLSX.readFile(result.file.path).Sheets['发放表'],{header:1,defval:''});
+    assert.equal(grid[1][0],'发放期间：2026年');
+    const total=grid.findIndex(row=>row[0]==='合计');
+    assert.equal(grid[total+1][0],'经办人：测试经办');
+    assert.equal(grid[total+2][0],'分配方案：按实际面积分配\n经小组审核');
+    assert.ok(!JSON.stringify(grid).includes('不应打印的内部文字'));
+  } finally {await fs.rm(directory,{recursive:true,force:true});}
+});

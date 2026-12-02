@@ -11,9 +11,10 @@ test('update UI uses the preload bridge and waits for user confirmation before d
   const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'update-ui.js'), 'utf8');
   assert.match(source, /onAppUpdateStatus/u);
   assert.match(source, /downloadAppUpdate/u);
-  assert.match(source, /installAppUpdate/u);
-  assert.match(source, /立即更新/u);
-  assert.match(source, /暂不更新/u);
+  assert.match(source, /立即下载并升级/u);
+  assert.match(source, /稍后更新/u);
+  assert.match(source, /appUpdateCurrent/u);
+  assert.match(source, /appUpdateDetails/u);
   assert.match(source, /installation-required/u);
   assert.match(source, /release-mismatch/u);
   assert.match(source, /backend-unavailable/u);
@@ -23,7 +24,8 @@ test('update UI uses the preload bridge and waits for user confirmation before d
   assert.match(source, /function formatReleaseNotes\(value\)/u);
   assert.match(source, /replace\(\/<li\\b\[\^>\]\*>\/giu, '• '\)/u);
   assert.match(source, /replace\(\/<\[\^>\]\+>\/gu, ''\)/u);
-  assert.match(source, /textContent = formatReleaseNotes\(status\.releaseNotes\)/u);
+  assert.match(source, /formatReleaseNotes\(status\.releaseNotes\)/u);
+  assert.match(source, /row\.textContent = line\.trim\(\)/u);
   assert.doesNotMatch(source, /require\(|ipcRenderer|node:/u);
 });
 

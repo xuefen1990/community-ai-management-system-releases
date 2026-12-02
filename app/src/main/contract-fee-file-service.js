@@ -85,14 +85,17 @@ class ContractFeeFileService {
     return { ok: true, data: this.readDisbursementExcel(selected.filePaths[0]) };
   }
 
-  readDisbursementExcel(value) {
+  readDisbursementExcel(value, { bytes } = {}) {
     const filePath = requestedPath(value); if (!filePath) throw new TypeError('未指定 Excel 文件');
     if (!['.xlsx', '.xls', '.csv'].includes(path.extname(filePath).toLowerCase())) throw new Error('请选择 .xlsx、.xls 或 .csv 表格文件');
-    const workbook = XLSX.readFile(filePath, { cellDates: true, raw: false });
+    const options = { cellDates: true, raw: false };
+    const workbook = bytes ? XLSX.read(bytes, { ...options, type: 'buffer' }) : XLSX.readFile(filePath, options);
     if (!workbook.SheetNames.length) throw new Error('表格中没有可读取的工作表');
     const fileName = path.basename(filePath);
     const sheets = workbook.SheetNames.map((sheetName) => {
-      const grid = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '', raw: false });
+      const source = workbook.Sheets[sheetName];
+      const range = source['!ref'] && { s: { r: 0, c: 0 }, e: XLSX.utils.decode_range(source['!ref']).e };
+      const grid = XLSX.utils.sheet_to_json(source, { header: 1, defval: '', raw: false, ...(range ? { range } : {}) });
       try {
         const parsed = parseDisbursementExcelGrid(grid);
         return { ...parsed, sheetName, sections: (parsed.sections || []).map((section) => ({ ...section, sheetName,
@@ -222,6 +225,16 @@ class ContractFeeFileService {
     summaryRows.push(['合计', '', projectName, batch.groups.reduce((sum, group) => sum + (group.items || []).filter((item) => item.active !== false).length, 0), '', '', '', yuan(batch.groups.reduce((sum, group) => sum + Number(group.baseAmountTotalCents || 0), 0)), yuan(batch.groups.reduce((sum, group) => sum + Number(group.tailDifferenceCents || 0), 0)), yuan(validation.totalCents)]);
     const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows); summarySheet['!cols'] = [{ wch: 8 }, { wch: 13 }, { wch: 22 }, { wch: 13 }, { wch: 16 }, { wch: 16 }, { wch: 17 }, { wch: 17 }, { wch: 13 }, { wch: 17 }];
     XLSX.utils.book_append_sheet(workbook, summarySheet, sheetName('各组汇总表'));
+    const allocation = batch.planSnapshot?.allocationMeta || {};
+    if (allocation.components?.length || allocation.fundingSources?.length) {
+      const rows = [['承包费来源汇总'], ['来源', '地块／项目', '组别', '本次金额（元）', '到账日期']];
+      for(const c of allocation.components||[])rows.push([c.name,c.name,c.groupName,yuan(c.amountCents),'']);
+      for(const source of allocation.fundingSources||[])rows.push([source.name,source.parcelName||'','',yuan(source.amountCents),source.date||'']);
+      const sourceSheet=XLSX.utils.aoa_to_sheet(rows);sourceSheet['!cols']=[26,26,14,18,18].map(wch=>({wch}));XLSX.utils.book_append_sheet(workbook,sourceSheet,sheetName('费用来源汇总'));
+      const details=[['逐户来源计算明细'],['组别','户主','收款人','来源项目','该笔计发人口','该笔计发亩数','计算方式','该笔金额（元）']];
+      for(const group of batch.groups)for(const row of group.items||[])for(const source of row.sourceData?.allocationSources||[])details.push([group.groupName,row.householderName,row.recipientName,source.name,source.population,source.acreage,source.basis,yuan(source.amountCents)]);
+      if(details.length>2){const detailSheet=XLSX.utils.aoa_to_sheet(details);detailSheet['!cols']=[14,16,16,28,18,18,18,20].map(wch=>({wch}));XLSX.utils.book_append_sheet(workbook,detailSheet,sheetName('逐户来源明细'));}
+    }
     for (const group of batch.groups) {
       const sourceColumns = Array.isArray(group.outputTemplateSnapshot?.columns) ? structuredClone(group.outputTemplateSnapshot.columns) : [];
       const detailColumns = ContractFeeModel.contractFeeOutputColumns(group, { signatureDetail: true });
@@ -295,9 +308,15 @@ class ContractFeeFileService {
     const totalCents = batch.items.reduce((sum, item) => sum + Number(item.amountCents || 0), 0);
     const title = String(batch.title || template.title || '资金发放表');
     const dateHeading = `${batch.visualLayout?.showPeriod === false ? '' : `发放期间：${batch.period || ''}　`}发放日期：${batch.batchDate || ''}`;
-    const heading = [[title], [`编制单位：${batch.villageName || ''}`], [dateHeading], ...(batch.visualLayout?.headers || []).map((h) => [`${h.label}：${h.value || ''}`]), []];
+    const visual = batch.visualLayout || {};
+    const metadataValue = field => field.key.startsWith('custom:') ? batch.metadataValues?.[field.key.slice(7)] ?? '' : batch[field.key] ?? batch.signers?.[field.key] ?? '';
+    const metadataText = field => `${field.label}：${metadataValue(field)}`;
+    const heading = Array.isArray(visual.metadataFields)
+      ? [[title], ...WorkbenchModel.pageMetadata(visual,'header',0,1).filter(f => f.key !== 'period' || visual.showPeriod !== false).map(f => [metadataText(f)]), ...(visual.headers || []).map(h => [`${h.label}：${h.value || ''}`]), []]
+      : [[title], [`编制单位：${batch.villageName || ''}`], [dateHeading], ...(visual.headers || []).map(h => [`${h.label}：${h.value || ''}`]), []];
+    const footer = Array.isArray(visual.metadataFields) ? WorkbenchModel.pageMetadata(visual,'footer',0,1).filter(f => !(template.showSigners === false && ['approver','maker','handler'].includes(f.key) && WorkbenchModel.metadataPlacement(f) === 'everyFooter')).map(f => [metadataText(f)]) : [];
     const totalRow = Array(headers.length).fill(''); totalRow[0] = headers.length === 1 ? `合计 ¥${yuan(totalCents).toFixed(2)}` : '合计'; if (headers.length > 1) totalRow[headers.length - 1] = yuan(totalCents);
-    const worksheet = XLSX.utils.aoa_to_sheet(heading); XLSX.utils.sheet_add_aoa(worksheet, [headers, ...rows, totalRow], { origin: `A${heading.length + 1}` });
+    const worksheet = XLSX.utils.aoa_to_sheet(heading); XLSX.utils.sheet_add_aoa(worksheet, [headers, ...rows, totalRow, ...footer], { origin: `A${heading.length + 1}` });
     worksheet['!cols'] = headers.map((header) => ({ wch: /卡|账号/u.test(header) ? 24 : /事项|区域|备注/u.test(header) ? 22 : 14 }));
     if (workbenchColumns) {
       worksheet['!cols'] = workbenchColumns.map((c, index) => batch.visualLayout.widths?.[c.key] ? { wpx: Number(batch.visualLayout.widths[c.key]) * 96 / 25.4 } : worksheet['!cols'][index]);
@@ -311,6 +330,7 @@ class ContractFeeFileService {
   }
 
   async exportFarmlandSubsidyWorkbook(value = {}) {
+    ContractFeeModel.assertActiveFarmlandSubsidyLedger(value.ledger);
     let outputDirectory = requestedPath(value.outputDirectory);
     if (!outputDirectory) {
       if (!this.dialog) throw new Error('当前环境无法选择导出文件夹');
@@ -318,7 +338,7 @@ class ContractFeeFileService {
       if (selected.canceled || !selected.filePaths[0]) return { ok: false, canceled: true, file: null };
       [outputDirectory] = selected.filePaths;
     }
-    const ledger = value.ledger || {}; const records = ledger.records || [];
+    const ledger = value.ledger; const records = ContractFeeModel.activeFarmlandSubsidyRecords(ledger);
     const households = records.filter((item) => item.category !== 'village_cadre'); const cadres = records.filter((item) => item.category === 'village_cadre');
     const yuan = (cents) => Number(cents || 0) / 100;
     const title = `${ledger.streetName || ''}${ledger.year || ''}年耕地地力保护补贴`;

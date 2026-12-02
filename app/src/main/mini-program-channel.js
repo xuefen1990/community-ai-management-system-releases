@@ -56,7 +56,7 @@ class MiniProgramChannel {
   }
   request(payload, method, route, bytes) {
     const req = Readable.from(bytes ? [bytes] : []);
-    req.method = method; req.url = '/api/mobile/v1' + route; req.mobilePlatform = 'wechat';
+    req.method = method; req.url = route.startsWith('/v2/') ? '/api/mobile' + route : '/api/mobile/v1' + route; req.mobilePlatform = 'wechat';
     req.headers = { authorization: `Bearer ${String(payload.token || '')}`, 'x-device-id': String(payload.deviceId || ''), 'x-device-key': String(payload.deviceKey || '') };
     return req;
   }
@@ -106,7 +106,20 @@ class MiniProgramChannel {
       // The initial receipt is small; the authorized snapshot is fetched with the new device credential.
       return { status: 200, headers: result.headers, body: Buffer.from(JSON.stringify(Object.fromEntries(Object.entries(value).filter(([key]) => !['data', 'finance', 'work', 'attachments'].includes(key))))).toString('base64') };
     }
+    if (payload.kind === 'request' && payload.path === '/v2/session/renew' && payload.method === 'POST') {
+      if (payload.deviceId !== envelope.keyId) failure(403, '绑定手机不一致');
+      return this.transfer(await this.invoke(payload, 'POST', payload.path, Buffer.from('{}')), null, envelope);
+    }
     const user = await this.account(payload, envelope);
+    if (payload.kind === 'desktop-update') {
+      if (this.mobile.workspace.config.authMode !== 'standalone') failure(404, '主电脑暂未提供局域网更新');
+      const data = await this.mobile.workspace.desktopUpdates.offer(payload.platform, payload.currentVersion);
+      return { status: 200, data };
+    }
+    if (payload.kind === 'request' && /^\/v2\/(snapshot(?:\?known=[a-f0-9]{64})?|operations(?:\/status)?)$/.test(payload.path || '')) {
+      if (payload.method !== (payload.path.startsWith('/v2/snapshot') ? 'GET' : 'POST')) failure(405, '操作方式不正确');
+      return this.transfer(await this.invoke(payload, payload.method, payload.path, payload.body ? Buffer.from(JSON.stringify(payload.body)) : null), user, envelope);
+    }
     if (payload.kind === 'aiCapabilities') {
       if (this.mobile.workspace.config.authMode !== 'standalone' || user.aiAccessEnabled === false || typeof this.mobile.workspace.directAiCapabilities !== 'function') failure(403, '当前账号未获 AI 使用权限');
       return { status: 200, data: await this.mobile.workspace.directAiCapabilities(user) };
@@ -199,7 +212,7 @@ class MiniProgramChannel {
       await this.claim(envelope, seed);
       let result;
       try { result = await this.action(payload, envelope); }
-      catch (error) { result = { status: error.status || 500, error: error.status ? error.message : '同步暂不可用，请重试' }; }
+      catch (error) { result = { status: error.status || 500, error: error.status ? error.message : '同步暂不可用，请重试', ...(error.code ? { errorCode: error.code } : {}) }; }
       this.mobile.workspace.send(res, 200, seal(result, envelope, seed, 'response'));
     } catch (error) {
       // No unauthenticated exception reveals credentials, files or business data.

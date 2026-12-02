@@ -1,6 +1,7 @@
 'use strict';
 
 const { classifySummaries, signature } = require('./finance-summary-classifier');
+const { bankHeader } = require('./finance-bank-statement');
 const { validDate } = require('../shared/finance-import-review');
 const { ALIASES, CATEGORIES, parseFinanceGrid, resolvesNonBusinessRow } = require('./finance-excel-parser');
 
@@ -22,10 +23,10 @@ async function recognizeFinanceWorkbook({ workbookService, aiRouter, previewId, 
   for (const sheetName of names) {
     const grid = preview.grids.get(sheetName);
     let sheet = structuredClone(preview.sheets.get(sheetName));
-    // Explicit AI recognition rechecks the original header even when local
-    // recognition produced a mapping. Equal monthly layouts share one result.
+    // Known bank columns are deterministic; only unfamiliar layouts need
+    // model header recognition. Equal monthly layouts share one result.
     const signature = sheet.headerRowNumber ? JSON.stringify([sheet.headerRowNumber, sheet.headers]) : JSON.stringify(grid.slice(0, 12));
-    {
+    if (!bankHeader(sheet.headers || [])) {
       try {
         let result = headerResults.get(signature);
         if (!result) {
@@ -79,7 +80,10 @@ async function classifyFinanceWorkbook({workbookService,aiRouter,previewId,sheet
   const pending = [];
   for (const sheet of sheets) for (const row of sheet.rows) {
     const key = signature(row);
-    if (!row.summary || !['income','expense'].includes(row.recordType) || !Number.isSafeInteger(row.amountCents) || row.amountCents<=0 || !validDate(row.recordDate)) continue;
+    if (!row.summary && !row.transactionInfo) {
+      row.categoryClassificationStatus='uncertain';row.categoryClassificationReason='原表未提供摘要或交易信息，请核实用途';continue;
+    }
+    if (!['income','expense'].includes(row.recordType) || !Number.isSafeInteger(row.amountCents) || row.amountCents<=0 || !validDate(row.recordDate)) continue;
     if (!force && (row.categorySource==='manual' || row.categoryClassificationKey===key && ['recognized','uncertain'].includes(row.categoryClassificationStatus))) continue;
     pending.push(row);
   }

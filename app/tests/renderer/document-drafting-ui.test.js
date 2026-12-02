@@ -18,13 +18,13 @@ test('readable renderer module builds a direct drafting workspace with one input
   assert.match(source, /id="tab-document-drafting"/u);
   assert.match(source, /AI 公文助手/u);
   assert.match(source, /documentConversationInput/u);
-  assert.doesNotMatch(source, /documentConversationMessages/u);
+  assert.match(source, /documentConversationMessages/u);
   assert.doesNotMatch(source, /documentUnderstandingSummary/u);
-  assert.match(source, /documentKindAuto/u);
+  assert.doesNotMatch(source, /id="documentKindAuto"/u);
   assert.match(source, /补充修改要求/u);
-  assert.match(source, /根据补充重新生成/u);
+  assert.match(source, /发送修改要求/u);
   assert.match(source, /contenteditable="true"/u);
-  assert.match(source, /历史记录/u);
+  assert.match(source, /文稿库/u);
   assert.doesNotMatch(source, /1 选择模板/u);
   assert.doesNotMatch(source, /documentDynamicFields/u);
   assert.match(source, /converseDraftDocument/u);
@@ -48,7 +48,7 @@ test('readable renderer module builds a direct drafting workspace with one input
   assert.match(source, /documentPreviewZoomMode/u);
   assert.match(source, /updateEditorPreview/u);
   assert.match(source, /clearInlineOverrides/u);
-  assert.match(source, />打印预览</u);
+  assert.match(source, /A4 打印预览/u);
   assert.doesNotMatch(source, /ipcRenderer|require\(/u);
 });
 

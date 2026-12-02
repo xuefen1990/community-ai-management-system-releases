@@ -4,14 +4,19 @@
   if (root) root.ResidentRecordPresentation = api;
 })(typeof globalThis === 'undefined' ? this : globalThis, () => {
   const sourceNames = {
+    funds_workbook: '资金年度项目',
     farmland_subsidy_import: '土地补贴导入',
     disbursement_import: '发放记录导入',
     resident_profile: '居民档案',
     resident_profile_edit: '居民资料编辑',
+    'funds-auto-link': '资金发放自动关联',
+    'resident-profile': '居民档案',
   };
 
   const statusNames = {
     paid: '已发放',
+    partial: '部分发放',
+    returned: '银行退回，待补发',
     completed: '已完成',
     pending: '未发放',
     failed: '未执行',
@@ -25,6 +30,7 @@
     resident_group_update: "调整居民组",
     resident_profile_update: '更新居民资料',
     disbursement_import: '导入发放记录',
+    funds_workbook: '资金年度项目',
     farmland_subsidy_import: '导入土地补贴记录',
   };
 

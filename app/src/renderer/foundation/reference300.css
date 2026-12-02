@@ -1,0 +1,135 @@
+/* All local corrections are scoped to the migrated map and resident views. */
+.person-form-el-dialog .community-editor-section-hidden{display:none!important}
+.community-editor-tabs{font-size:14px;color:#263445}
+.community-editor-tabs .modal-form-sidebar{width:176px!important;flex:0 0 176px!important;padding:14px 10px!important;background:#f4f7f9;border-right:1px solid #e0e7ec;overflow-y:auto}
+.community-editor-tabs .modal-nav-link{font-size:13px!important;min-height:38px!important;margin:3px 0;padding:9px 12px!important;border-radius:7px!important;box-shadow:none!important;transition:background-color .12s,color .12s!important}
+.community-editor-tabs .modal-nav-link.active{background:#087e61!important;border-left:3px solid #45c6a0!important;padding-left:9px!important}
+.community-editor-tabs .modal-form-scroll-content{margin:0!important;padding:20px 24px!important;scroll-behavior:auto!important;max-height:none!important;background:#fff}
+.community-editor-tabs .form-section-block{padding-top:0!important;margin-top:0!important}
+.community-editor-tabs .section-title,.community-editor-tabs h4{font-size:16px!important;line-height:1.5;margin:0 0 14px!important;color:#263b4b}
+.community-editor-tabs .form-item-label,.community-editor-tabs .resident-editor-extras label{font-size:13px!important;line-height:1.5;color:#4c6072}
+.community-editor-tabs .form-grid-3cols{gap:16px!important}
+.community-editor-tabs .el-input__inner,.community-editor-tabs .el-select__selected-item,.community-editor-tabs .resident-editor-extras input,.community-editor-tabs .resident-editor-extras select{font-size:14px!important}
+.community-editor-tabs .resident-editor-extras p,.community-editor-tabs .resident-editor-extras .cf-empty{font-size:12px;line-height:1.6}
+.community-editor-tabs .resident-editor-extras .cf-empty{padding:24px 16px;background:#f5f8fa;border:1px dashed #cfdbe3;border-radius:8px;text-align:center;margin:14px 0}
+.community-editor-tabs .resident-editor-extras .cf-section-head{margin:0 0 16px;align-items:flex-start;flex-wrap:wrap}
+.community-editor-tabs .resident-editor-extras .cf-section-head h4{margin-bottom:5px!important}
+.community-editor-tabs .resident-editor-extras .resident-account-create{margin-top:18px;background:#f0f8f4;border-color:#c5dfd1;padding:16px}
+.community-editor-tabs .resident-editor-extras .resident-account-create-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.community-editor-tabs .resident-editor-extras .resident-account-create-grid>label:first-child{grid-column:1/-1}
+.community-editor-tabs .resident-editor-extras .resident-account-create-grid>.btn{justify-self:end;min-width:128px}
+.community-editor-tabs .resident-editor-extras .resident-payment-filters{grid-template-columns:1fr 1fr minmax(150px,1.4fr) auto;padding:14px;background:#fff8e9;border:1px solid #eadcbb;border-radius:8px;align-items:end;gap:12px}
+.community-editor-tabs .resident-editor-extras .resident-payment-filters>.btn{height:38px;min-width:70px}
+.community-editor-tabs .resident-editor-extras .resident-payment-total{font-size:14px;color:#896318;white-space:nowrap}
+.community-editor-tabs .resident-editor-extras .resident-profile-body>.cf-table{width:100%}
+.community-editor-tabs .resident-editor-extras .btn{font-size:13px;min-height:36px;transition:background-color .12s}
+.community-editor-tabs .resident-editor-extras .resident-custom-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.community-editor-tabs .resident-editor-extras .resident-record-pagination{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px}
+.community-editor-tabs .resident-editor-extras .resident-record-pagination label{display:inline-flex;flex-direction:row;align-items:center;white-space:nowrap;gap:6px}
+.community-editor-tabs .resident-editor-extras .resident-record-pagination select{width:auto;min-width:66px}
+.community-editor-tabs .resident-editor-extras .resident-account-list:has(>.resident-account-card:only-child){grid-template-columns:minmax(0,1fr)}
+.community-editor-tabs .resident-editor-extras #sec_custom{padding-top:0}
+@media(max-width:1150px){.community-editor-tabs .modal-form-sidebar{width:150px!important;flex-basis:150px!important}.community-editor-tabs .modal-form-scroll-content{padding:16px!important}.community-editor-tabs .resident-editor-extras .resident-payment-filters{grid-template-columns:1fr 1fr}.community-editor-tabs .resident-editor-extras .resident-payment-keyword{grid-column:1/-1}}
+.community-reference300{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;position:relative;color:#263445}
+.community-reference300>div{min-height:0;min-width:0;flex:1}
+.reference300-notice{background:#fff1f0;border:1px solid #ffa39e;padding:10px 14px;border-radius:8px}
+.reference300-tile-notice{position:absolute;z-index:600;bottom:12px;left:340px;right:24px;display:flex;align-items:center;gap:12px;background:#fff9e6;border:1px solid #d9a327;border-radius:8px;padding:8px 12px;font-size:12px}
+.reference300-tile-notice button{white-space:nowrap;border:1px solid #c5cdd5;border-radius:5px;background:white;padding:5px 8px;cursor:pointer}
+.community-reference300 .person-form-el-dialog{max-width:calc(100vw - 36px)}
+.community-reference300 .el-pagination{flex-wrap:wrap;row-gap:6px;max-width:100%}
+.community-reference300 .personnel-table-footer{flex-wrap:wrap;gap:8px}
+.reference300-map .leaflet-container{background:#e4eadd}
+.reference300-map .leaflet-control-attribution{font-size:9px;max-width:80%}
+.reference300-map .building-item-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.reference300-map .building-item-row .item-title{min-width:0}
+.reference300-map .building-item-row .bld-code,.reference300-map .building-item-row .bld-group{white-space:nowrap;flex-shrink:0}
+.reference300-map .building-item-row .item-sub{flex-wrap:wrap;column-gap:8px}
+.reference300-map .building-item-row .bld-remarks{flex-basis:100%;overflow-wrap:anywhere}
+.reference300-map .building-item-row .item-actions{justify-self:end}
+.reference300-residents .household-member-list-header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:6px}
+.reference300-residents #foundation-household-member-root{grid-column:1/-1}
+.household-member-content.reference-history-visible>:not(.reference-resident-history){display:none!important}
+.reference-resident-history{min-width:0;margin-bottom:14px}
+.reference-resident-history-tabs{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--border-color,#dce5e2)}
+.reference-resident-history-tabs button,.reference-resident-history-detail header button{padding:7px 10px;border:1px solid #cbded6;border-radius:6px;background:#f5faf7;color:#376454;font-size:13px;cursor:pointer}
+.reference-resident-history-tabs button.active{background:#059669;border-color:#059669;color:white}
+.reference-resident-history-detail header{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:14px 0;color:#135b43}
+.reference-resident-history .resident-profile-body{min-width:0}
+.reference-resident-history .cf-table-wrap{max-width:100%;overflow:auto}
+.reference-resident-history .resident-record-pagination{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+.reference-resident-history .resident-payment-total{white-space:nowrap;color:#087956}
+.reference-resident-history .cf-section-head{flex-wrap:wrap}
+.reference-resident-history .resident-account-history{margin-top:12px}
+.reference-resident-history .resident-record-details dd{overflow-wrap:anywhere}
+@media(max-width:1100px){.reference300-tile-notice{left:12px}.community-reference300 .el-pagination__jump{margin-left:0}.community-reference300 .el-pagination__sizes{margin-right:6px}}
+
+.community-reference300 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.reference300-key-entry{position:absolute;z-index:610;bottom:12px;right:14px;border:1px solid #adc6bd;border-radius:6px;background:#fff;padding:6px 12px;color:#087f62;font-size:12px;cursor:pointer}
+.reference300-key-backdrop{position:fixed;inset:0;z-index:4000;background:#0006;display:grid;place-items:center}
+.reference300-key-dialog{background:white;max-width:480px;width:calc(100vw - 40px);padding:24px;border-radius:12px;box-shadow:0 12px 40px #0003;font-size:14px}
+.reference300-key-dialog input{width:100%;box-sizing:border-box;border:1px solid #8eaaa0;border-radius:6px;padding:10px;font-size:15px}
+.reference300-key-dialog>div{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.reference300-key-dialog button{border:1px solid #bacbc4;border-radius:5px;background:#fff;padding:8px 12px;cursor:pointer}
+.reference300-key-dialog button[type=submit]{background:#00966d;color:white}
+@media(max-width:1180px){
+ .reference300-residents .personnel-header-card .el-button{height:32px;padding:0 10px;font-size:13px}
+ .reference300-residents .personnel-header-card .cwt-header-actions{gap:6px}
+ .reference300-residents .personnel-header-card{overflow-y:auto}
+}
+.reference300-save-failure{position:absolute;z-index:650;left:300px;right:22px;bottom:56px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px;background:#fff1f0;color:#9b3028;border:1px solid #e59790;border-radius:8px;font-size:13px}
+.reference300-save-failure span{flex:1;min-width:160px}
+.reference300-save-failure button{padding:5px 8px;border:1px solid #c4a09c;border-radius:5px;background:white;color:#74362f;cursor:pointer}
+@media(max-width:1000px){.reference300-save-failure{left:12px;right:12px}}
+/* Land uses the same shell, with a non-shrinking mode switch and reachable footer. */
+.reference300-land .land-view-mode-segmented{flex:0 0 auto;min-width:max-content;max-width:none}
+.reference300-land .land-view-mode-segmented .el-segmented__group{width:max-content;min-width:100%}
+.reference300-land .land-view-mode-segmented .el-segmented__item{flex:none;min-width:max-content;padding:6px 12px}
+.reference300-land .land-view-mode-segmented .el-segmented__item-label{white-space:nowrap;overflow:visible;line-height:20px}
+.reference300-land .land-filter-panel{gap:10px}
+.reference300-land .filter-controls-right{min-width:0}
+body:has(.reference300-land) #aiCopilotToggleBtn:not([style*="top"]){bottom:calc(78px * var(--cwt-font-scale,1))}
+@media(max-width:1150px){.reference300-land .land-filter-panel{display:grid;grid-template-columns:minmax(190px,.8fr) minmax(0,2fr)}.reference300-land .filter-search-input{width:100%!important}.reference300-land .filter-controls-right{justify-content:flex-end}.reference300-land .el-pagination{font-size:12px}}
+
+.resident-location-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:18px;padding:16px;border:1px solid var(--border-color,#dce5e9);border-radius:10px;background:var(--bg-card,#fff)}
+.resident-location-fields h4,.resident-location-fields p{grid-column:1/-1;margin:0}.resident-location-fields label{display:grid;gap:6px;color:#42566c;font-size:13px}.resident-location-fields input{box-sizing:border-box;width:100%;min-height:36px;padding:8px 10px;border:1px solid #c9d7df;border-radius:7px;background:var(--bg-card,#fff);color:var(--text-primary,#23354c);font:inherit}.resident-location-fields p{font-size:12px;line-height:1.6;color:#65778a}
+.resident-location-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;background:#f0f8f5;border-bottom:1px solid #d4e5df;color:#285442;font-size:13px}.resident-location-summary small{flex-basis:100%;color:#65778a}
+
+/* Household record: keep field values on one line; scroll tables as a whole. */
+.household-360-dialog{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.household-360-dialog .household-360-title h3{font-size:16px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.household-360-dialog .household-360-summary-badges{gap:6px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+.household-360-dialog .household-360-summary-badges .badge{flex:none;white-space:nowrap;font-size:12px}
+.household-360-dialog .el-tabs__item,.household-360-dialog button{white-space:nowrap;word-break:normal;overflow-wrap:normal}
+.household-360-dialog .household-members-body{gap:10px}
+.household-360-dialog .household-member-list-header{gap:5px;padding:4px 0 7px;flex-wrap:nowrap;white-space:nowrap}
+.household-360-dialog .household-member-list-header strong{font-size:12px;flex-shrink:0}
+.household-360-dialog .household-member-add-button{min-height:28px;padding:5px 7px;font-size:11px}
+.household-360-dialog .member-mini-card{padding:8px 9px;margin-bottom:5px}
+.household-360-dialog .member-name,.household-360-dialog .member-card-info{white-space:nowrap;word-break:normal}
+.household-360-dialog .household-descriptions .el-descriptions__body{overflow-x:auto}
+.household-360-dialog .household-descriptions .el-descriptions__table{min-width:640px;table-layout:auto}
+.household-360-dialog .household-descriptions .el-descriptions__label,.household-360-dialog .household-descriptions .el-descriptions__content{padding:7px 9px!important;font-size:12px;white-space:nowrap;word-break:normal!important;overflow-wrap:normal}
+.household-360-dialog .reference-resident-history{margin-bottom:8px}
+.household-360-dialog .reference-resident-history-tabs{gap:5px;padding-bottom:7px;flex-wrap:nowrap;overflow-x:auto}
+.household-360-dialog .reference-resident-history-tabs button{flex:none;padding:6px 8px;font-size:12px}
+.household-360-dialog .reference-resident-history-detail header{margin:10px 0;gap:8px;font-size:12px}
+.household-360-dialog .reference-resident-history-detail header strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.household-360-dialog .reference-resident-history-detail header button{flex:none;font-size:12px;padding:6px 9px}
+.household-360-dialog .resident-profile-section{gap:8px}
+.household-360-dialog .resident-profile-section h4{font-size:13px}
+.household-360-dialog .resident-profile-section p{font-size:12px;line-height:1.5;margin:3px 0 0}
+.household-360-dialog .resident-profile-body .cf-empty{min-height:64px;padding:18px 12px;font-size:12px}
+.household-360-dialog .resident-profile-body .cf-table{table-layout:auto;min-width:700px}
+.household-360-dialog .resident-profile-body .cf-table th,.household-360-dialog .resident-profile-body .cf-table td{padding:7px 8px;white-space:nowrap;word-break:normal;overflow-wrap:normal;line-height:1.4;font-size:12px}
+.household-360-dialog .resident-profile-body .resident-record-details dd{white-space:pre;overflow-x:auto;word-break:normal;overflow-wrap:normal}
+.household-360-dialog .resident-location-summary{gap:7px 12px;padding:9px 11px;font-size:12px}
+.household-360-dialog .resident-location-summary>span{white-space:nowrap}
+/* Dialog dimensions must apply to the teleported dialog itself. */
+.household-360-dialog.el-dialog{width:min(1100px,calc(100vw - 32px));height:min(760px,92vh)!important;max-height:92vh!important;min-height:0!important;box-sizing:border-box;display:flex;flex-direction:column;margin:0 auto!important}
+.household-360-dialog>.el-dialog__header,.household-360-dialog>.el-dialog__footer{flex-shrink:0}
+.household-360-dialog>.el-dialog__body{flex:1 1 0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.household-360-dialog .household-360-el-tabs{flex:1 1 0;height:auto;min-height:0;display:flex;flex-direction:column}
+.household-360-dialog .household-360-el-tabs>.el-tabs__header{flex-shrink:0}
+.household-360-dialog .household-360-el-tabs>.el-tabs__content{flex:1 1 0;min-height:0;overflow:hidden}
+.household-360-dialog .household-tab-pane{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.household-360-dialog .household-members-body{flex:1 1 0;min-height:0}

@@ -15,6 +15,8 @@ module.exports = function adaptFoundation(source) {
   }
   // Feed the statistics display adapter raw rows so purpose grouping matches finance.
   once('finCat:le,finCount:U.length', 'finCat:le,financeRecords:U,finCount:U.length');
+  // Confirmations share the same stacking context as teleported desktop dialogs.
+  once('class:"app-el-confirm-dialog","before-close":n', 'class:"app-el-confirm-dialog","append-to-body":!0,"before-close":n');
   // Keep legacy imported birth dates readable in the v2.6.4 resident table.
   // The stored record is left unchanged; this only normalizes the view model.
   once('function l8e(e,t,a){let n=t||"男",s=a||null;const l=String(e||"").trim().toUpperCase();if(l.length===18){',
@@ -165,7 +167,7 @@ module.exports = function adaptFoundation(source) {
   // Updating only account-gate.mjs leaves the imported sidebar untouched.
   if (!source.includes('村民一户一档')) throw new Error('居民一户一档品牌锚点已变化，请重新核对新版基础');
   source = source.replaceAll('村民一户一档', '居民一户一档');
-  once('村民“一户一档”档案库', '居民“一户一档”档案库');
+  once('村民“一户一档”档案库', '居民档案');
   once('qh=""+new URL("logo-I1jcNb58.png",import.meta.url).href', 'qh=new URL("../community-logo.png",import.meta.url).href');
   // Extension routes can retain the same menu identity while their tab id
   // differs from the upstream shell's tab. Match the stable menu key too.
@@ -181,5 +183,54 @@ module.exports = function adaptFoundation(source) {
   block('d("div",{class:"wb-stat-card card-blue",onClick:l[2]||(l[2]=r=>u(a).push({name:"finance"})),title:"点击查看财务收支"}',
     'd("div",{class:"wb-stat-card card-violet","data-testid":"pending-visits-stat"',
     'S(window.communityOverviewBalanceCard),');
+  // Task panels follow the metric grid so each metric occupies one column.
+  once('S(RAe),d("div",hNe,', 'S(RAe),S(window.communityOverviewTasks),d("div",hNe,');
+  // The desktop member uses the same workbench with authorized sources and
+  // the host's summary in place of collections the member cannot read.
+  once('await Promise.all(sme.map(z=>Vt({path:z})))',
+    'await (window.communityLoadWorkbench?.(sme,z=>Vt({path:z}))??Promise.all(sme.map(z=>Vt({path:z}))))');
+  const allowed = (module, action = 'view') => `window.communityWorkbenchCan?.("${module}","${action}")!==false`;
+  for (const [module, handler, title] of [
+    ['personnel', 'l[0]||(l[0]=r=>u(a).push({name:"personnel"}))', '点击查看居民一户一档'],
+    ['land', 'l[1]||(l[1]=r=>u(a).push({name:"land"}))', '点击查看土地承包确权'],
+    ['visit', 'l[3]||(l[3]=r=>u(a).push({name:"visits",query:{status:"pending"}}))', '点击查看待处理民情记录'],
+  ]) once(`onClick:${handler},title:"${title}"`,
+    `onClick:(${allowed(module)})?(${handler}):void 0,title:(${allowed(module)})?"${title}":void 0,"data-summary-only":!(${allowed(module)})`);
+  once('onClick:l[4]||(l[4]=r=>u(a).push({name:"documents"})),title:"点击查看电子档案柜"',
+    'onClick:(window.communityWorkbenchArchiveTarget?.()??"/documents")?(l[4]||(l[4]=r=>u(a).push(window.communityWorkbenchArchiveTarget?.()??"/documents"))):void 0,"data-summary-only":window.communityWorkbenchArchiveTarget?.()==="",title:(window.communityWorkbenchArchiveTarget?.()??"/documents")?"查看档案":void 0');
+  once('d("p",kAe,[l[5]||(l[5]=X("低保 ",-1))', `(${allowed('personnel')})?d("p",kAe,[l[5]||(l[5]=X("低保 ",-1))`);
+  once('l[8]||(l[8]=X(" 人",-1))])]),l[10]', 'l[8]||(l[8]=X(" 人",-1))]):fe("",!0)]),l[10]');
+  once('L(u(t).landStats.count)+" 块 / "+L(u(t).landStats.area)+" 亩",1)',
+    `L(u(t).landStats.count)+" 块"+((${allowed('land')})?" / "+L(u(t).landStats.area)+" 亩":""),1)`);
+  once('d("p",$Ae,[l[11]||(l[11]=X("1年内到期预警 ",-1))', `(${allowed('land')})?d("p",$Ae,[l[11]||(l[11]=X("1年内到期预警 ",-1))`);
+  once('l[12]||(l[12]=X(" 块",-1))])]),l[14]', 'l[12]||(l[12]=X(" 块",-1))]):fe("",!0)]),l[14]');
+  once('d("div",NAe,L(u(t).visitStats.pending)+" 件待办",1),d("p",PAe,',
+    `d("div",NAe,(${allowed('visit')})?L(u(t).visitStats.pending)+" 件待办":L(window.communityWorkbenchVisitCount?.()||0)+" 件民情记录",1),(${allowed('visit')})?d("p",PAe,`);
+  once('l[21]||(l[21]=X(" 件",-1))])]),l[23]', 'l[21]||(l[21]=X(" 件",-1))]):fe("",!0)]),l[23]');
+  once('d("span",null,L(u(t).dutyBannerText),1)])',
+    `d("span",null,(${allowed('work')})?L((${allowed('work','create')})?u(t).dutyBannerText:u(t).dutyBannerText.replace(/ \\(可点击.*\\)$/u,"")):"值班计划 "+L(window.communityWorkbenchDutyCount?.()||0)+" 份",1)])`);
+  once('S(RAe),S(window.communityOverviewTasks),d("div",hNe,', 'S(RAe),S(window.communityWorkbenchMemberDetails),S(window.communityOverviewTasks),d("div",hNe,');
+  for (const [panel, module] of [['e5e','work'],['c5e','personnel'],['E5e','land'],['W5e','visit'],['DIe','work'],['HIe','personnel'],['JIe','personnel'],['rNe','personnel']]) {
+    once(`S(${panel})`, `(${allowed(module)})?S(${panel}):fe("",!0)`);
+  }
+  once('return(l,r)=>(x(),P("div",K5e,[',
+    'return(l,r)=>(window.communityWorkbenchQuickActions?.(s)??s).length?(x(),P("div",K5e,[');
+  once('Pe(s,o=>S(u(be),{key:o.testId', 'Pe(window.communityWorkbenchQuickActions?.(s)??s,o=>S(u(be),{key:o.testId');
+  once('"onClick"])),64))])]))}},Q5e=', '"onClick"])),64))])])):fe("",!0)}},Q5e=');
+  for (const [testId, module] of [['quick-resolve-btn','visit'],['quick-renew-btn','land']]) {
+    once(`"data-testid":"${testId}",type:`, `"data-testid":"${testId}",disabled:!(${allowed(module,'update')}),type:`);
+  }
+  once('X(" 快捷结案 ",-1)])]),_:1},8,["onClick"])', 'X(" 快捷结案 ",-1)])]),_:1},8,["onClick","disabled"])');
+  once('X(" 一键续签 ",-1)])]),_:1},8,["onClick"])', 'X(" 一键续签 ",-1)])]),_:1},8,["onClick","disabled"])');
+  once('size:"small",type:"primary",onClick:h},{default:I(()=>[...A[16]',
+    `size:"small",type:"primary",disabled:!(${allowed('work','create')}),onClick:h},{default:I(()=>[...A[16]`);
+  once('size:"small",onClick:g},{default:I(()=>[...A[17]',
+    `size:"small",disabled:!(${allowed('work','delete')}),onClick:g},{default:I(()=>[...A[17]`);
+  once('type:"primary",onClick:A[2]||(A[2]=M=>{r.value=!1,v(o.value)})',
+    `type:"primary",disabled:!(${allowed('work','update')}),onClick:A[2]||(A[2]=M=>{r.value=!1,v(o.value)})`);
+  for (const [index, module] of [[0,'work'],[1,'statistics'],[4,'personnel']]) {
+    once(`class:"btn btn-text",onClick:R[${index}]||(R[${index}]=H=>u(n).push(`,
+      `class:"btn btn-text",disabled:!(${allowed(module)}),onClick:R[${index}]||(R[${index}]=H=>u(n).push(`);
+  }
   return require('./brand-terminology.cjs').renameCodeLiterals(source);
 };

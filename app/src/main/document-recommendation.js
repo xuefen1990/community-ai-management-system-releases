@@ -60,4 +60,15 @@ function recommendDocuments({ database, accountId, query, now = new Date(), limi
     .slice(0, limit);
 }
 
-module.exports = { canRead, keywords, normalizedText, recommendDocuments };
+function recommendStyleDocuments({ database, accountId, documentKind, query, excludeDocumentId, profile, now }) {
+  if (!profile?.autoReference) return [];
+  const cleanQuery = normalizedText(query).replace(/新建报告|新建合同|工作报告|请示|报告|合同|协议|帮我|拟写|生成|一份|修改|精简|详细|请|以后|今后/gu, ' ');
+  if (cleanQuery.replace(/\s/gu, '').length < 4) return [];
+  const accepted = new Set(profile.sourceDocumentIds || []);
+  const scoped = { ...database, documentDrafts: (database.documentDrafts || []).filter(document => document.id !== excludeDocumentId
+    && document.ownerUserId === accountId && document.documentKind === documentKind && accepted.has(document.id) && document.styleLearningAllowed !== false) };
+  return recommendDocuments({ database: scoped, accountId, query: cleanQuery, now, limit: 10 }).filter(item => item.reasons.includes('主题相似')).slice(0, 2)
+    .map(item => ({ type: 'style', documentId: item.documentId, versionId: item.versionId, selectedBy: 'recommended' }));
+}
+
+module.exports = { canRead, keywords, normalizedText, recommendDocuments, recommendStyleDocuments };

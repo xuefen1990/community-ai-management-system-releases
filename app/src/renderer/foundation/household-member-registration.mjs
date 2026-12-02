@@ -47,8 +47,8 @@ export function installHouseholdMemberRegistration(loadScript) {
   const ready = loadScript('../shared/chinese-identity-card.js');
   window.communityCreateHouseholdMemberRegistration = ({ getProfile, selected, emit, dialogs }) => {
     let root = null;
-    let detail = null;
-    let dialogFooter = null;
+    let pane = null;
+    let dialog = null;
     let context = null;
     let relations = [...baseRelations];
     let controls = null;
@@ -57,7 +57,7 @@ export function installHouseholdMemberRegistration(loadScript) {
     let lastLookupIdentity = '';
     let lookupSequence = 0;
     let lookupTimer = null;
-    let saving = false;
+    let submitting = false;
     let disposed = false;
 
     const request = async (method, path, body) => {
@@ -67,22 +67,28 @@ export function installHouseholdMemberRegistration(loadScript) {
     };
     const locate = () => {
       root = document.querySelector('.household-360-dialog #foundation-household-member-root');
-      detail = root?.nextElementSibling || null;
-      dialogFooter = root?.closest('.el-dialog')?.querySelector('.el-dialog__footer') || null;
+      pane = root?.parentElement || null;
+      dialog = root?.closest('.household-360-dialog') || null;
       return root;
+    };
+    const setRegistrationVisible = visible => {
+      if (root) root.hidden = !visible;
+      pane?.classList.toggle('household-member-registration-active', visible);
+      dialog?.classList.toggle('household-member-registering', visible);
     };
     const showError = message => {
       if (!controls) return;
       controls.error.textContent = text(message);
       controls.error.hidden = !text(message);
+      if (!controls.error.hidden) controls.error.scrollIntoView({ block: 'nearest' });
     };
-    const setSaving = value => {
-      saving = value;
+    const updateActions = (label = '') => {
       if (!controls) return;
-      controls.finish.disabled = value;
-      controls.continue.disabled = value;
-      controls.cancel.disabled = value;
-      controls.finish.textContent = value ? '正在保存…' : (duplicate ? '将已有居民加入本户' : '保存并完成');
+      const sameHousehold = duplicate && (duplicate.householdId === context.id || duplicateHouseholdNo === context.householdNo);
+      controls.finish.disabled = submitting || Boolean(sameHousehold);
+      controls.continue.disabled = submitting;
+      controls.cancel.disabled = submitting;
+      controls.finish.textContent = label || (sameHousehold ? '该居民已在本户' : duplicate ? '将已有居民加入本户' : '保存并完成');
     };
     const inheritedSummary = () => {
       const values = [
@@ -98,12 +104,11 @@ export function installHouseholdMemberRegistration(loadScript) {
       if (!controls) return;
       controls.existing.hidden = true;
       controls.name.disabled = false;
-      controls.finish.disabled = false;
       controls.continue.hidden = false;
-      controls.finish.textContent = '保存并完成';
       controls.registryType.disabled = false;
       controls.optional.hidden = false;
       controls.population.hidden = false;
+      updateActions();
     };
     const lookupIdentity = async profile => {
       const sequence = ++lookupSequence;
@@ -111,35 +116,37 @@ export function installHouseholdMemberRegistration(loadScript) {
       try {
         const result = await request('GET', `/people?keyword=${encodeURIComponent(profile.normalized)}&limit=20`);
         if (sequence !== lookupSequence || disposed) return false;
-        lastLookupIdentity = profile.normalized;
-        duplicate = (result.items || []).find(person => window.CommunityIdentityCard.normalize(person.idCard) === profile.normalized) || null;
-        if (!duplicate) {
+        const match = (result.items || []).find(person => window.CommunityIdentityCard.normalize(person.idCard) === profile.normalized);
+        if (!match) {
+          lastLookupIdentity = profile.normalized;
           clearDuplicate();
           controls.identityState.textContent = '身份证号校验通过，未发现重复档案';
           controls.identityState.className = 'household-member-identity-state is-valid';
           return true;
         }
-        duplicateHouseholdNo = '';
-        if (duplicate.householdId) {
+        let householdNo = '';
+        if (match.householdId) {
           try {
-            const householdResult = await request('GET', `/households/${encodeURIComponent(duplicate.householdId)}`);
-            duplicateHouseholdNo = householdResult.item?.householdNo || '';
+            const householdResult = await request('GET', `/households/${encodeURIComponent(match.householdId)}`);
+            householdNo = householdResult.item?.householdNo || '';
           } catch (_) { /* The exact resident match is still authoritative. */ }
         }
         if (sequence !== lookupSequence || disposed) return false;
+        lastLookupIdentity = profile.normalized;
+        duplicate = match;
+        duplicateHouseholdNo = householdNo;
         controls.name.value = duplicate.name || '';
         controls.name.disabled = true;
         controls.existing.hidden = false;
-        controls.existingTitle.textContent = `已找到居民档案：${duplicate.name || '未命名居民'}`;
+        controls.existingTitle.textContent = `${(globalThis.CommunityWorkModeUi?.text("已找到居民档案：")??"已找到居民档案：")}${duplicate.name || '未命名居民'}`;
         controls.existingMeta.textContent = duplicateHouseholdNo
           ? `当前户号：${duplicateHouseholdNo}。系统不会重复建档。`
-          : '该居民尚未归入家庭，系统不会重复建档。';
+          : (globalThis.CommunityWorkModeUi?.text("该居民尚未归入家庭，系统不会重复建档。")??"该居民尚未归入家庭，系统不会重复建档。");
         controls.continue.hidden = true;
         controls.registryType.disabled = true;
         controls.optional.hidden = true;
         controls.population.hidden = true;
-        controls.finish.textContent = duplicateHouseholdNo === context.householdNo ? '该居民已在本户' : '将已有居民加入本户';
-        controls.finish.disabled = duplicateHouseholdNo === context.householdNo;
+        updateActions();
         controls.identityState.textContent = '该身份证号已有档案';
         controls.identityState.className = 'household-member-identity-state is-existing';
         return true;
@@ -163,53 +170,55 @@ export function installHouseholdMemberRegistration(loadScript) {
       if (profile.valid) lookupTimer = setTimeout(() => lookupIdentity(profile), 250);
     };
     const resetMemberFields = () => {
-      duplicate = null; duplicateHouseholdNo = ''; lastLookupIdentity = ''; lookupSequence++; clearTimeout(lookupTimer);
+      lastLookupIdentity = ''; lookupSequence++; clearTimeout(lookupTimer);
       controls.form.reset();
       controls.registryType.value = context.registryType || registryTypes[0];
       controls.countInPopulation.checked = true;
-      controls.name.disabled = false;
       controls.birthDate.textContent = '等待有效身份证号';
       controls.gender.textContent = '-'; controls.age.textContent = '-';
       controls.identityState.textContent = '输入后自动识别出生日期和性别';
       controls.identityState.className = 'household-member-identity-state';
-      controls.existing.hidden = true; controls.continue.hidden = false; controls.finish.disabled = false;
-      controls.finish.textContent = '保存并完成'; showError('');
+      clearDuplicate(); showError('');
       inheritedSummary();
+      controls.scrollArea.scrollTop = 0;
       controls.idCard.focus();
     };
     const close = async (force = false) => {
-      if (!root || (saving && !force)) return;
+      if (!root || (submitting && !force)) return;
       const dirty = controls && [controls.idCard.value, controls.name.value, controls.relation.value, controls.phone.value].some(text);
       if (!force && dirty && !await dialogs.confirm('已填写的新成员资料尚未保存，确定返回成员详情吗？', { title: '放弃未保存内容' })) return;
       clearTimeout(lookupTimer); lookupSequence++;
-      root.replaceChildren(); root.hidden = true;
-      if (detail) detail.hidden = false;
-      if (dialogFooter) dialogFooter.hidden = false;
+      root.replaceChildren(); setRegistrationVisible(false);
       controls = null; context = null; duplicate = null;
     };
     const submit = async keepOpen => {
-      if (saving || !controls || !context) return;
+      if (submitting || !controls || !context) return;
       showError('');
       const identity = window.CommunityIdentityCard.validate(controls.idCard.value);
       if (!identity.valid) { showError(`身份证号${identity.reason}`); controls.idCard.focus(); return; }
-      if (lastLookupIdentity !== identity.normalized && !await lookupIdentity(identity)) return;
-      if (duplicate && duplicateHouseholdNo === context.householdNo) { showError('该居民已经是当前家庭成员'); return; }
-      if (!text(controls.relation.value)) { showError('请选择新成员与户主的关系'); controls.relation.focus(); return; }
-      if (!duplicate && !text(controls.name.value)) { showError('请填写新成员姓名'); controls.name.focus(); return; }
-      const name = duplicate?.name || text(controls.name.value);
-      const relation = text(controls.relation.value);
-      const summary = `将“${name}”登记为${context.head?.name || `户号 ${context.householdNo}`}户家庭成员，与户主关系为“${relation}”${controls.countInPopulation.checked ? '，计入本户人口' : ''}。`;
-      const title = duplicate ? '确认调整家庭' : '确认新增家庭成员';
-      const movement = duplicateHouseholdNo && duplicateHouseholdNo !== context.householdNo
-        ? `\n\n该居民目前属于户号 ${duplicateHouseholdNo}，确认后将从原家庭调整到户号 ${context.householdNo}。`
-        : '';
-      if (!await dialogs.confirm(summary + movement, { title })) return;
-      setSaving(true);
+      submitting = true;
+      updateActions();
+      clearTimeout(lookupTimer);
       try {
+        if (lastLookupIdentity !== identity.normalized && !await lookupIdentity(identity)) return;
+        if (disposed || !root.isConnected || controls.idCard.value !== identity.normalized) return;
+        if (duplicate && (duplicate.householdId === context.id || duplicateHouseholdNo === context.householdNo)) {
+          showError('该居民已经是当前家庭成员'); return;
+        }
+        const relation = text(controls.relation.value);
+        if (!relation) { showError('请选择新成员与户主的关系'); controls.relation.focus(); return; }
+        const name = duplicate?.name || text(controls.name.value);
+        if (!name) { showError('请填写新成员姓名'); controls.name.focus(); return; }
+        const title = duplicate ? '确认调整家庭' : '确认新增家庭成员';
+        const moving = Boolean(duplicate?.householdId && duplicate.householdId !== context.id);
+        const summary = `将“${name}”登记为${context.head?.name || `户号 ${context.householdNo}`}户家庭成员，与户主关系为“${relation}”${!duplicate && controls.countInPopulation.checked ? '，计入本户人口' : ''}。`;
+        const movement = moving
+          ? `\n\n该居民目前属于${duplicateHouseholdNo ? `户号 ${duplicateHouseholdNo}` : '其他家庭'}，确认后将调整到户号 ${context.householdNo}。`
+          : '';
         const body = duplicate ? {
           mode: 'move-existing', contextVersion: context.version,
           existingPersonId: duplicate.id, existingPersonVersion: duplicate.version,
-          relationToHead: relation, confirmedMove: Boolean(duplicateHouseholdNo && duplicateHouseholdNo !== context.householdNo),
+          relationToHead: relation, confirmedMove: moving,
         } : {
           mode: 'create', contextVersion: context.version,
           fields: {
@@ -218,15 +227,18 @@ export function installHouseholdMemberRegistration(loadScript) {
             registryType: controls.registryType.value, registryStatus: '正常', countInPopulation: controls.countInPopulation.checked,
           },
         };
+        if (!await dialogs.confirm(summary + movement, { title, confirmText: '确认保存' }) || disposed || !root.isConnected) return;
+        updateActions('正在保存…');
         const result = await request('POST', `/households/${encodeURIComponent(context.id)}/members`, body);
+        if (disposed || !root.isConnected) return;
         context = result.household;
         if (selected) selected.value = result.person;
-        emit('refresh');
+        emit('refresh', { membersChanged: true });
         dialogs.notify({ type: 'success', message: `已将${result.person.name}登记为本户家庭成员` });
-        if (keepOpen && !duplicate) resetMemberFields();
+        if (keepOpen && body.mode === 'create') resetMemberFields();
         else await close(true);
       } catch (error) { showError(error.message); }
-      finally { setSaving(false); }
+      finally { submitting = false; updateActions(); }
     };
     const render = () => {
       const shell = node('section', 'household-member-registration');
@@ -239,6 +251,7 @@ export function installHouseholdMemberRegistration(loadScript) {
       const inheritedValues = node('div', 'household-member-inherited-values'); inherited.append(inheritedTitle, inheritedValues);
       const error = node('div', 'household-member-error'); error.hidden = true; error.setAttribute('role', 'alert');
       const form = node('form', 'household-member-form'); form.addEventListener('submit', event => { event.preventDefault(); submit(false); });
+      const scrollArea = node('div', 'household-member-form-scroll');
       const idCard = document.createElement('input'); idCard.maxLength = 18; idCard.autocomplete = 'off'; idCard.placeholder = '输入18位身份证号';
       const identityState = node('div', 'household-member-identity-state', '输入后自动识别出生日期和性别');
       const identityWrap = node('div', 'household-member-id-wrap'); identityWrap.append(field('身份证号', idCard, true), identityState);
@@ -266,9 +279,10 @@ export function installHouseholdMemberRegistration(loadScript) {
       const continueButton = node('button', 'household-member-secondary', '保存并继续添加'); continueButton.type = 'button'; continueButton.addEventListener('click', () => submit(true));
       const finish = node('button', 'household-member-primary', '保存并完成'); finish.type = 'submit';
       actions.append(cancel, continueButton, finish);
-      form.append(identityWrap, profile, existing, mainGrid, optional, populationLabel, actions);
-      shell.append(header, inherited, error, form); root.replaceChildren(shell);
-      controls = { form, inherited: inheritedValues, error, idCard, identityState, birthDate, gender, age, name, relation, registryType,
+      scrollArea.append(header, inherited, error, identityWrap, profile, existing, mainGrid, optional, populationLabel);
+      form.append(scrollArea, actions);
+      shell.append(form); root.replaceChildren(shell);
+      controls = { form, scrollArea, inherited: inheritedValues, error, idCard, identityState, birthDate, gender, age, name, relation, registryType,
         existing, existingTitle, existingMeta, optional, population: populationLabel, phone, education, ethnicity, countInPopulation, cancel, continue: continueButton, finish };
       registryType.value = context.registryType || registryTypes[0];
       idCard.addEventListener('input', updateIdentity);
@@ -276,22 +290,26 @@ export function installHouseholdMemberRegistration(loadScript) {
     };
     return {
       async open() {
-        if (disposed || !locate()) return;
+        if (disposed || controls || !locate()) return;
         const profile = getProfile();
         if (!profile?.householdId || profile.isPersonal) {
-          dialogs.notify({ type: 'warning', message: '请先为该居民登记户号，再添加家庭成员' }); return;
+          dialogs.notify({ type: 'warning', message: (globalThis.CommunityWorkModeUi?.text("请先为该居民登记户号，再添加家庭成员")??"请先为该居民登记户号，再添加家庭成员") }); return;
         }
         try {
           await ready;
-          context = await request('GET', `/households/${encodeURIComponent(profile.householdId)}/member-registration`);
+          const registration = await request('GET', `/households/${encodeURIComponent(profile.householdId)}/member-registration`);
           const dictionary = await request('GET', '/dictionaries?category=household_relation&limit=1000').catch(() => ({ items: [] }));
+          if (disposed || controls || !root.isConnected) return;
+          context = registration;
           relations = relationshipOptions(dictionary.items, context.members);
-          root.hidden = false; if (detail) detail.hidden = true; if (dialogFooter) dialogFooter.hidden = true; render();
+          setRegistrationVisible(true); render();
         } catch (error) { dialogs.notify({ type: 'error', message: error.message }); }
       },
       dispose() {
         disposed = true; clearTimeout(lookupTimer); lookupSequence++;
-        if (root) root.replaceChildren(); if (detail) detail.hidden = false; if (dialogFooter) dialogFooter.hidden = false;
+        if (root) root.replaceChildren();
+        setRegistrationVisible(false);
+        controls = null; context = null;
       },
     };
   };

@@ -1,0 +1,181 @@
+{
+  "notices": [
+    {
+      "message": "同步完成，已上报2条投入",
+      "tone": "success"
+    },
+    {
+      "message": "同步失败，已保存的原稿仍保留",
+      "tone": "error"
+    },
+    {
+      "message": "已保存2条；1条需处理",
+      "tone": "warning"
+    },
+    {
+      "message": "正在连接主电脑…",
+      "tone": "info"
+    },
+    {
+      "message": "离线授权已到期，请重新登录",
+      "tone": "warning"
+    },
+    {
+      "message": "本地待上报原稿已保留，请重新登录、配对。",
+      "tone": "warning"
+    },
+    {
+      "message": "连接已中断",
+      "tone": "neutral"
+    }
+  ],
+  "work": [
+    {
+      "state": "进行中",
+      "tone": "info"
+    },
+    {
+      "state": "IN_PROGRESS",
+      "tone": "info"
+    },
+    {
+      "state": "已完成",
+      "tone": "success"
+    },
+    {
+      "state": "已归档",
+      "tone": "success"
+    },
+    {
+      "state": "待安排",
+      "tone": "warning"
+    },
+    {
+      "state": "已取消",
+      "tone": "neutral"
+    },
+    {
+      "state": "未知自定义状态",
+      "tone": "neutral"
+    }
+  ],
+  "outbox": [
+    {
+      "state": "draft",
+      "tone": "neutral"
+    },
+    {
+      "state": "pending",
+      "tone": "warning"
+    },
+    {
+      "state": "sending",
+      "tone": "info"
+    },
+    {
+      "state": "saved",
+      "tone": "success"
+    },
+    {
+      "state": "blocked",
+      "tone": "error"
+    }
+  ],
+  "categories": [
+    {
+      "label": "重点关怀",
+      "categories": [
+        {
+          "id": "care-1",
+          "displayName": "重点关怀"
+        }
+      ],
+      "sameAs": {
+        "label": "专项照护",
+        "categories": [
+          {
+            "id": "care-1",
+            "displayName": "专项照护",
+            "aliases": [
+              "重点关怀"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "label": "党员",
+      "categories": [],
+      "sameAs": {
+        "label": "党员",
+        "categories": []
+      }
+    }
+  ],
+  "categoryKeys": [
+    {
+      "key": "care-1",
+      "tone": "cyan"
+    },
+    {
+      "key": "党员",
+      "tone": "rose"
+    },
+    {
+      "key": "low-income",
+      "tone": "purple"
+    },
+    {
+      "key": "",
+      "tone": "blue"
+    },
+    {
+      "key": "𠀀专项",
+      "tone": "blue"
+    }
+  ],
+  "financeTypes": [
+    {
+      "state": "income",
+      "tone": "success"
+    },
+    {
+      "state": "expense",
+      "tone": "error"
+    },
+    {
+      "state": "unknown",
+      "tone": "neutral"
+    },
+    {
+      "state": "",
+      "tone": "neutral"
+    }
+  ],
+  "wideValues": [
+    {
+      "value": "男",
+      "wide": false
+    },
+    {
+      "value": "1990-09-01",
+      "wide": false
+    },
+    {
+      "value": "家庭成员",
+      "wide": false
+    },
+    {
+      "value": "这是很长的居民姓名",
+      "wide": true
+    },
+    {
+      "value": "321300209095940",
+      "wide": true
+    },
+    {
+      "value": "本村常住户籍",
+      "wide": true
+    }
+  ]
+}

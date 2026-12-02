@@ -68,7 +68,8 @@ export function installSpecialCategoryDisplay(store) {
     if (!response?.ok) throw new Error(response?.error?.message || '标签配置读取失败');
     const rows = response.data?.items || [];
     catalog = categoryCatalog(rows);
-    store.specialCategories = rows.filter(row => !row.deletedAt);
+    const visibleRows=rows.filter(row => !row.deletedAt);
+    if(JSON.stringify(store.specialCategories)!==JSON.stringify(visibleRows))store.specialCategories=visibleRows;
     if (labelCategory(store.filters.identity, catalog)?.deleted || catalog.some(c => c.deleted && (store.primaryTab === c.statKey || store.primaryTab === `custom:${c.name}`))) store.filterByStat('all');
     schedule();
   };

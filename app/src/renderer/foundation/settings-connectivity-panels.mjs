@@ -1,8 +1,9 @@
-import { createElementVNode as h, ref, onMounted, onBeforeUnmount, useDialogStore, useOverviewStore, router } from './vendor/assets/foundation-runtime.mjs';
+import { createElementVNode as h, createVNode as component, ref, onMounted, onBeforeUnmount, useDialogStore, useOverviewStore, router } from './vendor/assets/foundation-runtime.mjs';
 import { createMobileInterop } from './mobile-interop.mjs';
 import { applyResidentToCadre, createCadre, deleteCadre as removeCadreRecord, readCadreRoster, searchCadreResidents } from './mobile-cadre-roster.mjs';
 import { loadScript } from './extensions.mjs';
 import { autoConnectHost } from './workspace-connection.mjs';
+import { MobileSyncReview } from './mobile-sync-review.mjs';
 
 const action = (label, onClick, { secondary = false, disabled = false, testid } = {}) => h('button', {
   type: 'button', class: `btn ${secondary ? 'btn-outline' : 'btn-primary'}`,
@@ -29,6 +30,81 @@ async function copyText(value) {
   if (!copied) throw new Error('无法自动复制，请选中地址手动复制');
 }
 
+const MobilePairingCard = { setup() {
+  const available = ref(false), loading = ref(true), busy = ref(false);
+  const eligible = ref(false), failed = ref(false), pair = ref(null), feedback = ref(null);
+  let timer, disposed = false, workspaceId;
+
+  const refresh = async () => {
+    try {
+      const [info, status] = await Promise.all([window.api.getLanShareInfo(), window.api.getLocalAuthStatus()]);
+      if (disposed) return;
+      const account = status?.account;
+      eligible.value = ['main_account', 'unit_admin'].includes(account?.role)
+        && Boolean(account?.id) && String(account.id) === String(info?.ownerId);
+      workspaceId = info?.mobile?.workspaceId;
+      available.value = eligible.value && Boolean(workspaceId);
+      failed.value = false;
+    } catch {
+      if (disposed) return;
+      available.value = false;
+      failed.value = true;
+    } finally { if (!disposed) loading.value = false; }
+    if (pair.value && (!available.value || pair.value.expiresAt <= Date.now()
+      || pair.value.data?.workspaceId !== workspaceId)) {
+      pair.value = null;
+      feedback.value = null;
+    }
+  };
+  const createPair = async () => {
+    if (!available.value || busy.value) return;
+    busy.value = true;
+    feedback.value = null;
+    try {
+      const next = await window.api.updateLanShareConfig({ action: 'mobile-pairing' });
+      if (!disposed && available.value && next.data?.workspaceId === workspaceId) pair.value = next;
+    } catch {
+      if (!disposed) feedback.value = { text: '暂时无法生成配对码，请重试。', error: true };
+    } finally { if (!disposed) busy.value = false; }
+  };
+  const copyComputerCode = async () => {
+    if (!pair.value || pair.value.expiresAt <= Date.now()) {
+      pair.value = null;
+      feedback.value = { text: '配对码已过期，请重新生成。', error: true };
+      return;
+    }
+    try {
+      await copyText(pair.value?.payload);
+      feedback.value = { text: '主电脑配对码已复制。' };
+    } catch { feedback.value = { text: '复制失败，请重试。', error: true }; }
+  };
+  onMounted(() => { void refresh(); timer = setInterval(refresh, 10000); });
+  onBeforeUnmount(() => { disposed = true; clearInterval(timer); });
+  return () => h('section', { class: 'settings-card foundation-reference-card settings-pairing-card', 'data-testid': 'community-mobile-pairing' }, [
+    h('div', { class: 'card-header foundation-connect-head' }, [
+      h('div', {}, [h('h3', { tabindex: -1 }, '手机配对'), h('p', {}, '安卓应用和微信小程序使用同一配对二维码，有效期 5 分钟。')]),
+      available.value ? action(busy.value ? '生成中…' : pair.value ? '刷新二维码' : '生成配对二维码', createPair, { disabled: busy.value, testid: 'mobile-pairing-create' }) : null,
+      failed.value ? action('重试', refresh, { secondary: true }) : null,
+    ]),
+    h('div', { class: 'card-body foundation-connect-body' }, [
+      pair.value ? h('div', { class: 'settings-pairing-preview', 'data-testid': 'mobile-pairing-code' }, [
+        h('img', { src: pair.value.qrDataUrl, alt: '安卓应用与微信小程序五分钟配对二维码', width: 280, height: 280 }),
+        h('div', {}, [
+          h('p', {}, `有效至 ${new Date(pair.value.expiresAt).toLocaleTimeString('zh-CN')}`),
+          h('p', {}, '手机扫码连接主电脑，同一局域网内同步'),
+          pair.value.data?.accountMode === 'standalone' && pair.value.payload
+            ? action('复制主电脑配对码', copyComputerCode, { secondary: true }) : null,
+        ]),
+      ]) : h('p', { role: 'status' }, loading.value ? '正在读取配对状态…'
+        : failed.value ? '暂时无法读取配对状态。'
+          : available.value ? '手机和主电脑连接同一局域网后，生成二维码并扫码配对。'
+            : eligible.value ? '请先在主电脑启用共享，再生成配对二维码。'
+              : '请在启用共享的主电脑上，用主账号生成配对二维码。'),
+      notice(feedback.value?.text, feedback.value?.error),
+    ]),
+  ]);
+} };
+
 export const MobileConnectivityPanel = { props: { onOpenAccess: Function }, setup(props) {
   const interop = createMobileInterop(window.api);
   const session = ref(null), selectedIp = ref(''), overview = ref(null);
@@ -40,13 +116,14 @@ export const MobileConnectivityPanel = { props: { onOpenAccess: Function }, setu
   const overviewStore = useOverviewStore();
   let unsubscribe, timer, qrHost, searchTimer, searchSerial = 0;
   const canManage = () => ['unit_admin', 'main_account', 'admin', 'platform_admin'].includes(auth.value?.account?.role);
+  const canReadMembers = () => canManage() && auth.value?.authenticated && !auth.value?.developmentPreview;
   const visibleCadres = () => roster.value.filter(item => `${item.name} ${item.phone} ${item.position}`.toLocaleLowerCase().includes(filter.value.trim().toLocaleLowerCase()));
   const accountFor = cadre => members.value.find(member => member.phone === cadre.phone);
   const loadRosterAndAccounts = async () => {
     const [cadres, account] = await Promise.all([readCadreRoster(window.api), window.api.getLocalAuthStatus()]);
     roster.value = cadres; auth.value = account;
     members.value = []; accountLookupFailed.value = false;
-    if (canManage()) {
+    if (canReadMembers()) {
       try { members.value = (await window.api.listUnitMembers()).members || []; }
       catch { accountLookupFailed.value = true; }
     }
@@ -127,10 +204,13 @@ export const MobileConnectivityPanel = { props: { onOpenAccess: Function }, setu
   const metric = (label, value) => h('div', { class: 'foundation-connect-kpi' }, [h('strong', {}, value), h('span', {}, label)]);
   const rule = (title, description) => h('div', { class: 'foundation-connect-rule' }, [h('strong', {}, title), h('p', {}, description)]);
   return () => h('div', { class: 'settings-panel foundation-connect-page', 'data-testid': 'community-mobile-settings' }, [
+    component(MobilePairingCard),
+    component(MobileSyncReview),
     h('section', { class: 'settings-card foundation-reference-card' }, [
       h('div', { class: 'card-header foundation-connect-head' }, [
-        h('div', {}, [h('h3', {}, '📱 手机互联 · 下乡摸底与干部设备协同调度台'), h('p', {}, '局域网文件传送 · 电脑端权威底册 · 干部名册与子账号管理')]),
+        h('div', {}, [h('h3', {}, '干部名册与文件上传')]),
         h('div', { class: 'foundation-connect-head-actions' }, [
+          action('返回手机配对', () => document.querySelector('[data-testid="community-mobile-pairing"] h3')?.focus(), { secondary: true, testid: 'community-mobile-sync-entry' }),
           h('span', { class: `foundation-connect-status${active() ? ' is-running' : ''}` }, active() ? '● 手机上传服务运行中' : '● 手机上传服务未就绪'),
           action('复制局域网地址', copyAddress, { secondary: true, disabled: !active(), testid: 'community-mobile-copy' }),
           action(busy.value ? '刷新中…' : '刷新连接', refresh, { secondary: true, disabled: busy.value, testid: 'community-mobile-refresh' }),
@@ -148,7 +228,7 @@ export const MobileConnectivityPanel = { props: { onOpenAccess: Function }, setu
           h('div', { class: 'foundation-connect-benchmark-side' }, [
             h('div', { class: 'foundation-connect-eyebrow' }, '局域网连接与设备授权'),
             h('p', {}, `手机上传简短地址：${active() ? primary().url : '未就绪'}`),
-            h('p', {}, accountLookupFailed.value ? `干部名册：${roster.value.length} 人 · 子账号状态暂不可查 · 手机设备状态尚未接入干部名册` : `干部名册：${roster.value.length} 人 · 已开通子账号：${roster.value.filter(item => accountFor(item)).length} 人 · 手机设备状态尚未接入干部名册`),
+            h('p', {}, `干部名册：${roster.value.length} 人 · ${!canReadMembers() ? '请登录主账号查看授权' : accountLookupFailed.value ? '子账号状态暂不可查' : `已开通子账号：${roster.value.filter(item => accountFor(item)).length} 人`}`),
           ]),
         ]),
         h('div', { class: 'foundation-connect-toolbar' }, [
@@ -159,22 +239,18 @@ export const MobileConnectivityPanel = { props: { onOpenAccess: Function }, setu
           ]),
         ]),
         h('div', { class: 'foundation-connect-table-wrap' }, [h('table', { class: 'foundation-connect-table' }, [
-          h('thead', {}, [h('tr', {}, ['干部姓名', '联系电话', '已授权绑定手机', '手机当前持有的底册数据', '最近回传成果', '协同操作'].map(label => h('th', {}, label)))]),
+          h('thead', {}, [h('tr', {}, ['干部姓名', '联系电话', '账号授权', '协同操作'].map(label => h('th', {}, label)))]),
           h('tbody', {}, visibleCadres().length ? visibleCadres().map(cadre => h('tr', { key: cadre.id }, [
             h('td', {}, [h('strong', {}, cadre.name), h('small', {}, cadre.position || '摸底干部')]),
             h('td', {}, cadre.phone || '未填写'),
-            h('td', {}, [h('span', { class: `foundation-connect-account-badge${accountFor(cadre) ? ' is-linked' : ''}` }, accountLookupFailed.value ? '账号状态暂不可查' : accountFor(cadre) ? '子账号已开通' : '未开通子账号'), h('small', {}, '手机设备状态尚未接入干部名册')]),
-            h('td', {}, '从未下载 · 小程序底册接口待接通'),
-            h('td', {}, '暂无回传记录'),
-            h('td', {}, [action(accountFor(cadre) ? '账号授权' : '开通子账号', () => props.onOpenAccess?.(cadre), { secondary: true, disabled: !canManage() }),
-              action('专属码', () => {}, { secondary: true, disabled: true }),
+            h('td', {}, [h('span', { class: `foundation-connect-account-badge${accountFor(cadre) ? ' is-linked' : ''}` }, !canReadMembers() ? '请用主账号查看' : accountLookupFailed.value ? '账号状态暂不可查' : accountFor(cadre) ? '子账号已开通' : '未开通子账号')]),
+            h('td', {}, [canManage() ? action(!canReadMembers() || accountLookupFailed.value || accountFor(cadre) ? '账号授权' : '开通子账号', () => props.onOpenAccess?.(cadre), { secondary: true }) : null,
               canManage() ? action('移出', () => { void deleteCadre(cadre); }, { secondary: true }) : null]),
-          ])) : [h('tr', {}, [h('td', { colspan: 6, class: 'foundation-connect-empty' }, filter.value ? '没有符合搜索条件的干部。' : '暂无摸底干部，点击“新增干部”从人员档案关联或手动录入。')])]),
+          ])) : [h('tr', {}, [h('td', { colspan: 4, class: 'foundation-connect-empty' }, filter.value ? '没有符合搜索条件的干部。' : '暂无摸底干部，点击“新增干部”从人员档案关联或手动录入。')])]),
         ])]),
         h('div', { class: 'foundation-connect-rules' }, [
           rule('局域网文件传送', '手机与电脑连接同一局域网，上传链接只对当前账号有效，15 分钟后失效。'),
-          rule('底册以电脑端为准', '当前人数和土地数读取本机业务数据；小程序底册下载尚未开放。'),
-          rule('干部实名认领', `接口契约 v${interop.protocolVersion} 已预留，设备绑定、增量回传和审核后续接通。`),
+          rule('名册与授权', '这里管理干部名册和账号授权。已绑定设备、待处理修改及冲突请查看上方同步管理区。'),
         ]),
       ]),
     ]),
@@ -193,17 +269,17 @@ export const MobileConnectivityPanel = { props: { onOpenAccess: Function }, setu
       ]),
     ]),
     addOpen.value ? h('div', { class: 'foundation-cadre-modal-backdrop', role: 'presentation', onClick: event => { if (event.target === event.currentTarget) addOpen.value = false; } }, [
-      h('section', { class: 'foundation-cadre-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '新增干部 / 从全村人员档案关联' }, [
-        h('header', {}, [h('h3', {}, '新增干部 / 从全村人员档案关联'), action('关闭', () => { addOpen.value = false; }, { secondary: true })]),
+      h('section', { class: 'foundation-cadre-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.CommunityWorkModeUi?.text("新增干部 / 从全村人员档案关联")??"新增干部 / 从全村人员档案关联") }, [
+        h('header', {}, [h('h3', {}, (globalThis.CommunityWorkModeUi?.text("新增干部 / 从全村人员档案关联")??"新增干部 / 从全村人员档案关联")), action('关闭', () => { addOpen.value = false; }, { secondary: true })]),
         h('div', { class: 'foundation-cadre-modal__body' }, [
-          h('label', {}, [h('span', {}, '姓名 / 全村档案关联 *'), h('input', { type: 'search', value: searchTerm.value, placeholder: '输入姓名、手机号或身份证号检索居民…', onInput: event => { const term = event.target.value; searchTerm.value = term; form.value = { ...form.value, name: /^\d{6,18}[Xx]?$/u.test(term.trim()) ? '' : term, phone: form.value.personId ? '' : form.value.phone, idCard: '', personId: '' }; searchPeople(term); }, 'data-testid': 'community-cadre-name', 'aria-controls': 'community-cadre-search-results' })]),
-          searching.value ? h('small', { role: 'status' }, '正在搜索居民档案…') : null,
-          personMatches.value.length ? h('div', { id: 'community-cadre-search-results', class: 'foundation-cadre-matches', role: 'listbox', 'aria-label': '居民档案匹配结果' }, personMatches.value.map(person => h('button', { type: 'button', role: 'option', onClick: () => { clearTimeout(searchTimer); searchSerial += 1; form.value = applyResidentToCadre(form.value, person); searchTerm.value = form.value.name; personMatches.value = []; searchMessage.value = ''; searching.value = false; } }, `${person.name} · ${person.phone || '无电话'} · ${person.idCard || person.id_card || '无身份证号'}`))) : null,
+          h('label', {}, [h('span', {}, (globalThis.CommunityWorkModeUi?.text("姓名 / 全村档案关联 *")??"姓名 / 全村档案关联 *")), h('input', { type: 'search', value: searchTerm.value, placeholder: (globalThis.CommunityWorkModeUi?.text("输入姓名、手机号或身份证号检索居民…")??"输入姓名、手机号或身份证号检索居民…"), onInput: event => { const term = event.target.value; searchTerm.value = term; form.value = { ...form.value, name: /^\d{6,18}[Xx]?$/u.test(term.trim()) ? '' : term, phone: form.value.personId ? '' : form.value.phone, idCard: '', personId: '' }; searchPeople(term); }, 'data-testid': 'community-cadre-name', 'aria-controls': 'community-cadre-search-results' })]),
+          searching.value ? h('small', { role: 'status' }, (globalThis.CommunityWorkModeUi?.text("正在搜索居民档案…")??"正在搜索居民档案…")) : null,
+          personMatches.value.length ? h('div', { id: 'community-cadre-search-results', class: 'foundation-cadre-matches', role: 'listbox', 'aria-label': (globalThis.CommunityWorkModeUi?.text("居民档案匹配结果")??"居民档案匹配结果") }, personMatches.value.map(person => h('button', { type: 'button', role: 'option', onClick: () => { clearTimeout(searchTimer); searchSerial += 1; form.value = applyResidentToCadre(form.value, person); searchTerm.value = form.value.name; personMatches.value = []; searchMessage.value = ''; searching.value = false; } }, `${person.name} · ${person.phone || '无电话'} · ${person.idCard || person.id_card || '无身份证号'}`))) : null,
           !searching.value && searchMessage.value ? h('small', { class: searchError.value ? 'foundation-cadre-search-error' : '', role: searchError.value ? 'alert' : 'status' }, searchMessage.value) : null,
-          form.value.personId ? h('small', { class: 'foundation-cadre-linked', role: 'status' }, '已关联居民档案；姓名、电话和身份证号已带入。') : null,
+          form.value.personId ? h('small', { class: 'foundation-cadre-linked', role: 'status' }, (globalThis.CommunityWorkModeUi?.text("已关联居民档案；姓名、电话和身份证号已带入。")??"已关联居民档案；姓名、电话和身份证号已带入。")) : null,
           h('label', {}, [h('span', {}, '联系电话（手机号）'), h('input', { type: 'tel', value: form.value.phone, placeholder: '输入干部联系电话…', onInput: event => { form.value = { ...form.value, phone: event.target.value }; } })]),
-          h('label', {}, [h('span', {}, '身份证号（从居民档案带入）'), h('input', { type: 'text', value: form.value.idCard, placeholder: '选中居民档案后自动带入', readonly: true, 'data-testid': 'community-cadre-id-card' })]),
-          h('label', {}, [h('span', {}, '职位 / 角色分工'), h('input', { type: 'text', value: form.value.position, placeholder: '如：村党支部书记 / 村委委员 / 网格员…', onInput: event => { form.value = { ...form.value, position: event.target.value }; } })]),
+          h('label', {}, [h('span', {}, (globalThis.CommunityWorkModeUi?.text("身份证号（从居民档案带入）")??"身份证号（从居民档案带入）")), h('input', { type: 'text', value: form.value.idCard, placeholder: (globalThis.CommunityWorkModeUi?.text("选中居民档案后自动带入")??"选中居民档案后自动带入"), readonly: true, 'data-testid': 'community-cadre-id-card' })]),
+          h('label', {}, [h('span', {}, '职位 / 角色分工'), h('input', { type: 'text', value: form.value.position, placeholder: (globalThis.CommunityWorkModeUi?.text("如：村党支部书记 / 村委委员 / 网格员…")??"如：村党支部书记 / 村委委员 / 网格员…"), onInput: event => { form.value = { ...form.value, position: event.target.value }; } })]),
           h('label', {}, [h('span', {}, '负责内容（选填）'), h('input', { type: 'text', value: form.value.duty, placeholder: '如：走访摸底、党建综治、低保民政…', onInput: event => { form.value = { ...form.value, duty: event.target.value }; } })]),
           error.value ? notice(message.value, true) : null,
         ]),
@@ -214,20 +290,55 @@ export const MobileConnectivityPanel = { props: { onOpenAccess: Function }, setu
 } };
 
 export const LanSharingPanel = { props: { autoScan: Boolean }, setup(props) {
-  const info = ref(null), message = ref(''), error = ref(false), ip = ref(''), busy = ref(false), account = ref(null), hosts = ref([]), mobilePair = ref(null);
-  let refreshTimer;
+  const info = ref(null), message = ref(''), error = ref(false), ip = ref(''), busy = ref(false), account = ref(null), hosts = ref([]), standalone = ref(false);
+  const computerPair = ref(null), pairIp = ref('');
+  const desktopReleases = ref([]), updateBusy = ref(false), updateMessage = ref(''), updateError = ref(false);
+  let refreshTimer, expiryTimer, disposed = false;
   const canManage = () => ['unit_admin', 'main_account', 'admin', 'platform_admin'].includes(account.value?.role);
-  const canPairMobile = () => ['unit_admin', 'main_account'].includes(account.value?.role)
-    && String(account.value?.id) === String(info.value?.ownerId);
+  const canPairComputer = () => standalone.value && info.value?.enabled && ['unit_admin', 'main_account'].includes(account.value?.role)
+    && String(account.value.id) === String(info.value.ownerId);
+  const manageDesktopUpdates = async (importPackage = false) => {
+    if (!canPairComputer() || updateBusy.value) return;
+    updateBusy.value = true; updateMessage.value = ''; updateError.value = false;
+    try {
+      const result = await window.api.updateLanShareConfig({ action: importPackage ? 'desktop-update-import' : 'desktop-updates' });
+      if (disposed || !canPairComputer() || result.canceled) return;
+      desktopReleases.value = result.releases;
+      if (importPackage) updateMessage.value = '更新包已导入，成员电脑现在可以检查更新。';
+    } catch (cause) { if (!disposed) { updateMessage.value = cause.message; updateError.value = true; } }
+    finally { updateBusy.value = false; }
+  };
   const copyIp = async address => { try { await copyText(address); message.value = `${address} 已复制`; error.value = false; } catch (cause) { message.value = cause.message; error.value = true; } };
   const refresh = async () => {
     try {
-      info.value = await window.api.getLanShareInfo();
-      account.value = (await window.api.getLocalAuthStatus()).account;
-      if (!canPairMobile() || !info.value?.mobile || mobilePair.value?.expiresAt <= Date.now()
-        || mobilePair.value?.data?.workspaceId && mobilePair.value.data.workspaceId !== info.value.mobile.workspaceId) mobilePair.value = null;
+      const [currentInfo, status] = await Promise.all([window.api.getLanShareInfo(), window.api.getLocalAuthStatus()]);
+      if (disposed) return;
+      info.value = currentInfo;
+      account.value = status?.account;
+      standalone.value = status?.mode === 'standalone';
+      if (!canPairComputer()) { computerPair.value = null; desktopReleases.value = []; }
+      else if (!updateBusy.value && !desktopReleases.value.length && !updateMessage.value) void manageDesktopUpdates();
       if (!ip.value && info.value?.connection?.baseUrl) ip.value = new URL(info.value.connection.baseUrl).hostname;
-    } catch (cause) { message.value = cause.message || '无法读取局域网共享状态'; error.value = true; }
+    } catch { message.value = '暂时无法读取局域网共享状态。'; error.value = true; }
+  };
+  const generateComputerCode = async () => {
+    if (!canPairComputer() || busy.value) return;
+    busy.value = true; error.value = false; message.value = '';
+    try {
+      const result = await window.api.updateLanShareConfig({ action: 'desktop-pairing', ip: pairIp.value || info.value.ips?.[0] });
+      if (disposed || !canPairComputer()) return;
+      computerPair.value = result;
+      clearTimeout(expiryTimer);
+      expiryTimer = setTimeout(() => { computerPair.value = null; message.value = '电脑配对码已过期，请重新生成。'; }, Math.max(0, result.expiresAt - Date.now()));
+    } catch (cause) { error.value = true; message.value = cause.message || '无法生成电脑配对码'; }
+    finally { busy.value = false; }
+  };
+  const copyComputerCode = async () => {
+    try {
+      if (!(computerPair.value?.expiresAt > Date.now())) throw new Error('电脑配对码已过期，请重新生成');
+      await copyText(computerPair.value.code);
+      error.value = false; message.value = '电脑配对码已复制。';
+    } catch (cause) { error.value = true; message.value = cause.message; }
   };
   const run = async (action, success) => {
     if (busy.value) return;
@@ -261,18 +372,15 @@ export const LanSharingPanel = { props: { autoScan: Boolean }, setup(props) {
     } catch (cause) { message.value = cause.message || '扫描失败，请手动输入 IP'; error.value = true; }
     finally { busy.value = false; }
   };
-  const pairMobile = async () => {
-    if (busy.value) return;
-    busy.value = true; error.value = false;
-    try { mobilePair.value = await window.api.updateLanShareConfig({ action: 'mobile-pairing' }); message.value = ''; }
-    catch (cause) { message.value = cause.message || '无法生成手机配对码'; error.value = true; }
-    finally { busy.value = false; }
-  };
-  onMounted(async () => { await refresh(); if (props.autoScan && !info.value?.connection?.baseUrl) await scan(); refreshTimer = setInterval(refresh, 10000); });
-  onBeforeUnmount(() => { if (refreshTimer) clearInterval(refreshTimer); });
+  onMounted(async () => {
+    await refresh();
+    if (!disposed && props.autoScan && !info.value?.connection?.baseUrl) await scan();
+    if (!disposed) refreshTimer = setInterval(refresh, 10000);
+  });
+  onBeforeUnmount(() => { disposed = true; clearInterval(refreshTimer); clearTimeout(expiryTimer); });
   return () => h('div', { class: 'settings-panel foundation-connect-page', 'data-testid': 'community-lan-settings' }, [
     h('section', { class: 'settings-card foundation-reference-card' }, [
-      h('div', { class: 'card-header foundation-connect-head' }, [h('div', {}, [h('h3', {}, '🌐 局域网共享与账号授权'), !canManage() ? h('p', {}, '扫描或输入单位主电脑 IP，连接后即可使用主电脑上的业务数据。') : null]),
+      h('div', { class: 'card-header foundation-connect-head' }, [h('div', {}, [h('h3', {}, '局域网电脑共享'), !canManage() ? h('p', {}, '扫描或输入单位主电脑 IP，连接后即可使用主电脑上的业务数据。') : null]),
         h('span', { class: `foundation-connect-status${canManage() && info.value?.enabled || info.value?.connection?.status === 'online' ? ' is-running' : ''}` },
           account.value?.role === 'member' && info.value?.connection?.status === 'online' ? '● 主电脑在线'
             : canManage() && info.value?.enabled ? '● 共享服务运行中' : info.value?.connection?.status === 'local' ? '● 共享暂不可用'
@@ -288,7 +396,9 @@ export const LanSharingPanel = { props: { autoScan: Boolean }, setup(props) {
               : h('strong', {}, account.value?.role === 'member' && info.value?.connection?.baseUrl ? new URL(info.value.connection.baseUrl).hostname : canManage() ? '暂无可连接的局域网 IP' : '当前未提供电脑访问地址'),
             h('p', {}, info.value?.connection?.baseUrl && !canManage() && info.value?.connection?.status !== 'online'
               ? `${info.value.connection.reason || '无法连接主电脑'}。请确认主电脑开机、共享服务运行且处于同一局域网，或重新扫描。`
-              : canManage() ? info.value?.sharingError || (info.value?.enabled ? '其他电脑连接同一网络后，输入上方 IP 即可连接。' : '共享暂不可用，请检查本机网络或端口占用。')
+              : canManage() ? info.value?.sharingError || (info.value?.enabled
+                ? standalone.value ? '业务资料保存在主电脑。其他电脑连接同一局域网后，可使用主电脑配对码登录。' : '其他电脑连接同一网络后，输入上方 IP 即可连接。'
+                : '共享暂不可用，请检查本机网络或端口占用。')
                   : '请扫描同一局域网中的主电脑，或输入主电脑提供的 IP。')]),
           canManage() && (info.value?.ips?.length || 0) <= 1 ? action('复制 IP', () => { void copyIp(info.value?.ips?.[0]); }, { secondary: true, disabled: !info.value?.enabled || !info.value?.ips?.length }) : null,
         ]),
@@ -305,16 +415,26 @@ export const LanSharingPanel = { props: { autoScan: Boolean }, setup(props) {
           action(info.value?.connection?.baseUrl ? '重试连接' : '测试连接', () => { void run('check', '主电脑连接成功，账号归属已核对。'); }, { secondary: true, disabled: busy.value || !ip.value.trim() }),
           action('连接并使用主电脑数据', () => { void run('connect', '已连接主电脑'); }, { disabled: busy.value || !ip.value.trim(), testid: 'community-lan-connect' }),
         ]) : null,
-        !canManage() ? h('p', { class: 'foundation-lan-account-hint' }, '子账号首次连接这台主电脑时，需联网完成身份核对。') : null,
-        canPairMobile() ? h('div', { class: 'foundation-connect-actions' }, [
-          action(mobilePair.value ? '刷新二维码' : '手机配对二维码', () => { void pairMobile(); }, { secondary: true, disabled: busy.value || !info.value?.mobile, testid: 'mobile-pairing-create' }),
-        ]) : null,
-        canPairMobile() && mobilePair.value ? h('div', { 'data-testid': 'mobile-pairing-code', style: { display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'center', minWidth: 0 } }, [
-          h('img', { src: mobilePair.value.qrDataUrl, alt: '安卓应用与微信小程序五分钟配对二维码', width: 280, height: 280, style: { width: '280px', maxWidth: '100%', height: 'auto', aspectRatio: '1', flexShrink: 0 } }),
-          h('div', { style: { flex: '1 1 180px', minWidth: 0 } }, [
-            h('p', {}, `有效至 ${new Date(mobilePair.value.expiresAt).toLocaleTimeString('zh-CN')}`),
-            h('p', {}, '手机登录后扫码连接，同一局域网内使用'),
+        !canManage() && !standalone.value ? h('p', { class: 'foundation-lan-account-hint' }, '子账号首次连接这台主电脑时，需联网完成身份核对。') : null,
+        canPairComputer() ? h('section', { class: 'foundation-computer-pairing', 'aria-label': '电脑配对' }, [
+          h('h4', {}, '电脑配对'),
+          h('p', { class: 'foundation-lan-account-hint' }, '两台电脑连入同一局域网。在另一台电脑的登录页选择「连接主电脑」，粘贴配对码后用成员账号登录。'),
+          h('div', { class: 'foundation-connect-actions' }, [
+            info.value.ips?.length > 1 ? h('select', { 'aria-label': '主电脑局域网地址', value: pairIp.value || info.value.ips[0],
+              onChange: event => { pairIp.value = event.target.value; } }, info.value.ips.map(address => h('option', { value: address }, address))) : null,
+            action(busy.value ? '处理中…' : computerPair.value ? '重新生成' : '生成电脑配对码', generateComputerCode, { disabled: busy.value, testid: 'desktop-pairing-create' }),
+            computerPair.value ? action('复制配对码', copyComputerCode, { secondary: true }) : null,
           ]),
+          computerPair.value ? h('p', {}, [h('code', { class: 'foundation-computer-code' }, computerPair.value.code), ` 有效至 ${new Date(computerPair.value.expiresAt).toLocaleTimeString('zh-CN')}`]) : null,
+        ]) : null,
+        canPairComputer() ? h('section', { class: 'foundation-computer-pairing', 'aria-label': '局域网更新' }, [
+          h('h4', {}, '局域网更新'),
+          h('p', { class: 'foundation-lan-account-hint' }, '选择更新清单。更新包与更新说明须与清单放在同一个文件夹。'),
+          desktopReleases.value.length ? h('ul', {}, desktopReleases.value.map(item =>
+            h('li', { key: item.platform }, `${item.platform === 'darwin-arm64' ? 'Mac ARM64' : 'Windows x64'} · ${item.version}`)))
+            : h('p', { class: 'foundation-lan-account-hint' }, '当前还没有导入更新包。'),
+          action(updateBusy.value ? '正在处理…' : '导入局域网更新包', () => { void manageDesktopUpdates(true); }, { disabled: updateBusy.value }),
+          notice(updateMessage.value, updateError.value),
         ]) : null,
         notice(message.value, error.value),
       ]),
@@ -326,6 +446,10 @@ export const BackupReferencePanel = { setup() {
   const directory = ref(''), rows = ref([]), busy = ref(false), message = ref(''), error = ref(false), remoteChild = ref(false);
   const dialogs = useDialogStore();
   const backupDir = () => `${directory.value}/foundation-backups`;
+  const attachmentSummary = row => {
+    const missing = row.manifest?.missingFiles?.length || 0;
+    return `${row.manifest?.files?.length || 0} 个附件${missing ? ` · ${missing} 个附件缺失` : ''}`;
+  };
   const run = async callback => {
     if (busy.value) return;
     busy.value = true; message.value = ''; error.value = false;
@@ -345,7 +469,7 @@ export const BackupReferencePanel = { setup() {
     await load(); message.value = result.warning || `备份已完成，包含 ${result.filesCount || 0} 个附件。`;
   });
   const restore = row => run(async () => {
-    if (!await dialogs.confirm(`将业务数据恢复到 ${formatDate(row.createdAt)}。此后的业务修改会被替换，系统会先保存当前数据和附件。是否继续？`, '恢复备份')) return;
+    if (!await dialogs.confirm(`恢复 ${formatDate(row.createdAt)} 的整库备份（${formatSize(row.sizeBytes)}，${attachmentSummary(row)}）。此后的业务修改会被替换，系统会先保存当前数据和附件。是否继续？`, '确认恢复整库')) return;
     const result = await window.api.restoreV3DbBackup({ relativePath: row.relativePath });
     if (!result?.success) throw new Error(result?.error || '恢复失败');
     message.value = result.warning || '恢复完成，正在重新载入页面。';
@@ -373,7 +497,9 @@ export const BackupReferencePanel = { setup() {
           action('复制路径', copyDirectory, { secondary: true, disabled: remoteChild.value || !directory.value }),
           remoteChild.value ? null : action(busy.value ? '搬迁中…' : '更改存储位置', relocate, { secondary: true, disabled: busy.value || !directory.value, testid: 'community-change-data-location' }),
         ]),
-        remoteChild.value ? null : h('p', { class: 'foundation-backup-explain' }, '备份保存在本机数据目录的 foundation-backups 文件夹。请定期将该文件夹复制到外部存储。'),
+        remoteChild.value ? null : h('p', { class: 'foundation-backup-explain', role: 'status' }, rows.value.length
+          ? `最近一次备份 ${formatDate(rows.value[0].createdAt)} · ${attachmentSummary(rows.value[0])}`
+          : busy.value ? '正在读取备份记录…' : '尚无完整备份'),
         h('div', { class: 'foundation-connect-actions' }, [
           action('打开数据目录', () => openDirectory(directory.value), { secondary: true, disabled: remoteChild.value || busy.value || !directory.value }),
           action('打开备份目录', () => openDirectory(backupDir()), { secondary: true, disabled: remoteChild.value || busy.value || !directory.value }),
@@ -383,21 +509,11 @@ export const BackupReferencePanel = { setup() {
       ]),
     ]),
     h('section', { class: 'settings-card foundation-reference-card' }, [
-      h('div', { class: 'card-header foundation-connect-head' }, [h('div', {}, [h('h3', {}, '本机备份策略'), h('p', {}, '自动周期、账本密码和存储位置的入口按参考版预留。')])]),
-      h('div', { class: 'card-body foundation-connect-body' }, [
-        h('div', { class: 'foundation-backup-policy-grid' }, [
-          h('div', {}, [h('strong', {}, '自动备份周期'), h('p', {}, '当前未启用定时备份；使用“立即完整备份”创建快照。')]),
-          h('div', {}, [h('strong', {}, '村务账本安全密码'), h('p', {}, "当前由村居账号登录保护，本机独立账本密码尚未接入。")]),
-          h('div', {}, [h('strong', {}, '更换存储位置'), h('p', {}, '在上方选择本机内置磁盘文件夹，搬迁成功后自动重启。')]),
-        ]),
-      ]),
-    ]),
-    h('section', { class: 'settings-card foundation-reference-card' }, [
-      h('div', { class: 'card-header foundation-connect-head' }, [h('div', {}, [h('h3', {}, '备份记录'), h('p', {}, '恢复时会校验备份内容，并先自动保存当前数据。')]), action('刷新备份列表', () => run(load), { secondary: true, disabled: remoteChild.value || busy.value })]),
+      h('div', { class: 'card-header foundation-connect-head' }, [h('div', {}, [h('h3', {}, '备份记录'), h('p', {}, '可打开备份目录，将备份另存到外部存储。')]), action('刷新备份列表', () => run(load), { secondary: true, disabled: remoteChild.value || busy.value })]),
       h('div', { class: 'card-body foundation-connect-body' }, [
         rows.value.length ? h('div', { class: 'foundation-backup-list' }, rows.value.map(row => h('article', { class: 'foundation-backup-record', key: row.relativePath }, [
           h('div', { class: 'foundation-backup-record-main' }, [h('div', {}, [h('span', { class: 'foundation-reference-badge' }, row.source === 'manual' ? '手动备份' : row.source === 'before-restore' ? '恢复前保护' : row.source === 'import' ? '导入前快照' : '其他快照'), h('strong', {}, formatDate(row.createdAt))]),
-            h('p', {}, `${formatSize(row.sizeBytes)} · ${row.manifest?.files?.length || 0} 个附件${row.manifest?.missingFiles?.length ? ` · ${row.manifest.missingFiles.length} 个历史附件缺失` : ''}`),
+            h('p', {}, `${formatSize(row.sizeBytes)} · ${attachmentSummary(row)}`),
             h('code', {}, `${backupDir()}/${row.relativePath}`)]),
           action('恢复此备份', () => restore(row), { secondary: true, disabled: remoteChild.value || busy.value }),
         ]))) : h('p', { class: 'foundation-connect-empty' }, remoteChild.value ? '备份记录保存在主电脑，请到主电脑查看。' : busy.value ? '正在读取备份记录…' : '尚无完整备份，点击“立即完整备份”创建第一份。'),

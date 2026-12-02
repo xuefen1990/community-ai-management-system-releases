@@ -31,17 +31,16 @@ async function readSettings() {
 }
 
 const UpdateSettingsCard = { setup() {
-  const standalone = ref(false);
   const version = ref('读取中…'), checking = ref(false), message = ref(''), error = ref(false);
   let unsubscribe;
   onMounted(async () => {
-    try { standalone.value = (await window.api.getRemoteServerConfig()).mode === 'standalone'; version.value = await window.api.getVersion(); }
+    try { version.value = await window.api.getVersion(); }
     catch (cause) { version.value = '暂时无法读取'; message.value = cause.message; error.value = true; }
     unsubscribe = window.api.onAppUpdateStatus(event => {
       if (event.type !== 'error') error.value = false;
       if (event.type === 'available') message.value = `发现新版本 ${event.version}，请在更新窗口中继续。`;
       if (event.type === 'not-available') message.value = '当前已是最新版本。';
-      if (event.type === 'downloaded') message.value = '更新已下载，重启后可安装。';
+      if (event.type === 'installing') message.value = '正在安装更新，完成后将自动打开新版。';
       if (event.type === 'release-mismatch') message.value = '更新发布尚未同步完成，请稍后再试。';
       if (event.type === 'error') { message.value = event.message || '检查更新失败'; error.value = true; }
     });
@@ -53,15 +52,16 @@ const UpdateSettingsCard = { setup() {
       const result = await window.api.checkForAppUpdate();
       if (result.disabled) message.value = result.message || '当前为独立开发版，正式更新检查将在已安装应用中使用。';
       else if (!result.ok) throw new Error(result.error || '检查更新失败');
+      else if (result.noPackage) message.value = result.message;
       else if (message.value === '正在检查新版本…') message.value = '检查已完成，正在等待更新结果。';
     } catch (cause) { message.value = cause.message || '检查更新失败'; error.value = true; }
     finally { checking.value = false; }
   };
   return () => h('section', { class: 'settings-card foundation-reference-card', 'data-testid': 'community-update-settings' }, [
-    h('div', { class: 'card-header foundation-reference-card__head' }, [h('h3', {}, standalone.value ? '系统版本与手动更新' : '🚀 系统版本与在线更新'), h('span', { class: 'foundation-reference-badge' }, `当前版本 v${version.value}`)]),
+    h('div', { class: 'card-header foundation-reference-card__head' }, [h('h3', {}, '系统版本与更新'), h('span', { class: 'foundation-reference-badge' }, `当前版本 v${version.value}`)]),
     h('div', { class: 'card-body' }, [
-      h('p', {}, standalone.value ? '本机独立版采用下载安装包更新；账号登录和日常业务无需连接云端账号服务。' : '通过村居AI管理系统的更新服务检查新版本。下载完成后，可按提示重启安装。'),
-      h('div', { class: 'foundation-setting-actions' }, [button(checking.value ? '正在检查…' : standalone.value ? '查看更新方式' : '🔄 检查新版本', check, { disabled: checking.value, testid: 'community-check-update' })]),
+      h('p', {}, '发现新版本后，点击「立即更新」，软件会自动下载、安装并重新打开。'),
+      h('div', { class: 'foundation-setting-actions' }, [button(checking.value ? '正在检查…' : '检查更新', check, { disabled: checking.value, testid: 'community-check-update' })]),
       status(message.value, error.value),
     ]),
   ]);
@@ -91,12 +91,16 @@ export function installSettingsReferenceSync() {
     const dialogs = useDialogStore();
     const activeTab = ref('basic'), settings = ref({}), loading = ref(true), refreshing = ref(false), selectedCadre = ref(null);
     const connectionOnly = () => router.currentRoute.value.query.connect === '1';
+    let removeRouteHook, scrollPane;
+    const selectTab = id => {
+      if (activeTab.value !== id && scrollPane) scrollPane.scrollTop = 0;
+      activeTab.value = id;
+    };
     const routeTab = () => {
       const requested = router.currentRoute.value.query.tab;
-      if (connectionOnly() || requested === 'account') activeTab.value = 'lan';
-      else if (allowedTabs.has(requested)) activeTab.value = requested;
+      if (connectionOnly() || requested === 'account') selectTab('lan');
+      else if (allowedTabs.has(requested)) selectTab(requested);
     };
-    let removeRouteHook;
     const load = async () => {
       try { settings.value = await readSettings(); }
       catch (cause) { dialogs.notify({ type: 'error', message: cause.message || '读取设置失败' }); }
@@ -115,8 +119,8 @@ export function installSettingsReferenceSync() {
       if (connectionOnly()) return component(LanSharingPanel, { autoScan: true });
       switch (activeTab.value) {
         case 'basic': return h('div', { class: 'foundation-reference-basic' }, [component(UpdateSettingsCard), component(basicPanel, { settings: settings.value, onSaveSettings: save }), component(AppearanceSettingsCard)]);
-        case 'mobile': return component(MobileConnectivityPanel, { onOpenAccess: cadre => { selectedCadre.value = cadre; activeTab.value = 'lan'; } });
-        case 'lan': return h('div', { class: 'foundation-reference-basic' }, [component(LanSharingPanel), component(AccessManagementPanel, { cadre: selectedCadre.value }), component(lanPanel), component(accountPanel)]);
+        case 'mobile': return component(MobileConnectivityPanel, { onOpenAccess: cadre => { selectedCadre.value = cadre; selectTab('lan'); } });
+        case 'lan': return h('div', { class: 'foundation-reference-basic' }, [component(LanSharingPanel), component(AccessManagementPanel, { cadre: selectedCadre.value }), component(lanPanel, { embedded: true }), component(accountPanel, { embedded: true })]);
         case 'map': return component(MapSettingsPanel, { settings: settings.value });
         case 'backup': return component(BackupReferencePanel);
         case 'menu': return component(menuPanel);
@@ -127,7 +131,7 @@ export function installSettingsReferenceSync() {
         default: return null;
       }
     };
-    return () => h('div', { class: 'settings-view tab-content', 'data-testid': 'settings-view' }, [
+    return () => h('div', { class: 'settings-view tab-content community-settings-frame', 'data-testid': 'settings-view' }, [
       h('div', { class: 'premium-header-card', 'data-testid': 'settings-header-card' }, [
         h('div', { class: 'header-top-row foundation-reference-header' }, [
           h('div', { class: 'header-info' }, [h('h2', {}, '系统设置'), h('div', { class: 'header-subtitle' }, ['管理系统 / ', h('span', { class: 'active-sub' }, '系统设置')])]),
@@ -139,14 +143,14 @@ export function installSettingsReferenceSync() {
       ]),
       loading.value ? h('p', { class: 'foundation-settings-loading', role: 'status' }, '正在载入系统设置…')
         : h('div', { class: 'settings-workspace settings-main-unified-card party-main-unified-card', 'data-testid': 'settings-workspace' }, [
-          connectionOnly() ? h('p', { class: 'foundation-lan-account-hint', role: 'status' }, '请先连接单位主电脑，再进入工作台。可以自动扫描，也可以输入主电脑 IP。') : h('div', { class: 'party-unified-tabs-bar settings-unified-tabs-bar', role: 'tablist', 'aria-label': '系统设置分类', 'data-testid': 'settings-tabs-bar' }, [
+          connectionOnly() ? h('p', { class: 'foundation-lan-account-hint', role: 'status' }, '请先连接单位主电脑，再进入工作台。可以自动扫描，也可以输入主电脑 IP。') : h('div', { class: 'settings-unified-tabs-bar', role: 'tablist', 'aria-label': '系统设置分类', 'data-testid': 'settings-tabs-bar' }, [
             h('aside', { class: 'settings-tabbar party-sub-tab-nav', id: 'settingsTabbar' }, tabs.map(([id, label]) => h('button', {
               type: 'button', role: 'tab', class: `settings-tab-btn cwt-sub-tab-btn party-sub-tab-btn${activeTab.value === id ? ' active' : ''}`,
               'aria-selected': String(activeTab.value === id), 'data-settings-tab': id, 'data-testid': `settings-tab-${id}`,
-              onClick: () => { selectedCadre.value = null; activeTab.value = id; },
-            }, [h('span', { class: 'tab-label' }, label)]))),
+              onClick: () => { selectedCadre.value = null; selectTab(id); },
+            }, [h('span', { class: 'tab-label' }, globalThis.CommunityWorkModeUi?.text(label) ?? label)]))),
           ]),
-          h('div', { class: 'settings-content', 'data-testid': 'settings-subtab-pane' }, [panel()]),
+          h('div', { class: 'settings-content', ref: element => { scrollPane = element; }, 'data-testid': 'settings-subtab-pane' }, [panel()]),
         ]),
     ]);
   };

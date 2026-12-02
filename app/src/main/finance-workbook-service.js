@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const XLSX = require('xlsx');
+const { bankHeader } = require('./finance-bank-statement');
 const { parseFinanceGrid, emptyBusinessRow, resolvesNonBusinessRow } = require('./finance-excel-parser');
 
 class FinanceWorkbookService {
@@ -30,6 +31,9 @@ class FinanceWorkbookService {
       const noticeRows = new Set(initial.skipped.filter(row=>['空白说明行','说明行','签字说明行','合计或汇总行','余额结转行','无发生额行'].includes(row.reason)).map(row=>row.sourceRowNumber));
       const dateOrTextColumn = column => grid.slice(0, 40).some(row => /日期|摘要|内容|月份|^月$|^日$/u.test(String(row[column] || '')));
       for (const merge of sheet['!merges'] || []) {
+        // Bank account/query labels merged above the header are metadata, not
+        // transaction summaries to propagate into adjacent metadata rows.
+        if (bankHeader(initial.headers) && merge.s.r < initial.headerRowNumber - 1) continue;
         const original = grid[merge.s.r]?.[merge.s.c];
         if (merge.s.r === merge.e.r && merge.s.c !== merge.e.c && /^(日期|收入|支出|金额|余额)$/u.test(String(original || '').trim())) {
           for(let column=merge.s.c+1;column<=merge.e.c;column++) if(grid[merge.s.r] && !grid[merge.s.r][column]) grid[merge.s.r][column]=original;
@@ -40,6 +44,16 @@ class FinanceWorkbookService {
           if (noticeRows.has(row+1)) continue;
           if (grid[row] && emptyBusinessRow(grid[row],rowMappings.get(row+1) || businessMapping)) continue;
           if (grid[row] && (grid[row][merge.s.c] == null || grid[row][merge.s.c] === '')) grid[row][merge.s.c] = original;
+        }
+      }
+      // Identifiers are text. Respect an explicit zero-padded Excel format,
+      // but keep unsafe numeric cells numeric so the parser can flag lost precision.
+      for (const row of initial.rows) for (const field of ['counterpartyAccount','bankTransactionNo']) {
+        const column=row.fieldColumns?.[field]; if (column === undefined) continue;
+        const cell=sheet[XLSX.utils.encode_cell({r:row.sourceRowNumber-1,c:column})];
+        if (cell?.t === 'n' && Number.isSafeInteger(cell.v)) {
+          const formatted=XLSX.utils.format_cell(cell);
+          grid[row.sourceRowNumber-1][column]=/^\d+$/.test(formatted) ? formatted : String(cell.v);
         }
       }
       if (grid.length > 30000) throw new Error(`“${name}”超过 30000 行，请拆分后导入`);
@@ -89,7 +103,7 @@ class FinanceWorkbookService {
     const rows = records.map(row => ({ 日期: row.recordDate || row.date || '', 类型: row.recordType === 'income' || row.type === 'income' ? '收入' : '支出',
       科目: row.category || '', 摘要: row.summary || '', 金额: Number.isSafeInteger(row.amountCents) ? row.amountCents / 100 : Number(row.amount || 0),
       余额: Number.isSafeInteger(row.calculatedBalanceCents) ? row.calculatedBalanceCents / 100 : '', 原表余额: Number.isSafeInteger(row.sourceBalanceCents) ? row.sourceBalanceCents / 100 : '', 余额核对: ({matched:'核对一致',mismatch:'余额不一致，待审核','order-review':'交易顺序待审核','invalid-source':'原表余额格式异常','no-source':'无原表余额',unavailable:'暂无法核对'})[row.balanceStatus] || '',
-      经办人: row.handler || '', 对方单位: row.counterparty || '', 凭证号: row.voucherNo || row.voucherNumber || '', 备注: row.remarks || '' }));
+      经办人: row.handler || '', 对方户名: row.counterparty || '', 对方账号: row.counterpartyAccount || '', 交易时间: row.transactionTime || '', 交易信息: row.transactionInfo || '', 交易流水号: row.bankTransactionNo || '', 凭证号: row.voucherNo || row.voucherNumber || '', 备注: row.remarks || '' }));
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), '财务收支');
     XLSX.writeFile(book, choice.filePath);

@@ -1,0 +1,18 @@
+'use strict';
+const {app,BrowserWindow}=require('electron'),fs=require('node:fs/promises'),path=require('node:path'),assert=require('node:assert/strict'),Zip=require('pizzip'),{PDFDocument}=require('pdf-lib');
+const {CertificateDocumentService,inspectDocxBuffer}=require('../../src/main/certificate-document-service'),{createDocxBuffer}=require('../../src/main/document-export-service'),Layout=require('../../src/shared/certificate-layout');
+const directory=process.env.CERTIFICATE_TEST_DIR;if(!directory?.startsWith('/tmp/community-certificate-output-'))throw Error('Disposable output folder required');app.setPath('userData',path.join(directory,'user-data'));
+app.on('window-all-closed',()=>{});
+const timeout=setTimeout(()=>app.exit(2),120000);
+app.whenReady().then(async()=>{try{await fs.mkdir(directory,{recursive:true});const exporter=new CertificateDocumentService({store:{dataDirectory:directory},dialog:{},BrowserWindow});
+ const template=createDocxBuffer({title:'证明版式合成验收',contentText:'兹证明{居民姓名}（身份证号：{身份证号}）。\n本证明仅用于软件合成验收。',layout:Layout.normalize({bodySize:16,titleSize:22})}),zip=new Zip(template);zip.file('word/document.xml',zip.file('word/document.xml').asText().replace('{居民姓名}','{居</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>民姓</w:t></w:r><w:r><w:t>名}'));const source=path.join(directory,'custom-template.docx');await fs.writeFile(source,zip.generate({type:'nodebuffer'}));assert(inspectDocxBuffer(await fs.readFile(source)).variables.includes('居民姓名'));
+ const record={templateSnapshot:{wordPath:source,fields:[{label:'居民姓名',key:'person1.name',source:'archive'},{label:'身份证号',key:'person1.idCard',source:'archive'}]},subjectSnapshots:{person1:{name:'合成甲',idCard:'11010519491231002X'}},outputSnapshot:{title:'证明版式合成验收',content:'兹证明合成甲（身份证号：11010519491231002X）。\n本证明仅用于软件合成验收。'},system:{organizationName:'合成社区',issuedDate:'2026-11-15'}};
+ await fs.writeFile(path.join(directory,'custom-proof.docx'),await exporter.outputBuffer(record,'docx'));const custom=await exporter.outputBuffer(record,'pdf');await fs.writeFile(path.join(directory,'custom-proof.pdf'),custom);assert.equal((await PDFDocument.load(custom)).getPageCount(),1);
+ const M=require('../../src/shared/certificate-management-model'),wordingVersion={title:'社区称谓验证',content:'兹证明我村村民{居民姓名}，在本村居住，由村委会核实。',fields:[{label:'居民姓名',key:'person1.name',source:'archive'}]};
+ const wordingRecord=M.createIssuedRecord({subjects:{person1:{name:'合成甲'}},system:{organizationName:'合成社区居民委员会',issuedDate:'2026-11-16'}},wordingVersion);
+ assert.equal(wordingRecord.outputSnapshot.content,'兹证明我居居民合成甲，在本居居住，由居委会核实。');
+ await fs.writeFile(path.join(directory,'community-wording.docx'),await exporter.outputBuffer(wordingRecord,'docx'));
+ await fs.writeFile(path.join(directory,'community-wording.pdf'),await exporter.outputBuffer(wordingRecord,'pdf'));
+ const long={templateSnapshot:{layout:Layout.normalize()},outputSnapshot:{title:'长正文分页合成验收',content:Array.from({length:32},(_,i)=>`第${i+1}段：本段为软件自动分页测试资料，全部人物、地址、用途均为虚构。`+'验证内容完整、段落排版清晰，不应截断文字。'.repeat(3)).join('\n')},system:{organizationName:'合成社区',issuedDate:'2026-11-15'}};
+ const pdf=await exporter.outputBuffer(long,'pdf');await fs.writeFile(path.join(directory,'long-proof.pdf'),pdf);const pages=(await PDFDocument.load(pdf)).getPageCount();assert(pages>1);await fs.writeFile(path.join(directory,'result.json'),JSON.stringify({communityWording:true,customWordToPdf:true,splitPlaceholder:true,customPages:1,longPages:pages},null,2));console.log(JSON.stringify({directory,customWordToPdf:true,longPages:pages}));
+ }catch(e){console.error(e);await fs.writeFile(path.join(directory,'failure.txt'),e.stack);process.exitCode=1;}finally{clearTimeout(timeout);app.exit(process.exitCode||0);}});

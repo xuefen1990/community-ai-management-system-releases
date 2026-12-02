@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const merge = require('../../src/renderer/js/personnel-import-merge');
+const merge = require('../fixtures/legacy-local-auth/src/renderer/js/personnel-import-merge');
 
 test('automatically identifies a special identity from the file or worksheet name', () => {
   assert.equal(merge.detectSpecialIdentity({ fileName: '2026年党员信息表.xlsx', sheetName: '名单', columns: ['姓名', '身份证号'] }), '党员');

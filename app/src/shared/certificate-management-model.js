@@ -5,6 +5,34 @@
   const text = value => value == null ? '' : String(value).trim();
   const clone = value => structuredClone(value);
   const VARIABLE_PATTERN = /\{([^{}]+)\}/gu;
+  const workMode = typeof module !== 'undefined' && module.exports ? require('./work-mode') : root.CommunityWorkMode;
+
+  // Only narrative wording changes; legacy placeholder labels and resident facts stay intact.
+  const COMMUNITY_WORDING = { '我村': '我居', '本村': '本居', '贵村': '贵居', '该村': '该居', '全村': '全居',
+    '村辖区': '本居辖区', '村民委员会': '居民委员会', '村委会': '居委会', '村民': '居民' };
+  for (const prefix of ['我村', '本村', '贵村', '该村', '全村']) for (const noun of ['村民委员会', '村委会', '村民'])
+    COMMUNITY_WORDING[prefix + noun] = COMMUNITY_WORDING[prefix] + COMMUNITY_WORDING[noun];
+  Object.freeze(COMMUNITY_WORDING);
+  // A named village's legal committee name is a fact, not a local self-reference.
+  const WORDING_PATTERN = new RegExp('\\{[^{}]+\\}|' + Object.keys(COMMUNITY_WORDING).sort((a, b) => b.length - a.length)
+    .map(term => term.startsWith('村民') || term === '村委会' ? '(?<!村)' + term : term).join('|'), 'gu');
+  function communityWordingEdits(value) {
+    return [...String(value ?? '').matchAll(WORDING_PATTERN)]
+      .filter(match => COMMUNITY_WORDING[match[0]])
+      .map(match => ({ start: match.index, end: match.index + match[0].length, value: COMMUNITY_WORDING[match[0]] }));
+  }
+  function communityWording(value) {
+    let result = String(value ?? '');
+    for (const edit of communityWordingEdits(result).reverse()) result = result.slice(0, edit.start) + edit.value + result.slice(edit.end);
+    return result;
+  }
+  function communityDraft(draft = {}) {
+    const next = clone(draft);
+    for (const key of ['title', 'content']) if (typeof next[key] === 'string') next[key] = communityWording(next[key]);
+    if (next.outputOverride) next.outputOverride = { ...next.outputOverride, title: communityWording(next.outputOverride.title), content: communityWording(next.outputOverride.content) };
+    if (next.templateSnapshot) next.templateSnapshot = normalizeTemplateVersion(next.templateSnapshot, next.templateSnapshot);
+    return next;
+  }
 
   function localIsoDate(value = new Date()) {
     const date = value instanceof Date ? value : new Date(value);
@@ -126,17 +154,18 @@
   }
 
   function normalizeTemplateVersion(version, template = {}) {
-    const content = String(version?.content ?? template.content ?? '');
-    const supplied = list(version?.fields).length ? version.fields : list(template.fields).length ? template.fields : list(template.variables);
-    const fields = (supplied.length ? supplied : extractTemplateVariables(content)).map(normalizeCertificateField).sort((a, b) => a.order - b.order);
+    const content = communityWording(version?.content ?? template.content ?? '');
+    const supplied = Array.isArray(version?.fields) ? version.fields : Array.isArray(template.fields) ? template.fields : list(template.variables);
+    const fields = (Array.isArray(version?.fields)||Array.isArray(template.fields)?supplied:supplied.length?supplied:extractTemplateVariables(content)).map(normalizeCertificateField).sort((a, b) => a.order - b.order);
     const inferredSubjects = inferSubjects(fields);
     const suppliedSubjects = list(version?.subjects).length ? version.subjects : list(template.subjects);
     const suppliedByKey = new Map(suppliedSubjects.map(subject => [text(subject.key), clone(subject)]));
     const subjects = inferredSubjects.map(subject => ({ ...subject, ...(suppliedByKey.get(subject.key) || {}), key: subject.key }));
     return { ...clone(version || {}), versionNumber: Math.max(1, Number(version?.versionNumber || version?.number || 1)),
-      title: text(version?.title || template.title || template.name), content, fields,
+      title: communityWording(text(version?.title || template.title || template.name)), content, fields,
       subjects,
-      wordPath: version?.wordPath || version?.filePath || template.wordPath || template.filePath || '',
+      layout:(typeof module!=='undefined'&&module.exports?require('./certificate-layout'):root.CertificateLayout).normalize(version?.layout||template.layout),
+      wordPath: version?.wordPath ?? version?.filePath ?? template.wordPath ?? template.filePath ?? '',
       createdAt: version?.createdAt || template.updatedAt || template.createdAt || null,
     };
   }
@@ -147,7 +176,7 @@
     versions.sort((a, b) => a.versionNumber - b.versionNumber);
     const currentVersion = Math.max(1, Number(template.currentVersion || versions.at(-1)?.versionNumber || 1));
     const active = versions.find(item => item.versionNumber === currentVersion) || versions.at(-1);
-    return { ...clone(template), schemaVersion: 2, id: text(template.id), name: text(template.name), category: text(template.category || '其他证明'),
+    return { ...clone(template), schemaVersion: 2, id: text(template.id), name: communityWording(text(template.name)), category: communityWording(text(template.category || '其他证明')),
       status: template.status || (template.disabled ? 'inactive' : 'active'), builtin: Boolean(template.builtin || template.isSystem),
       currentVersion: active.versionNumber, versions, title: active.title, content: active.content, fields: clone(active.fields), subjects: clone(active.subjects),
       sealEnabled: Boolean(template.sealEnabled ?? template.redSeal), wordPath: template.wordPath || template.filePath || '',
@@ -199,16 +228,17 @@
     return direct ?? contextValue(context, normalized.key) ?? '';
   }
 
-  function renderCertificateContent(templateVersion, context = {}) {
+  function renderCertificateContent(templateVersion, context = {}, { preserveWording = false, mode } = {}) {
     const version = normalizeTemplateVersion(templateVersion, templateVersion);
+    const convert = value => mode === 'village' ? workMode.wording(value, mode) : value;
     const labels = new Map(version.fields.map(field => [field.label, resolveFieldValue(field, context)]));
     const missingVariables = [];
-    const content = version.content.replace(VARIABLE_PATTERN, (_match, label) => {
+    const content = (preserveWording ? String(templateVersion.content ?? '') : convert(version.content)).replace(VARIABLE_PATTERN, (_match, label) => {
       const value = labels.get(text(label));
       if (value === '' || value == null) { missingVariables.push(text(label)); return `{${text(label)}}`; }
       return String(value);
     });
-    return { title: version.title, content, missingVariables: [...new Set(missingVariables)] };
+    return { title: preserveWording ? text(templateVersion.title) : convert(version.title), content, missingVariables: [...new Set(missingVariables)] };
   }
 
   function validateCertificateDraft(draft = {}, templateVersion = {}) {
@@ -231,19 +261,22 @@
       const validation = validateCertificateDraft(draft, templateVersion);
       if (!validation.ok) throw new Error(validation.errors.join('；'));
     }
-    const rendered = aiReviewed ? { title: text(draft.outputOverride.title) || text(templateVersion.title), content: text(draft.outputOverride.content) }
-      : renderCertificateContent(templateVersion, draft);
+    const mode = metadata.mode;
+    const reviewed = value => mode === 'village' ? text(value) : communityWording(text(value));
+    const rendered = text(draft.outputOverride?.content) ? { title: reviewed(draft.outputOverride.title) || renderCertificateContent(templateVersion, draft, { mode }).title,
+      content: reviewed(draft.outputOverride.content) } : renderCertificateContent(templateVersion, draft, { mode });
     const templateSnapshot = normalizeTemplateVersion(templateVersion, templateVersion);
     if (aiReviewed) templateSnapshot.wordPath = '';
-    return { ...clone(draft), id: metadata.id || draft.id, status: '有效', internalRecordNo: metadata.internalRecordNo || '',
+    return { ...clone(draft), communityWordingVersion: 1, ...(mode ? { workMode: mode } : {}), id: metadata.id || draft.id, status: '有效', internalRecordNo: metadata.internalRecordNo || '',
       issuedAt: metadata.issuedAt || new Date().toISOString(), operatorName: metadata.operatorName || '',
       templateSnapshot, subjectSnapshots: clone(draft.subjects || {}),
       valueSnapshot: clone(draft.values || {}), outputSnapshot: { title: rendered.title, content: rendered.content } };
   }
 
-  function copyIssuedRecordToDraft(record) {
-    return { templateId: record.templateId, templateVersion: record.templateVersion, status: 'draft', subjects: clone(record.subjectSnapshots || record.subjects || {}),
-      values: clone(record.valueSnapshot || record.values || {}), system: {}, copiedFromRecordId: record.id, createdAt: new Date().toISOString() };
+  function copyIssuedRecordToDraft(record, mode) {
+    const draft = { templateId: record.templateId, templateVersion: record.templateVersion, status: 'draft', subjects: clone(record.subjectSnapshots || record.subjects || {}),
+      values: clone(record.valueSnapshot || record.values || {}), system: {},templateSnapshot:clone(record.templateSnapshot),outputOverride:record.outputOverride?clone(record.outputSnapshot):undefined,copiedFromRecordId: record.id, createdAt: new Date().toISOString() };
+    return mode === 'village' ? draft : communityDraft(draft);
   }
 
   function voidIssuedRecord(record, reason, metadata = {}) {
@@ -347,7 +380,7 @@
     }) || null;
   }
 
-  const api = { localIsoDate, formatCertificateDate, extractTemplateVariables, defaultFieldForVariable, bindResidentField, normalizeCertificateField, normalizeTemplateVersion, normalizeCertificateTemplate,
+  const api = { communityWording, communityWordingEdits, communityDraft, localIsoDate, formatCertificateDate, extractTemplateVariables, defaultFieldForVariable, bindResidentField, normalizeCertificateField, normalizeTemplateVersion, normalizeCertificateTemplate,
     publishTemplateVersion, buildSubjectSnapshot, replaceSubject, resolveFieldValue, renderCertificateContent, validateCertificateDraft,
     createCertificateDraft, createIssuedRecord, copyIssuedRecordToDraft, voidIssuedRecord, createTemplateFromAiDraft, findDuplicateCertificateTemplate,
     comparableCertificateText, certificateTextSimilarity, compareCertificateTemplates };

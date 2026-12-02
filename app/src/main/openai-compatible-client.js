@@ -14,7 +14,7 @@ function extractVisibleText(value) {
 
 function usesDeepSeekV4(baseUrl, model) {
   try {
-    return new URL(baseUrl).hostname.toLowerCase() === 'api.deepseek.com' && /^deepseek-v4-(?:flash|pro)$/iu.test(String(model));
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.deepseek.com' && /^deepseek-(?:flash|v4-(?:flash|pro))$/iu.test(String(model).trim());
   } catch {
     return false;
   }
@@ -50,7 +50,12 @@ class OpenAiCompatibleClient {
       if (body.error?.message) throw new Error(body.error.message);
       const choice = body.choices?.[0];
       const content = extractVisibleText(choice?.message?.content) || extractVisibleText(choice?.text);
-      if (!content) throw new Error('在线 AI 没有返回可用正文，请重试或切换模型');
+      if (!content) {
+        const limited = choice?.finish_reason === 'length';
+        const error = new Error(limited ? 'AI 已达到本次输出长度上限，但尚未生成证明或回答正文。请缩短本次要求后重新发送。' : '在线 AI 没有返回可用正文，请重新发送或检查模型配置');
+        error.code = limited ? 'AI_OUTPUT_LIMIT' : 'AI_EMPTY_RESPONSE';
+        throw error;
+      }
       return { ok: true, content, usage: body.usage || null, model: body.model || model };
     } catch (error) {
       if (error.name === 'AbortError') throw new Error('在线 AI 请求超时');

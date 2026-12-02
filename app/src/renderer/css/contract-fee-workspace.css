@@ -1,4 +1,5 @@
-.cf-shell { display: grid; gap: 16px; }
+@import url('./contract-fee-ledger.css');
+.cf-shell { display: grid; gap: 12px; min-width: 0; }
 .cf-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px; border: 1px solid var(--border-color); border-radius: 14px; background: var(--bg-card); box-shadow: var(--shadow-sm); }
 .cf-header h2 { margin: 0 0 6px; color: var(--text-primary); }
 .cf-header p { margin: 0; color: var(--text-secondary); font-size: 13px; }
@@ -28,7 +29,8 @@
 .cf-funds-year { display: flex; align-items: center; gap: 7px; padding-right: 3px; color: var(--text-secondary); font-size: 11px; font-weight: 700; white-space: nowrap; }
 .cf-funds-year select { min-height: 31px; border: 1px solid var(--border-color); border-radius: 7px; padding: 4px 27px 4px 9px; background: var(--bg-input); color: var(--text-primary); font: inherit; }
 #cf-view { display: grid; gap: 12px; min-width: 0; }
-.cf-funds-home-grid { display: grid; grid-template-columns: minmax(520px, 1.35fr) minmax(310px, .65fr); gap: 12px; min-width: 0; }
+.cf-funds-home-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, .85fr); align-items: start; gap: 14px; min-width: 0; }
+.cf-home-side { display: grid; gap: 14px; min-width: 0; }
 .cf-funds-home-grid .cf-panel, .cf-pending-panel { border-radius: 13px; box-shadow: 0 5px 18px rgba(22, 64, 52, .03); }
 .cf-funds-home-grid .cf-panel-head, .cf-pending-panel .cf-panel-head { min-height: 50px; padding: 11px 15px; }
 .cf-funds-home-grid .cf-panel-head h3, .cf-pending-panel .cf-panel-head h3 { font-size: 14px; }
@@ -55,7 +57,7 @@
 .cf-reuse-alternatives b, .cf-reuse-alternatives small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cf-reuse-alternatives b { font-size: 10px; }.cf-reuse-alternatives small { color: var(--text-secondary); font-size: 8px; }
 .cf-reuse-tip { margin: 9px 2px 0; color: var(--text-secondary); font-size: 9px; }.cf-reuse-tip b { color: var(--text-primary); }
-.cf-reuse-empty { display: grid; place-items: center; min-height: 150px; padding: 20px; color: var(--text-secondary); text-align: center; }
+.cf-reuse-empty { display: grid; gap: 6px; padding: 14px; color: var(--text-secondary); text-align: left; }
 .cf-reuse-empty > span { font-size: 10px; }.cf-reuse-empty > strong { margin: 5px 0 12px; color: var(--text-primary); font-size: 13px; }.cf-reuse-empty > div { display: flex; gap: 7px; }
 .cf-quick-panel .cf-funds-entries { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 12px; }
 .cf-quick-panel .cf-funds-entries > button { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 82px; border: 1px solid var(--border-color); border-radius: 9px; padding: 11px; background: color-mix(in srgb, var(--bg-body) 65%, var(--bg-card)); color: var(--text-primary); text-align: left; cursor: pointer; }
@@ -121,19 +123,49 @@
 .cf-modal-head { border-bottom: 1px solid var(--border-color); }
 .cf-modal-foot { justify-content: flex-end; border-top: 1px solid var(--border-color); }
 .cf-modal-head h3 { margin: 0; color: var(--text-primary); font-size: 16px; }
-.cf-modal-body { padding: 18px; overflow: auto; }
+.cf-modal-body { padding: 18px; overflow: auto; min-height: 0; overscroll-behavior: contain; }
 .cf-close { border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 22px; }
-.cf-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.cf-field { display: grid; gap: 6px; }
+.cf-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px 18px; }
+.cf-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .cf-field.full { grid-column: 1 / -1; }
 .cf-field label { color: var(--text-primary); font-size: 12px; font-weight: 700; }
 .cf-field input, .cf-field select, .cf-field textarea { width: 100%; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-input); color: var(--text-primary); padding: 8px 10px; font: inherit; }
-.cf-field textarea { min-height: 78px; resize: vertical; }
+.cf-field textarea { min-height: 64px; max-height: 150px; resize: vertical; }
 .cf-paid-category { max-width: 280px; margin: 14px 0; }
-.cf-paid-sheets { display: grid; gap: 12px; margin: 12px 0; }
-.cf-paid-sheet { border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-card); padding: 12px; }
+.cf-paid-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.cf-paid-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-input); color: var(--text-primary); cursor: pointer; }
+.cf-paid-tabs button[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); box-shadow: inset 0 -2px var(--primary); }
+.cf-paid-tabs small { font-size: 11px; color: var(--text-secondary); }
+.cf-paid-tabs [data-paid-selected] { color: var(--primary); font-weight: 700; }
+.cf-paid-selection { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 14px; margin-top: 9px; color: var(--text-secondary); font-size: 12px; }
+.cf-paid-import-overlay .cf-modal { max-width: 100%; }
+.cf-paid-import-overlay .cf-modal-body { overflow-x: hidden; }
+.cf-paid-import-overlay .cf-modal-foot { flex-wrap: wrap; }
+.cf-paid-footer-summary { flex: 1 1 330px; min-width: 0; overflow-wrap: anywhere; }
+.cf-paid-footer-summary strong { color: var(--primary); }
+[data-paid-total] { margin-inline-start: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
+[data-paid-blocker] { display: block; color: var(--text-secondary); }
+[data-paid-blocker]:empty, .cf-paid-section-fields .cf-error:empty { display: none; }
+.cf-paid-raw-grid { min-width: 0; max-width: 100%; max-height: 290px; overflow: auto; margin: 10px 0 12px; }
+.cf-paid-preview { margin: 8px 0; }
+.cf-paid-preview table { width: 100%; min-width: 0; table-layout: fixed; }
+.cf-paid-preview :is(th, td) { overflow-wrap: anywhere; }
+.cf-paid-preview th:nth-child(2) { width: 43%; }
+.cf-paid-preview th:nth-child(n+3), .cf-paid-preview td:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+.cf-paid-section-fields input[aria-invalid="true"] { border-color: #dc2626; }
+.cf-paid-original { margin: 8px 0; color: var(--text-secondary); }
+.cf-paid-original summary { cursor: pointer; }
+.cf-paid-raw-grid th, .cf-paid-raw-grid td { white-space: nowrap; }
+.cf-paid-raw-grid thead th { position: sticky; top: 0; background: var(--bg-input); }
+.cf-paid-raw-grid .cf-paid-detected-header > * { background: var(--bg-input); color: var(--primary); font-weight: 600; }
+.cf-paid-detected-header small { display: block; }
+.cf-paid-select-whole { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.cf-paid-select-whole input { accent-color: var(--primary); }
+.cf-paid-sheets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 12px 0; }
+.cf-paid-sheet { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-card); padding: 12px; }
 .cf-paid-sheet-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 9px; color: var(--text-primary); }
 .cf-paid-sheet-head span { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
+.cf-paid-sheet-head .cf-paid-select-whole span { color: var(--primary); font-size: 13px; }
 .cf-paid-sheet-head button { border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-input); color: var(--primary); padding: 5px 9px; cursor: pointer; }
 .cf-paid-section { border-top: 1px solid var(--border-color); padding: 10px 0 4px; }
 .cf-paid-section-select { display: flex; align-items: flex-start; gap: 9px; color: var(--text-primary); cursor: pointer; }
@@ -142,6 +174,7 @@
 .cf-paid-section-select small { color: var(--text-secondary); font-size: 12px; }
 .cf-paid-section-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 230px)); gap: 10px; margin: 10px 0 6px 24px; }
 .cf-paid-section-fields label { display: grid; gap: 4px; color: var(--text-secondary); font-size: 12px; }
+.cf-paid-section-fields label[hidden] { display: none; }
 .cf-paid-section-fields input { min-width: 0; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-input); color: var(--text-primary); padding: 7px 9px; font: inherit; }
 .cf-paid-section details { margin: 6px 0 0 24px; color: var(--text-secondary); font-size: 12px; }
 .cf-paid-section summary { cursor: pointer; }
@@ -152,7 +185,7 @@
 .cf-paid-unmatched { margin: 6px 0; color: var(--text-secondary); font-size: 12px; }
 .cf-paid-unmatched summary { cursor: pointer; }
 .cf-paid-unmatched ul { margin: 6px 0; padding-left: 20px; max-height: 130px; overflow: auto; overflow-wrap: anywhere; }
-.cf-paid-confirm { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--text-primary); font-size: 13px; }
+.cf-paid-confirm { display: flex; align-items: center; gap: 8px; margin: 5px 0; color: var(--text-primary); font-size: 13px; }
 .cf-paid-confirm input { accent-color: var(--primary); }
 .cf-print-column-list { display: grid; gap: 6px; margin: 6px 0 10px; }
 .cf-print-column-row, .cf-print-column-add { display: flex; align-items: center; gap: 8px; }
@@ -163,6 +196,20 @@
 .cf-check { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-color); border-radius: 8px; padding: 7px 9px; color: var(--text-primary); background: var(--bg-card); font-size: 12px; }
 .cf-check input { width: auto; }
 .cf-hint { padding: 10px 12px; border-left: 3px solid var(--primary); border-radius: 6px; color: var(--text-secondary); background: rgba(16,185,129,.06); font-size: 12px; line-height: 1.6; }
+.cf-subsidy-ledgers .cf-panel-head { flex-wrap: wrap; gap: 10px; }
+.cf-subsidy-actions { max-width: 520px; flex-wrap: wrap; gap: 6px; }
+.cf-subsidy-danger { color: #b3333d !important; border: 1px solid #eac1c5 !important; border-radius: 7px; background: #fff5f5 !important; padding: 6px 10px; font: inherit; cursor: pointer; }
+.cf-subsidy-danger:hover { background: #ffe5e7 !important; }
+.cf-subsidy-danger:disabled { cursor: wait; opacity: .55; }
+.cf-subsidy-confirm-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; padding: 14px; border: 1px solid var(--border-color); border-radius: 9px; background: var(--bg-body); }
+.cf-subsidy-reason { min-width: 160px; max-width: 330px; white-space: normal; overflow-wrap: anywhere; }
+#cf-subsidy-recycle-form { margin-top: 15px; }
+#cf-subsidy-recycle-form textarea { min-height: 80px; resize: vertical; }
+.cf-subsidy-ledgers [data-cf-action="subsidy-audit"] { border: 0; padding: 4px 0; background: transparent; color: var(--primary); font: inherit; cursor: pointer; }
+.cf-modal [data-cf-action="edit-subsidy-record"] { border: 1px solid var(--border-color); padding: 6px 10px; border-radius: 7px; background: var(--bg-card); color: var(--primary); font: inherit; cursor: pointer; }
+.cf-subsidy-check-summary { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.cf-subsidy-check-summary span { padding: 6px 10px; border-radius: 7px; background: #eef7fb; color: #22567e; }
+.cf-subsidy-check-summary span:first-child { background: #e8f7f0; color: #1b654a; }
 .cf-error { color: #dc2626; font-size: 12px; }
 .cf-warning-row { background: rgba(245,158,11,.06); }
 .cf-danger-row { background: rgba(239,68,68,.055); }
@@ -213,7 +260,7 @@
 .resident-account-actions .btn-danger { color: #c2410c; border-color: rgba(234, 88, 12, .38); background: rgba(234, 88, 12, .06); }
 .resident-account-edit, .resident-account-create-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px 10px; }
 .resident-account-edit label, .resident-account-create-grid label, .resident-account-form label { display: grid; gap: 5px; color: var(--text-secondary); font-size: 12px; font-weight: 700; }
-.resident-account-edit input, .resident-account-create-grid input, .resident-account-form input, .resident-custom-fields input, .resident-custom-fields select { width: 100%; min-width: 0; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-input); color: var(--text-primary); padding: 8px 9px; font: inherit; }
+.resident-account-edit input, .resident-account-edit select, .resident-account-create-grid input, .resident-account-create-grid select, .resident-account-form input, .resident-custom-fields input, .resident-custom-fields select { width: 100%; min-width: 0; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-input); color: var(--text-primary); padding: 8px 9px; font: inherit; }
 .resident-account-create { display: grid; gap: 10px; padding: 14px; border: 1px dashed color-mix(in srgb, var(--primary) 36%, var(--border-color)); border-radius: 10px; background: color-mix(in srgb, var(--primary) 4%, var(--bg-card)); }
 .resident-account-create h5 { margin: 0; color: var(--text-primary); font-size: 13px; }
 .resident-account-create p { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; }
@@ -337,7 +384,7 @@
 .cf-history-category strong { overflow: hidden; text-overflow: ellipsis; font-size: 14px; white-space: nowrap; }
 .cf-history-category span { color: var(--text-secondary); font-size: 11px; }
 .cf-history-category b { font-size: 16px; font-variant-numeric: tabular-nums; }
-.cf-management-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 16px; }
+.cf-management-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; padding: 14px; }
 .cf-manage-card { display: grid; justify-items: start; gap: 8px; min-width: 0; min-height: 150px; padding: 16px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-card); color: var(--text-primary); text-align: left; cursor: pointer; font: inherit; }
 .cf-manage-card:hover { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 5%, var(--bg-card)); }
 .cf-manage-card-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: color-mix(in srgb, var(--primary) 10%, var(--bg-card)); color: var(--primary); font-weight: 700; }
@@ -369,12 +416,369 @@
 .cf-history-selected td { background: color-mix(in srgb, var(--primary) 6%, var(--bg-card)); }
 .cf-history-table .cf-row-actions { flex-wrap: nowrap; white-space: nowrap; }
 .cf-history .cf-panel-head .text-secondary { display: block; margin-top: 4px; font-size: 12px; }
-.cf-history .cf-funds-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 9px; padding: 10px 16px; border-top: 1px solid var(--border-color); color: var(--text-secondary); font-size: 12px; }
-.cf-history .cf-funds-pagination span:first-child { margin-right: auto; }
-.cf-history .cf-funds-pagination button { border: 1px solid var(--border-color); border-radius: 7px; padding: 5px 9px; background: var(--bg-card); color: var(--text-primary); cursor: pointer; }
-.cf-history .cf-funds-pagination button:disabled { opacity: .45; cursor: default; }
+.cf-funds-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 9px; padding: 10px 16px; border-top: 1px solid var(--border-color); color: var(--text-secondary); font-size: 12px; }
+.cf-funds-pagination span:first-child { margin-right: auto; }
+.cf-funds-pagination button { border: 1px solid var(--border-color); border-radius: 7px; padding: 5px 9px; background: var(--bg-card); color: var(--text-primary); cursor: pointer; }
+.cf-funds-pagination button:disabled { opacity: .45; cursor: default; }
 @media (max-width: 900px) { .cf-history-categories, .cf-history-categories.six, .cf-management-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .cf-funds-entries.cf-template-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .cf-history-filter, .cf-history-category-head { align-items: stretch; flex-direction: column; }.cf-history-filter input { width: 100%; }.cf-history-category-tools input { min-width: 0; flex: 1; }.cf-history-categories, .cf-management-grid { gap: 7px; padding: 10px; }.cf-history-category { padding: 10px; }.cf-history-category b { font-size: 13px; }.cf-management-grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .cf-funds-entries.cf-template-choices { grid-template-columns: 1fr; padding: 10px; }.cf-settings-template { align-items: flex-start; flex-direction: column; } }
-@import url('./contract-fee-ledger.css');
+
+/* Compact funds records: summaries and categories leave space for the ledger. */
+.cf-history-controls .cf-history-category-head:not(:has(.cf-history-category-tools)) { display: none; }
+.cf-history-list > .cf-panel-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.cf-history-list > .cf-panel-head .text-secondary { margin-top: 0; }
+
+.cf-history-shell { gap: 12px; }
+.cf-funds-stats.compact .cf-stat { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 8px; }
+.cf-funds-stats.compact .cf-stat span { margin: 0; font-size: 11px; }
+.cf-funds-stats.compact .cf-stat strong { margin: 0 0 0 auto; font-size: 17px; white-space: nowrap; }
+.cf-funds-stats.compact .cf-stat small, .cf-funds-stats.compact .cf-stat::after { display: none; }
+.cf-funds-summary-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.cf-history-controls .cf-history-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; }
+.cf-history-controls .cf-history-filter label { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.cf-history-controls .cf-history-filter select { min-height: 32px; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-card); color: var(--text-primary); font: inherit; }
+.cf-history-controls .cf-funds-search { flex: 1; justify-content: flex-start; gap: 6px; }
+.cf-history-controls .cf-funds-search input { width: min(280px, 100%); min-width: 160px; min-height: 32px; box-sizing: border-box; }
+.cf-history-controls .cf-history-category-head { padding: 5px 12px; font-size: 12px; }
+.cf-history-controls .cf-history-categories { display: flex; gap: 6px; overflow-x: auto; padding: 5px 12px 10px; scrollbar-width: thin; }
+.cf-history-controls .cf-history-category { display: flex; align-items: center; gap: 7px; flex: none; min-height: 32px; padding: 5px 10px; border-radius: 7px; background: var(--bg-card); }
+.cf-history-controls .cf-history-category strong { font-size: 12px; }
+.cf-history-controls .cf-history-category span, .cf-history-controls .cf-history-category b { margin: 0; font-size: 11px; font-weight: 500; }
+.cf-history-controls .cf-history-category.active { background: #e4f4ee; border-color: #16825e; color: #126849; }
+.cf-history-batch-results { min-width: 0; }
+.cf-history-list { display: flex; flex-direction: column; min-height: 180px; min-width: 0; overflow: hidden; }
+.cf-history-list > .cf-panel-head { flex: none; padding: 8px 12px; min-height: 40px; }
+.cf-history-list > .cf-panel-head h3 { font-size: 14px; }
+.cf-history-list > .cf-table-wrap { flex: 1; min-height: 40px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.cf-history-list .cf-history-table { min-width: 850px; }
+.cf-history-list .cf-history-table th { position: sticky; top: 0; z-index: 2; background: var(--bg-body); white-space: nowrap; }
+.cf-history-list .cf-history-table th, .cf-history-list .cf-history-table td { padding: 7px 10px; font-size: 13px; line-height: 1.4; }
+.cf-history-list .cf-batch-period { margin-top: 3px; font-size: 12px; }
+.cf-history-list .cf-batch-more > div { position: fixed; z-index: 120; right: auto; max-width: min(320px, calc(100vw - 16px)); max-height: 65vh; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; }
+.cf-history-list .cf-row-actions > button { font-size: 12px; padding: 4px 7px; }
+.cf-paid-money { color: #15754f; font-variant-numeric: tabular-nums; }
+.cf-pending-money { color: #9a560d; font-variant-numeric: tabular-nums; }
+.cf-funds-pagination { flex: none; flex-wrap: wrap; gap: 6px; padding: 8px 10px; background: var(--bg-card); font-size: 11px; }
+.cf-history-list > .cf-funds-pagination { padding-right: 112px; }
+.cf-funds-pagination label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.cf-pagination-pages, .cf-pagination-jump { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cf-funds-pagination button { min-height: 28px; font: inherit; }
+.cf-funds-pagination input { width: 54px; }
+.cf-funds-pagination input, .cf-funds-pagination select { min-height: 28px; padding: 3px 5px; box-sizing: border-box; border: 1px solid var(--border-color); border-radius: 5px; background: var(--bg-card); color: var(--text-primary); font: inherit; }
+.cf-result-state { display: inline-flex; border-radius: 5px; padding: 3px 6px; background: #edf1f4; color: #536271; white-space: nowrap; }
+.cf-result-state.paid { background: #e1f3e7; color: #17663c; }
+.cf-result-state.failed { background: #fce8e8; color: #9d2929; }
+.cf-result-state.unpaid { background: #fff0d9; color: #8d530b; }
+@media (max-width: 1150px) { .cf-funds-stats.compact { gap: 6px; }.cf-funds-stats.compact .cf-stat { flex-wrap: wrap; gap: 4px; }.cf-funds-stats.compact .cf-stat strong { font-size: 15px; }.cf-history-controls .cf-funds-search { justify-content: flex-start; }.cf-funds-pagination span:first-child { width: auto; }.cf-history-list .cf-history-table th, .cf-history-list .cf-history-table td { padding: 5px 8px; } }
+@media (max-width: 700px) { .cf-funds-stats.compact { grid-template-columns: repeat(2, minmax(0,1fr)); }.cf-funds-summary-tools { flex-wrap: wrap; margin-left: 0; }.cf-history-detail { top: 12px; right: 8px; bottom: 8px; width: calc(100vw - 16px); }.cf-history-controls .cf-funds-search input { flex: 1; width: 100%; } }
+
+/* Duplicate registration review preserves the original results form below it. */
+.cf-duplicate-scope { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+.cf-duplicate-overlay { z-index: 12020; }
+.cf-duplicate-dialog { width: min(1040px, 96vw); max-height: 92vh; }
+.cf-duplicate-dialog .cf-modal-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.cf-duplicate-dialog .cf-modal-head, .cf-duplicate-dialog .cf-modal-foot { flex: none; }
+.cf-duplicate-dialog .cf-table-wrap { min-height: 80px; max-height: 42vh; overflow: auto; flex: 1 1 auto; }
+.cf-duplicate-dialog .cf-modal-head { background: #fff5df; border-bottom-color: #e4c58d; }
+.cf-duplicate-dialog .cf-modal-head h3 { color: #7d4a09; font-size: 17px; }
+.cf-duplicate-notice { padding: 10px 12px; margin-bottom: 12px; border: 1px solid #e9c781; border-radius: 8px; background: #fff9e9; color: #764b13; line-height: 1.6; }
+.cf-duplicate-dialog .cf-table { min-width: 680px; }
+.cf-duplicate-dialog .cf-table th { position: sticky; top: 0; background: #f4f7f6; }
+.cf-duplicate-dialog .cf-table td, .cf-duplicate-dialog .cf-table th { padding: 8px 10px; font-size: 12px; }
+.cf-duplicate-dialog .cf-table small { display: block; max-width: 290px; margin-top: 4px; color: #60717d; overflow-wrap: anywhere; }
+.cf-duplicate-dialog .cf-table button { border: 0; background: transparent; color: #086c9e; padding: 3px 0; font: inherit; text-align: left; cursor: pointer; }
+.cf-duplicate-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 9px 0; font-size: 12px; color: #566873; }
+.cf-duplicate-pager span { margin-right: auto; }
+.cf-duplicate-pager button, .cf-duplicate-dialog .cf-modal-foot > button { padding: 7px 12px; border: 1px solid var(--border-color); border-radius: 6px; cursor: pointer; }
+.cf-duplicate-pager button:disabled { cursor: default; opacity: .45; }
+.cf-duplicate-reason { display: grid; gap: 6px; margin-top: 9px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.cf-duplicate-reason textarea { box-sizing: border-box; min-height: 54px; max-height: 110px; padding: 9px 10px; border: 1px solid #9eb8ae; border-radius: 7px; background: var(--bg-input); color: var(--text-primary); font: inherit; resize: vertical; }
+.cf-duplicate-audit { flex: none; max-height: 140px; overflow: auto; padding: 10px 14px; border-bottom: 1px solid #dec69f; background: #fff9ed; color: #764b13; font-size: 12px; }
+.cf-duplicate-audit summary { cursor: pointer; font-weight: 600; }
+.cf-duplicate-audit p { margin: 6px 0; line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 750px) { .cf-duplicate-overlay { padding: 8px; }.cf-duplicate-dialog { width: 100%; max-height: 96vh; }.cf-duplicate-dialog .cf-modal-body { padding: 12px; }.cf-duplicate-dialog .cf-modal-foot { flex-wrap: wrap; } }
+
+
+/* Shared funds presentation. Scoped to this workspace and its own dialogs. */
+#tab-contract-fees .cf-shell, .cf-modal { font-size: 13px; line-height: 1.5; }
+#tab-contract-fees .cf-funds-header { min-height: 68px; padding: 12px 16px; align-items: center; flex-direction: row; flex-wrap: wrap; }
+#tab-contract-fees .cf-funds-header h2 { margin: 0; font-size: 21px; line-height: 1.4; }
+#tab-contract-fees .cf-funds-header p { margin: 2px 0 0; font-size: 12px; color: var(--text-secondary); }
+#tab-contract-fees .cf-funds-eyebrow { display: none; }
+#tab-contract-fees .cf-funds-nav { min-height: 44px; padding: 5px 7px; flex-direction: row; align-items: center; }
+#tab-contract-fees .cf-funds-nav button { min-height: 32px; padding: 6px 12px; font-size: 13px; }
+#tab-contract-fees .cf-panel-head { padding: 12px 14px; gap: 12px; }
+#tab-contract-fees .cf-panel-head h3 { font-size: 15px; line-height: 1.4; }
+#tab-contract-fees .cf-panel-head p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-secondary); }
+#tab-contract-fees .cf-history-list > .cf-panel-head { min-height: 40px; padding: 8px 12px; gap: 8px; }
+#tab-contract-fees .cf-history-list > .cf-panel-head h3 { font-size: 14px; }
+#tab-contract-fees .cf-history-list > .cf-panel-head p { margin-top: 2px; line-height: 1.4; }
+#tab-contract-fees .cf-panel-link { font-size: 12px; }
+#tab-contract-fees .cf-actions { align-items: center; }
+#tab-contract-fees .cf-funds-stats .cf-stat::after { display: none; }
+#tab-contract-fees .cf-funds-stats .cf-stat { min-width: 0; }
+#tab-contract-fees .cf-funds-stats .cf-stat small { font-size: 12px; }
+#tab-contract-fees .cf-funds-stats.compact .cf-stat span { font-size: 12px; }
+#tab-contract-fees .cf-funds-stats.compact .cf-stat strong { font-size: 18px; }
+#tab-contract-fees [data-cf-tone] { --cf-tone: #2262ad; }
+#tab-contract-fees [data-cf-tone="teal"] { --cf-tone: #087e79; }
+#tab-contract-fees [data-cf-tone="amber"] { --cf-tone: #a96612; }
+#tab-contract-fees [data-cf-tone="purple"] { --cf-tone: #7950b2; }
+#tab-contract-fees [data-cf-tone="cyan"] { --cf-tone: #147589; }
+#tab-contract-fees .cf-manage-card, #tab-contract-fees .cf-funds-entries.cf-template-choices > button { min-height: 126px; padding: 14px; gap: 7px; border-color: color-mix(in srgb, var(--cf-tone) 24%, var(--border-color)); background: color-mix(in srgb, var(--cf-tone) 5%, var(--bg-card)); }
+#tab-contract-fees .cf-manage-card:hover, #tab-contract-fees .cf-funds-entries.cf-template-choices > button:hover { border-color: var(--cf-tone); background: color-mix(in srgb, var(--cf-tone) 9%, var(--bg-card)); }
+#tab-contract-fees .cf-manage-card-icon, #tab-contract-fees .cf-entry-icon { color: var(--cf-tone, var(--primary)); background: color-mix(in srgb, var(--cf-tone, var(--primary)) 12%, var(--bg-card)); }
+#tab-contract-fees .cf-manage-card strong, #tab-contract-fees .cf-template-choices > button > strong { font-size: 15px; }
+#tab-contract-fees .cf-manage-card b, #tab-contract-fees .cf-settings-entry { color: var(--cf-tone); font-size: 12px; }
+#tab-contract-fees .cf-funds-entries.cf-template-choices { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+#tab-contract-fees .cf-template-choices > button > span:not(.cf-manage-card-icon) { font-size: 12px; line-height: 1.5; }
+#tab-contract-fees .cf-pending-panel { overflow: hidden; }
+.cf-pending-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 16px; text-align: center; }
+.cf-pending-empty > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: #187658; background: #eaf6ef; font-size: 21px; }
+.cf-pending-empty strong { font-size: 14px; color: var(--text-primary); }
+.cf-pending-empty p { margin: 0; color: var(--text-secondary); font-size: 12px; }
+#tab-contract-fees .cf-pending-foot { font-size: 12px; padding: 10px 14px; }
+#tab-contract-fees .cf-reuse-featured { grid-template-columns: 1fr; gap: 12px; min-height: 0; padding: 12px; }
+#tab-contract-fees .cf-reuse-featured h4 { font-size: 16px; }
+#tab-contract-fees .cf-reuse-featured p, #tab-contract-fees .cf-reuse-featured dt, #tab-contract-fees .cf-reuse-tip, #tab-contract-fees .cf-reuse-start small { font-size: 12px; }
+#tab-contract-fees .cf-reuse-featured dl { flex-wrap: wrap; gap: 14px; }
+#tab-contract-fees .cf-reuse-start { justify-items: start; }
+#tab-contract-fees .cf-reuse-empty > span { font-size: 12px; }
+#tab-contract-fees .cf-reuse-empty > strong { margin: 0; font-size: 14px; }
+#tab-contract-fees .cf-reuse-alternatives { flex-wrap: wrap; }
+#tab-contract-fees .cf-reuse-alternatives b, #tab-contract-fees .cf-reuse-alternatives small { font-size: 12px; }
+#tab-contract-fees .cf-quick-panel .cf-funds-entries { grid-template-columns: 1fr; padding: 10px; gap: 8px; }
+#tab-contract-fees .cf-quick-panel .cf-funds-entries > button { min-height: 60px; grid-column: auto; padding: 10px; border-color: color-mix(in srgb, var(--cf-tone) 22%, var(--border-color)); background: color-mix(in srgb, var(--cf-tone) 4%, var(--bg-card)); }
+#tab-contract-fees .cf-quick-panel .cf-funds-entries > button:hover { transform: none; border-color: var(--cf-tone); }
+#tab-contract-fees .cf-quick-panel .cf-funds-entries strong { font-size: 13px; }
+#tab-contract-fees .cf-quick-panel .cf-funds-entries small { font-size: 12px; }
+#tab-contract-fees .cf-funds-table { font-size: 13px; }
+#tab-contract-fees .cf-funds-table th, #tab-contract-fees .cf-funds-table td { padding: 7px 10px; font-size: 13px; }
+#tab-contract-fees .cf-funds-table td:first-child strong { font-size: 13px; }
+#tab-contract-fees .cf-funds-table .cf-batch-period, #tab-contract-fees .cf-batch-more > summary, #tab-contract-fees .cf-pending-count { font-size: 12px; }
+#tab-contract-fees .cf-money-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#tab-contract-fees .cf-history-table { min-width: 920px; }
+#tab-contract-fees .cf-history-list .cf-row-actions { flex-wrap: nowrap; white-space: nowrap; }
+#tab-contract-fees .cf-history-controls .cf-history-category { min-height: 32px; }
+#tab-contract-fees .cf-history-controls .cf-history-category span, #tab-contract-fees .cf-history-controls .cf-history-category b { font-size: 12px; }
+.cf-finance-state { display: inline-flex; white-space: nowrap; border-radius: 5px; padding: 3px 7px; font-size: 12px; background: #fff3de; color: #925909; }
+.cf-finance-state.ok { background: #e7f5ec; color: #176d43; }
+.cf-finance-state.muted { background: #eef1f5; color: #536271; }
+#tab-contract-fees .cf-funds-pagination { font-size: 12px; }
+/* Unclassed legacy controls use the same secondary-button treatment. */
+#tab-contract-fees :is(.cf-row-actions, .cf-management-actions, .cf-panel-head) > button:not(.btn):not(.cf-panel-link):not(.cf-next-action), .cf-modal :is(.cf-modal-foot, .cf-print-column-row, .cf-print-column-add) > button:not(.btn) { border: 1px solid var(--border-color); border-radius: 7px; padding: 6px 10px; background: var(--bg-card); color: var(--text-primary); font: inherit; cursor: pointer; }
+#tab-contract-fees button, .cf-modal button { transition: background-color .12s, border-color .12s, color .12s; }
+#tab-contract-fees button:focus-visible, .cf-modal button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+#tab-contract-fees button:disabled, .cf-modal button:disabled { opacity: .5; cursor: default; }
+#tab-contract-fees .cf-template-remove { color: #b43636; }
+.cf-modal { width: min(960px, 96vw); }
+.cf-modal-head, .cf-modal-foot { flex: none; padding: 12px 18px; }
+.cf-modal-head { background: color-mix(in srgb, var(--primary) 5%, var(--bg-card)); }
+.cf-modal-head h3 { font-size: 17px; }
+.cf-modal .btn { min-height: 34px; padding: 6px 14px; font-size: 13px; }
+.cf-modal .cf-field > label { font-size: 13px; }
+.cf-modal .cf-field :is(input, select, textarea) { box-sizing: border-box; min-width: 0; font-size: 14px; }
+.cf-modal .cf-field .cf-hint { margin: 0; padding: 0; background: transparent; border: 0; font-size: 12px; line-height: 1.6; }
+.cf-modal .cf-check { display: flex; align-items: center; gap: 7px; }
+.cf-modal .cf-check input { width: auto; }
+.cf-modal .cf-close { width: 32px; height: 32px; padding: 0; border-radius: 7px; line-height: 1; }
+.cf-modal .cf-close:hover { color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.cf-template-editor-overlay .cf-modal { height: min(580px, 92vh); }
+.cf-template-editor-overlay .cf-modal-body { flex: 1; padding-top: 0; }
+.cf-template-tabs { position: sticky; top: 0; z-index: 3; display: flex; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border-color); background: var(--bg-card); }
+.cf-template-tabs button { border: 1px solid transparent; border-radius: 7px; padding: 8px 14px; color: var(--text-secondary); background: transparent; cursor: pointer; font: inherit; font-weight: 600; }
+.cf-template-tabs button[aria-selected="true"] { border-color: color-mix(in srgb, var(--primary) 24%, var(--border-color)); color: var(--primary); background: color-mix(in srgb, var(--primary) 9%, var(--bg-card)); }
+.cf-template-scope { margin: 10px 0 16px; font-size: 12px; color: var(--text-secondary); }
+.cf-template-panel[hidden] { display: none !important; }
+.cf-template-editor-form > .cf-error { margin-top: 14px; padding: 10px; border-radius: 7px; background: #fff0ef; }
+.cf-template-editor-overlay .cf-print-column-row { display: grid; grid-template-columns: minmax(120px, 1fr) 90px 32px 32px 58px; gap: 6px; }
+.cf-template-editor-overlay .cf-print-column-add > select { width: 90px; flex: 0 0 90px; }
+.cf-template-editor-overlay .cf-print-column-row > button { padding: 5px; font-size: 12px; }
+.cf-template-editor-overlay .cf-print-column-row > span { font-size: 12px; }
+@media (max-width: 1100px) { #tab-contract-fees .cf-funds-home-grid { grid-template-columns: 1fr; } #tab-contract-fees .cf-home-side { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { #tab-contract-fees .cf-home-side { grid-template-columns: 1fr; } #tab-contract-fees .cf-funds-header { align-items: flex-start; } #tab-contract-fees .cf-funds-nav { flex-wrap: wrap; } #tab-contract-fees .cf-funds-summary-tools { margin-left: 0; } .cf-modal-overlay { padding: 8px; } .cf-modal { max-height: 96vh; } .cf-template-editor-overlay .cf-modal { height: 94vh; } .cf-template-editor-overlay .cf-print-column-row { grid-template-columns: minmax(90px, 1fr) 66px 28px 28px 48px; gap: 4px; } }
+@media (prefers-reduced-motion: reduce) { #tab-contract-fees button, .cf-modal button { transition: none; } }
+
+.cf-template-more { grid-column: 1 / -1; border: 1px solid var(--border-color); border-radius: 8px; }
+.cf-template-more > summary { padding: 10px 12px; color: var(--text-primary); background: var(--bg-body); cursor: pointer; font-size: 13px; font-weight: 600; }
+.cf-template-more-body { padding: 12px; }
+
+/* Shared controls also cover secondary batch entries. */
+#tab-contract-fees .cf-funds-search input { box-sizing: border-box; min-width: 180px; width: min(320px, 100%); min-height: 34px; padding: 7px 10px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-input); color: var(--text-primary); font: inherit; }
+#tab-contract-fees .cf-funds-search input:focus { outline: 2px solid color-mix(in srgb, var(--primary) 30%, transparent); outline-offset: 1px; border-color: var(--primary); }
+.cf-batch-list-controls { overflow: visible; }
+#tab-contract-fees .cf-batch-list-controls > .cf-panel-head { padding: 6px 12px; }
+.cf-batch-list-controls .cf-panel-head > div { flex: 1; min-width: 0; }
+.cf-batch-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.cf-batch-list-controls .cf-panel-link { margin: 0; padding-left: 0; }
+.cf-batch-list-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 14px; border-top: 1px solid var(--border-color); }
+.cf-list-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--border-color); border-radius: 9px; background: var(--bg-body); }
+.cf-list-tabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-weight: 600; cursor: pointer; }
+.cf-list-tabs button.active { border-color: color-mix(in srgb, var(--primary) 25%, var(--border-color)); background: var(--bg-card); color: var(--primary); box-shadow: 0 1px 3px #183f2d0a; }
+.cf-list-tabs button > span { padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, currentColor 8%, var(--bg-card)); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cf-batch-list-toolbar .cf-funds-search { flex: 1 1 370px; justify-content: flex-end; align-items: center; }
+#tab-contract-fees .cf-batch-list-toolbar .cf-funds-search input { flex: 1; max-width: 320px; }
+.cf-batch-list.is-empty { min-height: 0; }
+.cf-batch-list .cf-funds-table th { position: sticky; top: 0; z-index: 2; background: var(--bg-body); white-space: nowrap; }
+.cf-batch-list .cf-funds-table td { vertical-align: middle; }
+.cf-batch-empty { display: grid; justify-items: center; gap: 8px; padding: 24px 16px; text-align: center; }
+.cf-batch-empty > span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--primary); background: color-mix(in srgb, var(--primary) 9%, var(--bg-card)); font-size: 21px; }
+.cf-batch-empty > strong { color: var(--text-primary); font-size: 14px; }
+.cf-batch-empty > p { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.cf-funds-pagination-empty { justify-content: flex-start; min-height: 36px; }
+.cf-modal .cf-payment-results-table { min-width: 650px; }
+.cf-modal .cf-payment-results-table td { vertical-align: middle; }
+.cf-modal .cf-payment-results-table td:last-child { min-width: 220px; }
+.cf-modal .cf-payment-results-table :is(input, select) { width: 100%; box-sizing: border-box; min-height: 34px; border: 1px solid var(--border-color); border-radius: 7px; padding: 7px 9px; background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 13px; }
+.cf-modal .cf-payment-results-table select { min-width: 120px; }
+.cf-modal .cf-payment-results-table :is(input, select):focus { outline: 2px solid color-mix(in srgb, var(--primary) 30%, transparent); outline-offset: 1px; border-color: var(--primary); }
+@media (max-width: 700px) { .cf-batch-list-controls .cf-panel-head { flex-wrap: wrap; } .cf-batch-list-toolbar .cf-funds-search { justify-content: flex-start; } #tab-contract-fees .cf-batch-list-toolbar .cf-funds-search input { max-width: none; min-width: 150px; } .cf-list-tabs { max-width: 100%; } }
+
+/* Category workbench shares the paged list and viewport menu. */
+#tab-contract-fees .cf-management-detail > .cf-panel-head { flex-wrap: wrap; gap: 10px 12px; padding: 10px 12px; }
+.cf-management-detail .cf-panel-link { white-space: nowrap; }
+.cf-management-detail .cf-manage-card-icon { flex: none; width: 34px; height: 34px; }
+.cf-category-identity { flex: 1 1 180px; min-width: 0; }
+#tab-contract-fees .cf-category-identity h3 { color: var(--cf-tone); font-size: 16px; }
+#tab-contract-fees .cf-category-identity p { margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; }
+.cf-management-detail .cf-management-actions { align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; padding: 0; }
+.cf-category-reuse-hint { margin: 0; padding: 6px 12px; border-top: 1px solid var(--border-color); color: var(--text-secondary); background: var(--bg-body); font-size: 12px; }
+#tab-contract-fees .cf-category-controls > .cf-panel-head { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; }
+.cf-category-list-label { display: flex; flex: 1 0 auto; align-items: center; gap: 10px; }
+.cf-category-list-label > span { font-size: 12px; }
+.cf-category-controls .cf-funds-search { flex: 1 1 350px; justify-content: flex-end; }
+#tab-contract-fees .cf-category-controls .cf-funds-search input { flex: 1; max-width: 320px; }
+.cf-category-list { min-height: 0; }
+#tab-contract-fees .cf-category-list .cf-funds-table { table-layout: fixed; min-width: 660px; }
+.cf-category-list .cf-col-batch { width: 36%; }
+.cf-category-list .cf-col-status { width: 14%; }
+.cf-category-list .cf-col-amount { width: 17%; }
+.cf-category-list .cf-col-people { width: 10%; }
+.cf-category-list .cf-col-actions { width: 23%; }
+.cf-category-list .cf-funds-table td:first-child { overflow-wrap: anywhere; }
+#tab-contract-fees .cf-category-list .cf-funds-table :is(th, td) { padding: 6px 10px; }
+.cf-batch-note { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 12px; }
+@media (max-width: 700px) { .cf-management-detail .cf-management-actions { justify-content: flex-start; margin-left: 0; flex-basis: 100%; } .cf-category-controls .cf-funds-search { justify-content: flex-start; } #tab-contract-fees .cf-category-controls .cf-funds-search input { min-width: 150px; max-width: none; } }
+
+.funds-resident-link-status{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:8px 0}.funds-resident-link-status span{flex:1}.resident-payment-attempts{margin-top:8px}.resident-payment-attempts table{font-size:12px;width:100%}
+
+.funds-resident-link-status button{border:1px solid var(--border-color,#cbdcde);border-radius:6px;background:var(--bg-card,#fff);color:var(--text-main,#334b59);padding:6px 12px;cursor:pointer}
+
+/* Account numbers are selectable and copied in full; tools never split a label. */
+.resident-account-card-head>div:first-child{min-width:0;flex:1}
+.resident-account-card-tools{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-shrink:0}
+.resident-account-card-tools .btn{padding:5px 8px;min-height:28px;font-size:12px;white-space:nowrap}
+.resident-account-number{white-space:nowrap;font-variant-numeric:tabular-nums;user-select:text;word-break:normal;overflow-wrap:normal;letter-spacing:.02em}
+.resident-account-card-head span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal;overflow-wrap:normal}
+.resident-account-card-head .resident-account-badge{margin-top:0}
+.resident-account-meta>span{white-space:nowrap;word-break:normal;overflow-wrap:normal}
+.household-360-dialog .resident-account-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:8px}
+.household-360-dialog .resident-account-card{padding:10px 12px;gap:7px}
+.household-360-dialog .resident-account-card-head{gap:8px}
+.household-360-dialog .resident-account-card-head strong{font-size:13px}
+.household-360-dialog .resident-account-meta{gap:5px 14px}
+@media(max-width:850px){.household-360-dialog .resident-account-card-head{flex-direction:column;align-items:stretch}.household-360-dialog .resident-account-card-tools{justify-content:flex-start}}
+
+/* Unified history keeps labels compact and scrolls whole tables, never individual card digits. */
+.cf-history-controls .cf-history-filter { justify-content:flex-start; }
+.cf-history-controls .cf-history-filter select { max-width:210px; }
+.cf-history-category-fold { padding:8px 12px; }
+.cf-history-category-fold > summary { cursor:pointer; color:var(--text-secondary); font-size:12px; }
+.cf-history-table td { white-space:nowrap; vertical-align:top; }
+.cf-history-table td small { display:block; color:var(--text-secondary); font-size:12px; margin-top:3px; }
+.cf-history-controls .cf-history-filter > .cf-funds-search { flex:1 1 100%; justify-content:flex-start; flex-wrap:wrap; }
+.cf-history-controls .cf-funds-search input { width:min(360px,100%); }
+.cf-history-list button { border:1px solid var(--border-color); border-radius:7px; background:var(--bg-card); color:var(--text-primary); font:inherit; padding:5px 9px; cursor:pointer; white-space:nowrap; }
+.cf-history-list button:hover:not(:disabled) { border-color:var(--primary); color:var(--primary); }
+.cf-shell:has(.cf-history-detail) > #funds-resident-link-status { display: none; }
+.cf-history-detail { display: grid; gap: 12px; min-width: 0; }
+.cf-history-batch-overview { padding: 16px 18px; display: grid; gap: 12px; min-width: 0; }
+.cf-history-detail .cf-history-back {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+.cf-history-back:hover { text-decoration: underline; }
+.cf-history-detail-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.cf-history-detail-heading h3 { margin: 0; font-size: 20px; line-height: 1.4; overflow-wrap: anywhere; }
+.cf-history-detail-heading span { color: var(--text-secondary); }
+.cf-history-metadata { display: flex; flex-wrap: wrap; gap: 5px 20px; margin: 0; color: var(--text-primary); }
+.cf-history-metadata div { display: flex; gap: 6px; min-width: 0; }
+.cf-history-metadata dt { color: var(--text-secondary); flex: none; }
+.cf-history-metadata dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cf-history-batch-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-body);
+  margin: 0;
+}
+.cf-history-batch-metrics > div { padding: 9px 13px; min-width: 0; }
+.cf-history-batch-metrics > div + div { border-inline-start: 1px solid var(--border-color); }
+.cf-history-batch-metrics dt, .cf-history-batch-metrics span { color: var(--text-secondary); font-size: 12px; }
+.cf-history-batch-metrics dd { margin: 2px 0; font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cf-history-people { min-width: 0; overflow: hidden; }
+.cf-history-people-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-color);
+}
+.cf-history-people-toolbar h4 { margin: 0; font-size: 15px; }
+.cf-history-people-search { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: max-content; max-width: 100%; }
+.cf-history-people-search :is(input, select, button) {
+  min-height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  padding: 5px 9px;
+}
+.cf-history-people-search input { width: 230px; max-width: 100%; min-width: 0; }
+.cf-history-people-search input:focus { border-color: var(--primary); outline: 2px solid color-mix(in srgb, var(--primary) 25%, transparent); }
+.cf-history-people-search button { cursor: pointer; }
+.cf-history-people-results .cf-table-wrap { max-height: clamp(250px, 51vh, 620px); overflow: auto; }
+.cf-history-people-table { min-width: 630px; table-layout: fixed; }
+.cf-history-people-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  white-space: normal;
+}
+.cf-history-people-table :is(th, td) { padding: 8px 10px; overflow-wrap: anywhere; }
+.cf-history-people-table th.cf-history-person-work { width: 22%; }
+.cf-history-people-table th.cf-history-person-batch { width: 16%; }
+.cf-history-people-table th.cf-history-account { width: 16%; }
+.cf-history-people-table td { vertical-align: top; }
+.cf-history-people-table td small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 11.5px; }
+.cf-history-people-table tbody tr:hover > td { background: color-mix(in srgb, var(--primary) 4%, var(--bg-card)); }
+.cf-history-people-table .cf-history-person-numbers { text-align: right; font-variant-numeric: tabular-nums; }
+.cf-history-person-link { margin-top: 3px; color: var(--text-secondary); font-size: 11.5px; }
+.cf-history-people-table .cf-history-account { font-variant-numeric: tabular-nums; }
+.cf-history-people-table :is(.cf-history-resident-link, .cf-history-account button) {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.cf-history-people-table button:hover { text-decoration: underline; }
+.cf-history-resident-link.pending { color: #9a560d; }
+.cf-history-people-table .cf-history-account button { font-size: 11.5px; margin-inline-end: 8px; }
+.cf-history-people-table summary { cursor: pointer; color: var(--text-secondary); font-size: 11.5px; margin-top: 3px; }
+.cf-history-people-table details p { margin: 5px 0; font-size: 11.5px; }
+.cf-history-people-results .cf-funds-pagination { border-top: 1px solid var(--border-color); }
+.cf-history-people-count { color: var(--text-secondary); }

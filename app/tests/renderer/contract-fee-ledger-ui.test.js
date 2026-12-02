@@ -20,7 +20,7 @@ test('loads the dedicated contract ledger assets before the workspace in Foundat
 });
 
 test('uses the confirmed Chinese overview and full-screen household editor', () => {
-  for (const label of ['承包费项目台账', '先定各组总额，再按户计算到分', '本年度承包费', '已分配到户', '尚待人工补入', '待完成项目', '涉及组别', '按组看项目', '新建承包项目']) assert.match(script, new RegExp(label, 'u'));
+  for (const label of ['承包费项目台账', '地块、组别与分配方案', '按地块查看', '按组看项目', '新建承包项目', '常用名册', '来源']) assert.match(script, new RegExp(label, 'u'));
   for (const label of ['一户一行', '户主', '收款人', '基础金额', '尾差', '最终金额', '完整银行卡号', '批量填写', '字段与计算规则', '尾差补入', '输出表格设置']) assert.match(script, new RegExp(label, 'u'));
   assert.match(stylesheet, /\.cfl-fullscreen/u);
   assert.match(stylesheet, /\.cfl-household-table-wrap/u);

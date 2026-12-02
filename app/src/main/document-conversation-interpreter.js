@@ -26,20 +26,8 @@ function detectDocumentKind(text, preferredKind = 'auto') {
   return 'report';
 }
 
-function defaultTemplateFor(kind, text = '') {
-  const normalized = cleanText(text);
-  if (kind === 'contract') {
-    if (/(租赁|出租|承租)/u.test(normalized)) return 'contract-lease';
-    if (/(采购|购买|供货)/u.test(normalized)) return 'contract-procurement';
-    if (/(劳务|用工)/u.test(normalized)) return 'contract-labor';
-    if (/(合作|协议)/u.test(normalized)) return 'contract-cooperation';
-    return 'contract-service';
-  }
-  if (/(请示|申请|拨付|审批)/u.test(normalized)) return 'report-request';
-  if (/(总结|年度工作)/u.test(normalized)) return 'report-work-summary';
-  if (/(调研|调查研究)/u.test(normalized)) return 'report-research';
-  if (/(情况|通报)/u.test(normalized)) return 'report-situation';
-  return 'report-work';
+function defaultTemplateFor(kind) {
+  return kind === 'contract' ? 'contract-free' : 'report-free';
 }
 
 function buildConversationMessages({
@@ -49,23 +37,11 @@ function buildConversationMessages({
   currentContent = '',
   referencePrompt = '无',
 }) {
-  // Report/contract templates share their field definitions. Send each schema once,
-  // while keeping every template available and all selected facts intact.
-  const fieldSchemas = {};
-  const schemaIds = new Map();
-  const templates = listTemplates().filter((item) => !item.isCustom).map((item) => {
-    const fields = item.fields.map((field) => ({ key: field.key, label: field.label, required: Boolean(field.required) }));
-    const key = JSON.stringify(fields);
-    if (!schemaIds.has(key)) {
-      const id = `fields-${schemaIds.size + 1}`;
-      schemaIds.set(key, id);
-      fieldSchemas[id] = fields;
-    }
-    return { id: item.id, documentKind: item.documentKind, name: item.name, fieldsSchema: schemaIds.get(key) };
-  });
+  const templates = ['report-free', 'contract-free'].map(id => getTemplate(id));
+  const fieldSchemas = Object.fromEntries(templates.map(item => [item.documentKind, item.fields.map(({key,label}) => ({key,label}))]));
   const schema = {
     documentKind: 'report 或 contract',
-    templateId: '上方模板中的一个 id',
+    templateId: '报告使用 report-free，合同使用 contract-free',
     assistantMessage: '简短说明已经生成或重新生成',
     fields: `所选模板的字段对象，只能填写用户明确提供或确认的事实；合同关键项缺失时填写${REQUIRED_PLACEHOLDER}`,
     documentText: `直接生成的完整公文纯文本；合同关键项缺失时在正文对应位置写${REQUIRED_PLACEHOLDER}`,
@@ -79,8 +55,10 @@ function buildConversationMessages({
         `不得杜撰姓名、主体、金额、日期、政策编号或其他事实。地点、工作方式、成效、问题和统计数字等未提供的信息，不得扩写成已经发生的事实。未提供的成效和问题章节直接省略，不得写成“没有问题”“未收到反馈”或“意识增强”。不要为凑字数编造；合同必需信息缺失时使用${REQUIRED_PLACEHOLDER}。`,
         `合同中的甲乙双方、标的或服务、金额或计价、期限、付款、违约责任和争议解决缺失时，字段和正文都必须明确写${REQUIRED_PLACEHOLDER}，不能因此停止生成。`,
         `输出结构：${JSON.stringify(schema)}`,
-        `可选模板：${JSON.stringify(templates)}`,
-        `模板字段定义（按 fieldsSchema 取用）：${JSON.stringify(fieldSchemas)}`,
+        '只区分报告与合同，不套用固定模板。报告根据用户描述组织请示、通知、通告、总结、方案或其他材料，避免机械拼接背景、成效、问题等无关章节。合同根据实际标的组织必要条款。',
+        `可提取的事项字段：${JSON.stringify(fieldSchemas)}`,
+        '沿用我居、本居等社区称谓。保留用户明确要求保留的表述，不将参考资料中的姓名、金额、日期当成本次事实。',
+        '优先级：本次明确要求高于长期写作偏好；人工设置或明确长期要求高于自动归纳习惯，个人偏好高于历史写法。历史写法只影响表达与结构，不能提供本次主体、金额、日期、事实或合同条款中的具体约定。',
       ].join('\n'),
     },
     {
@@ -101,6 +79,7 @@ function parseConversationResponse(content, {
   fallbackKind = 'report',
   fallbackTemplateId = defaultTemplateFor(fallbackKind),
   currentFields = {},
+  forceKind = null,
 } = {}) {
   const normalizedContent = cleanText(content);
   if (!normalizedContent) throw new Error('AI 未返回完整公文正文，请重试');
@@ -109,7 +88,7 @@ function parseConversationResponse(content, {
     throw new Error('AI 返回公文格式不完整，请保留当前草稿后重试');
   }
   const parsed = structured || { documentText: normalizedContent };
-  const documentKind = ['report', 'contract'].includes(parsed.documentKind) ? parsed.documentKind : fallbackKind;
+  const documentKind = ['report', 'contract'].includes(forceKind) ? forceKind : ['report', 'contract'].includes(parsed.documentKind) ? parsed.documentKind : fallbackKind;
   let templateId = cleanText(parsed.templateId) || fallbackTemplateId;
   let template;
   try {
@@ -126,6 +105,7 @@ function parseConversationResponse(content, {
   const missingKeys = documentKind === 'contract'
     ? [...new Set([...validation.missing, ...CONTRACT_REQUIRED.filter(([key]) => !cleanText(fields[key]) || ['待补充', '请补充'].includes(cleanText(fields[key]))).map(([key]) => key)])]
     : validation.missing;
+  if (!cleanText(fields.title)) fields.title = cleanText(parsed.title) || cleanText(parsed.documentText).split('\n')[0].slice(0, 80) || (documentKind === 'contract' ? '新建合同' : '新建报告');
   const missing = missingKeys.map((key) => template.fields.find((field) => field.key === key)?.label || key);
   if (documentKind === 'contract') {
     for (const key of missingKeys) fields[key] = REQUIRED_PLACEHOLDER;

@@ -417,14 +417,14 @@ test('keeps configured template columns while remaining compatible with earlier 
   assert.deepEqual(older.columns.map((item) => item.label), ['事项', '金额']);
 });
 
-test('requires an explicit bank-card decision before completing an imported disbursement batch', () => {
-  const residents = [{ id: 'p-card', name: '王五', village_group: '东一组', id_card: '320000199001010099', bankAccounts: [{ cardNumber: '62220001', isDefault: true }] }];
+test('preserves the resident default card while automatically using an imported account for this payment', () => {
+  const residents = [{ id: 'p-card', name: '王五', village_group: '东一组', id_card: '11010519491231002X', bankAccounts: [{ cardNumber: '62220001', isDefault: true }] }];
   const batch = model.createTemplateDisbursementBatch({
     categoryId: 'category-subsidy', categoryName: '补贴', templateKey: 'custom_import', templateId: 'template-import', period: '2026年9月',
-    items: [{ name: '王五', groupName: '东一组', bankCard: '62220002', finalAmount: 100, customData: { 身份证号: '320000199001010099' } }],
+    items: [{ name: '王五', groupName: '东一组', bankCard: '62220002', finalAmount: 100, customData: { 身份证号: '11010519491231002X' } }],
   }, { personnel: [], now, id: 'import-batch' });
-  batch.items[0].idCard = '320000199001010099';
-  assert.throws(() => model.completeTemplateDisbursementBatch(batch, { personnel: residents, now }), /银行卡.*选择/u);
+  batch.items[0].idCard = '11010519491231002X';
+  const automatic=model.completeTemplateDisbursementBatch(batch,{personnel:residents,now});assert.equal(model.defaultBankCard(automatic.personnel[0]),'62220001');assert.equal(automatic.batch.residentSyncResults[0].status,'add-backup-card');assert.equal(automatic.personnel[0].bankAccounts.length,2);
   const once = model.completeTemplateDisbursementBatch(batch, { personnel: residents, resolutions: { [batch.items[0].id]: { personId: 'p-card', bankCardDecision: 'once' } }, now });
   assert.equal(once.batch.status, 'completed');
   assert.equal(model.defaultBankCard(once.personnel[0]), '62220001');
@@ -496,13 +496,13 @@ test('creates a resident from a completed disbursement even when identity card i
   assert.equal(completed.personnel[0].disbursementHistory[0].workItem, '道路保洁');
 });
 
-test('requires manual choice rather than silently merging a same-named resident without an identity card', () => {
+test('a unique name and group links without an ID card while explicit creation remains a separate choice', () => {
   const batch = model.createTemplateDisbursementBatch({
     categoryId: 'category-casual', categoryName: '杂工补贴', templateKey: 'casual_labor', templateId: 'template-casual', period: '2026年9月',
     items: [{ name: '同名人员', groupName: '东二组', bankCard: '6222000000000002', workDays: 1, unitPrice: 100 }],
   }, { personnel: [], now, id: 'same-name-batch' });
   const residents = [{ id: 'existing-person', name: '同名人员', village_group: '东二组' }];
-  assert.throws(() => model.completeTemplateDisbursementBatch(batch, { personnel: residents, now }), /同名居民/u);
+  const linked=model.completeTemplateDisbursementBatch(batch,{personnel:residents,now});assert.equal(linked.personnel.length,1);assert.equal(linked.batch.items[0].personId,'existing-person');
   const completed = model.completeTemplateDisbursementBatch(batch, { personnel: residents, resolutions: { [batch.items[0].id]: { personId: '__new__' } }, now });
   assert.equal(completed.personnel.length, 2);
   assert.equal(completed.personnel[1].name, '同名人员');

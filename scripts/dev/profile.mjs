@@ -21,6 +21,18 @@ export function relocatePaths(value, from, to) {
   return value;
 }
 async function exists(file) { try { await fs.access(file); return true; } catch(error) { if(error.code === 'ENOENT')return false;throw error; } }
+export async function selectDevelopmentProfile({ stateDirectory, explicitProfile }) {
+  if (explicitProfile) return path.resolve(explicitProfile);
+  const fallback = path.join(stateDirectory, 'user-data');
+  let previous;
+  try { previous = JSON.parse(await fs.readFile(path.join(stateDirectory, 'runtime.json'), 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return fallback; throw error; }
+  if (!previous?.profile) return fallback;
+  const candidate = path.resolve(previous.profile), root = await fs.realpath(stateDirectory);
+  const realCandidate = await fs.realpath(candidate).catch(error => { if (error.code === 'ENOENT') throw Error('上次开发数据目录已不存在，请明确指定预览目录；不会自动切换到空库'); throw error; });
+  if (!realCandidate.startsWith(root + path.sep) || !await exists(path.join(candidate, 'development-profile.json'))) throw Error('上次开发数据目录未通过独立副本校验，请明确指定预览目录');
+  return candidate;
+}
 async function rewriteJsonFiles(directory, source, destination) {
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);

@@ -5,7 +5,246 @@
 .community-map-canvas{flex:1;min-height:350px;position:relative;isolation:isolate;border:1px solid #d9e3df;border-radius:10px;background:#edf3f0}.community-map-settings .leaflet-container{font:inherit}.community-village-marker span{display:block;white-space:nowrap;background:#ef4444;color:#fff;border:2px solid #fff;border-radius:14px;text-align:center;font-size:12px;line-height:24px;box-shadow:0 2px 5px #0003}.community-map-settings .leaflet-control a{color:#334155}
 .community-statistics-reference{min-width:0;height:100%;overflow:auto;padding:0 0 8px}.community-statistics-reference>section{min-height:100%;box-sizing:border-box}.community-statistics-reference .statistics-profile-view{padding:0;min-width:0}.community-statistics-reference .echarts-box{min-height:0}.statistics-domain-unavailable{padding:40px 20px;margin:12px 0;border:1px solid #dde7e2;border-radius:10px;color:var(--text-secondary,#64748b);background:var(--bg-card,#fff)}
 .community-stat-detail-backdrop{position:fixed;inset:0;z-index:2500;display:grid;place-items:center;background:#182b4055;padding:24px}.community-stat-detail{background:var(--bg-card,#fff);border-radius:14px;max-width:900px;width:100%;max-height:85vh;overflow:auto;padding:22px;box-shadow:0 12px 40px #0003}.community-stat-detail header{display:flex;justify-content:space-between;align-items:center}.community-stat-detail table{width:100%;border-collapse:collapse}.community-stat-detail th,.community-stat-detail td{text-align:left;padding:9px;border-bottom:1px solid #e1e8e5}
-.community-data-screen{position:fixed;inset:0;z-index:2200;box-sizing:border-box;background:#071526;color:#d6e8f5;padding:22px;display:flex;flex-direction:column;gap:16px;overflow:auto}.community-data-screen header{display:flex;align-items:center;justify-content:space-between;gap:12px}.community-data-screen h1{font-size:25px;margin:0}.community-data-screen header p{margin:6px 0 0;color:#84a6ba}.community-data-screen button{border:1px solid #3c6580;border-radius:6px;background:#112d43;color:#e1f5ff;padding:8px 14px;margin-left:8px;cursor:pointer}.community-screen-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.community-screen-kpis>div{padding:15px 18px;border:1px solid #244459;border-top:3px solid #0fbcaa;border-radius:8px;background:#0c2235;display:flex;flex-direction:column;gap:8px}.community-screen-kpis strong{font-size:26px;color:#66e7cf}.community-screen-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(300px,2fr) minmax(220px,1fr);gap:16px;flex:1;min-height:420px}.community-screen-grid aside{display:flex;flex-direction:column;gap:14px;min-width:0}.community-screen-card{padding:16px;background:#0c2235;border:1px solid #244459;border-radius:8px}.community-screen-card h3{font-size:16px;color:#6ae3d1;margin:0 0 10px}.community-screen-card ul{padding:0;margin:0;list-style:none;max-height:42vh;overflow:auto}.community-screen-card li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #244459;font-size:13px}.community-screen-card p{font-size:14px}.community-screen-map{position:relative;min-height:420px;border:1px solid #244459;border-radius:8px;overflow:hidden;background:#102335;isolation:isolate}.community-screen-map-canvas{position:absolute;inset:0;background:#102335}.community-screen-map-status{position:absolute;z-index:600;bottom:28px;left:12px;right:12px;background:#102335e8;padding:12px;border-radius:6px;font-size:13px}
-@media(max-width:1100px){.community-map-settings{padding:10px}.community-map-toolbar input{width:100%}.community-data-screen{padding:12px}.community-screen-grid{grid-template-columns:1fr 1fr}.community-screen-map{grid-column:1/-1;grid-row:1;min-height:340px}.community-screen-kpis{gap:6px}.community-screen-kpis>div{padding:10px}.community-screen-kpis strong{font-size:19px}.community-data-screen h1{font-size:20px}}
+@media(max-width:1100px){.community-map-settings{padding:10px}.community-map-toolbar input{width:100%}}
+.community-statistics-quick-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 24px;
+  padding: 10px 14px;
+  margin: 0 0 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+}
+.community-statistics-quick-summary strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 
-body.community-data-screen-active #aiCopilotToggleBtn{display:none!important}
+.canvas-wrapper:has(.statistics-household-drilldown) > canvas { visibility: hidden; }
+.statistics-household-drilldown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text-primary, #26364a);
+}
+.statistics-household-drilldown header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 12px;
+  background: var(--bg-card, #fff);
+  border-bottom: 1px solid var(--border-color, #dce5e2);
+}
+.statistics-household-drilldown h4 {
+  margin: 0;
+  flex: 1 1 54px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.statistics-drilldown-total { margin-left: auto; color: var(--primary, #08775a); white-space: nowrap; }
+.statistics-drilldown-area { flex: 1 1 auto; min-height: 0; position: relative; overflow: auto; scroll-behavior: auto; }
+.statistics-drilldown-area.is-pannable { cursor: grab; }
+.statistics-drilldown-area.is-dragging { cursor: grabbing; user-select: none; }
+.statistics-drilldown-surface { position: relative; overflow: clip; }
+.statistics-drilldown-stage { position: absolute; top: 50%; left: 50%; }
+.statistics-drilldown-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.statistics-drilldown-links line { stroke: #10b981; stroke-opacity: .48; stroke-width: 1.6px; }
+.statistics-drilldown-stage.is-dense .statistics-drilldown-links line { stroke-opacity: .22; }
+.statistics-drilldown-flow { fill: #0c8d72; animation: statistics-drilldown-flow 3.6s linear infinite; }
+.statistics-drilldown-stage.is-offscreen .statistics-drilldown-flow { animation-play-state: paused; }
+.dark-theme .statistics-drilldown-flow { fill: #5eead4; }
+@keyframes statistics-drilldown-flow {
+  0% { transform: translate(0, 0); opacity: 0; }
+  18%, 80% { opacity: .85; }
+  100% { transform: translate(var(--flow-x), var(--flow-y)); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .statistics-drilldown-flow { display: none; animation: none; }
+}
+.statistics-drilldown-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  padding: 3px;
+  border: 1.8px solid #059669;
+  border-radius: 50%;
+  background: #ecfdf5;
+  color: #065f46;
+  box-shadow: 0 0 0 1.5px #10b98133;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.15;
+  text-align: center;
+}
+button.statistics-drilldown-node { cursor: pointer; }
+.statistics-drilldown-node.is-center {
+  width: 56px;
+  height: 56px;
+  border-width: 2.2px;
+  border-color: #047857;
+  background: #d1fae5;
+}
+.statistics-drilldown-node :is(strong, span) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.statistics-drilldown-node span { font-size: 9px; }
+button.statistics-drilldown-node:is(:hover, :focus-visible) { background: #bff4dd; outline: 2px solid #047857; outline-offset: 1px; z-index: 1; }
+.dark-theme .statistics-drilldown-node { color: #ecfdf5; background: #022c22; }
+.dark-theme .statistics-drilldown-node.is-center,
+.dark-theme button.statistics-drilldown-node:is(:hover, :focus-visible) { background: #064e3b; }
+.statistics-household-drilldown header button { min-height: 27px; padding: 3px 9px; white-space: nowrap; }
+.statistics-drilldown-zoom { display: flex; gap: 4px; margin-left: auto; }
+.statistics-drilldown-zoom .btn { min-width: 32px; padding-inline: 6px; }
+.statistics-drilldown-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--text-secondary, #536678); }
+
+.housing-statistics {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  min-width: 0;
+  color: var(--text-primary, #26364a);
+}
+.housing-stat-card h4, .housing-statistics p { margin: 0; }
+.housing-stat-year, .housing-stat-empty {
+  color: var(--text-secondary, #526275);
+}
+.housing-stat-year { font-size: 12px; }
+.housing-stat-button {
+  border: 1px solid var(--border-color, #d8e0e8);
+  border-radius: 7px;
+  padding: 6px 12px;
+  color: inherit;
+  background: var(--bg-card, #fff);
+  cursor: pointer;
+}
+.housing-stat-button:hover { background: var(--bg-secondary, #f3f6f8); }
+.housing-stat-card {
+  min-width: 0;
+  border: 1px solid var(--border-color, #d8e0e8);
+  border-radius: 10px;
+  background: var(--bg-card, #fff);
+}
+.housing-stat-metrics, .housing-stat-charts { display: grid; gap: 12px; }
+.housing-stat-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.housing-stat-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.housing-stat-distribution, .housing-stat-message { padding: 14px; }
+.housing-statistics .housing-stat-metric {
+  --metric-accent: #10b981;
+  --metric-ink: #047857;
+  display: block;
+  text-align: start;
+  padding: 12px 14px;
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-weight: 400;
+  border-top: 3px solid var(--metric-accent);
+  cursor: pointer;
+}
+.housing-stat-metric:hover { box-shadow: 0 6px 16px #0000000f; }
+.housing-stat-metric.tone-blue { --metric-accent: #3b82f6; --metric-ink: #1d4ed8; }
+.housing-stat-metric.tone-purple { --metric-accent: #8b5cf6; --metric-ink: #6d28d9; }
+.housing-stat-metric.tone-amber { --metric-accent: #f59e0b; --metric-ink: #b45309; }
+.housing-stat-metric.tone-danger { --metric-accent: #ef4444; --metric-ink: #b91c1c; }
+:is(body.dark-theme, html.dark) .housing-stat-metric { --metric-ink: color-mix(in srgb, var(--metric-accent), white 45%); }
+.housing-stat-metric-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+.housing-stat-metric-title { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.housing-stat-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--metric-accent) 12%, transparent);
+  color: var(--metric-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.housing-stat-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 5px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.housing-stat-value strong { font-size: 24px; font-weight: 800; line-height: 1.15; color: var(--text-primary); }
+.housing-stat-metric-detail { display: block; margin-top: 6px; font-size: 11.5px; color: var(--text-secondary); }
+.housing-stat-metric-detail strong { color: var(--text-primary); }
+.housing-stat-placeholder.el-empty { padding-top: 40px; }
+.housing-stat-placeholder .el-empty__image { max-width: 45%; }
+.housing-statistics .housing-stat-placeholder-link {
+  display: inline;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.housing-stat-placeholder-link:hover { text-decoration: underline; }
+.housing-stat-table-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.housing-stat-table-header input { max-width: 100%; }
+.housing-stat-distribution ul { margin: 12px 0 0; padding: 0; list-style: none; }
+.housing-stat-distribution li {
+  display: grid;
+  grid-template-columns: minmax(6em, 1fr) minmax(24px, 2fr) minmax(2ch, auto);
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.housing-stat-distribution li strong { text-align: end; font-variant-numeric: tabular-nums; }
+.housing-stat-track, .housing-stat-track > span { display: block; border-radius: 6px; block-size: 7px; }
+.housing-stat-track { background: var(--bg-secondary, #edf2f7); }
+.housing-stat-track > span { background: var(--theme-color, #07865f); }
+.housing-stat-distribution .housing-stat-empty { margin-top: 12px; }
+.housing-stat-sites .housing-stat-empty { padding: 12px 14px; }
+.housing-stat-table-scroll { overflow-x: auto; }
+.housing-stat-sites table { width: 100%; border-collapse: collapse; }
+.housing-stat-sites th, .housing-stat-sites td {
+  border-top: 1px solid var(--border-color, #d8e0e8);
+  padding: 8px 12px;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.housing-stat-sites thead { background: var(--bg-secondary, #f3f6f8); }
+.housing-stat-sites th:first-child { text-align: start; }
+.housing-stat-message button { margin-top: 10px; }
+@media (max-width: 1240px) {
+  .housing-stat-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+}
+@media (max-width: 750px) {
+  .housing-stat-charts { grid-template-columns: minmax(0, 1fr); }
+}

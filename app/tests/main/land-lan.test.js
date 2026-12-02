@@ -1,0 +1,28 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+const {LanWorkspaceService}=require('../../src/main/lan-workspace-service');
+test('LAN land transactions and linked attachments respect land permissions without archive or resident access',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'land-lan-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const profiles={writer:{id:'writer',mainAccountId:'owner',role:'member',isActive:true,permissions:{land:['view','create','update']}},reader:{id:'reader',mainAccountId:'owner',role:'member',isActive:true,permissions:{land:['view']}},revoked:{id:'revoked',mainAccountId:'owner',role:'member',isActive:true,permissions:{land:[]}}};
+ const fetchImpl=async(url,options)=>({ok:true,status:200,json:async()=>url.endsWith('/api/auth/entitlement')?{valid:true,plan:'permanent'}:{user:profiles[options.headers.Authorization.replace('Bearer ','')]}});
+ const service=new LanWorkspaceService({userDataPath:root,port:0,host:'127.0.0.1',discovery:false,fetchImpl});t.after(()=>service.stop());
+ const privateFile=path.join(root,'private.pdf');await fs.writeFile(privateFile,'private fixture');
+ await service.initialize({ownerId:'owner',cloudBaseUrl:'https://account.example.com',sourceVersion:1,data:{personnel:[{id:'p1',name:'合成居民',bankAccounts:[{cardNumber:'PRIVATE'}]}],finances:[{id:'f1',amount:100}],documents:[{id:'other',file_path:privateFile}],landParcel:[{id:'l1',code:'L001',parcel_name:'合成地块',areaMu:1,contractorIds:['p1']}]}});
+ const send=(pathname,method='GET',body,token='writer',headers={})=>fetch(`http://127.0.0.1:${service.info().port}/api/unit/workspace/${pathname}`,{method,headers:{Authorization:'Bearer '+token,...headers},...(body!==undefined?{body:typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body)}:{})});
+ const business=async(path,method='GET',body,token='writer')=>(await send('business','POST',{path:'/api/v3'+path,method,body},token)).json();
+ const snapshot=await(await send('data')).json();assert.equal(snapshot.data.personnel,undefined);assert.equal(snapshot.data.finances,undefined);assert.equal(snapshot.data.documents,undefined);
+ const people=await business('/land-parcels/context/people');assert.equal(people.data.items[0].bankAccounts,undefined);assert.equal(people.data.items[0].id,'p1');
+ let parcel=(await business('/land-parcels/l1')).data.parcel;
+ const input={operationUuid:'lan-transfer',selection:{mode:'manual',items:[{id:parcel.id,baseVersion:parcel.version,transferBaseVersion:null}]},patch:{transfer:{action:'register',existingPolicy:'skip',recipient:{name:'合成合作社'}}}};
+ assert.equal((await business('/land-parcels/batch-patch','POST',input,'reader')).error.code,'FORBIDDEN');
+ assert.equal((await business('/land-parcels/batch-patch','POST',input)).ok,true);assert.equal((await business('/land-parcels/batch-patch','POST',input)).data.replayed,true);
+ parcel=(await business('/land-parcels/l1')).data.parcel;assert.equal(parcel.currentTransfer.recipientNameSnapshot,'合成合作社');assert.equal(parcel.contractorIds[0],'p1');
+ const denied=await send('files?landParcelId=l1','POST',Buffer.from('%PDF-fixture'),'reader',{'X-File-Name':'fixture.pdf'});assert.equal(denied.status,403);
+ const uploadedResponse=await send('files?landParcelId=l1','POST',Buffer.from('%PDF-fixture'),'writer',{'X-File-Name':'fixture.pdf'});assert.equal(uploadedResponse.status,200);const uploaded=await uploadedResponse.json();assert.equal(uploaded.document.links[0].landParcelId,'l1');
+ assert.equal(await(await send('files/'+uploaded.id,'GET',undefined,'reader')).text(),'%PDF-fixture');
+ assert.equal((await send('files/'+uploaded.id,'GET',undefined,'revoked')).status,403);assert.equal((await send('files/other','GET',undefined,'reader')).status,403);
+ assert.deepEqual((await business('/land-parcels/attachments','GET',undefined,'reader')).data.items.map(row=>row.id),[uploaded.id]);
+ assert.equal((await business('/people','GET',undefined,'writer')).error, '不支持此共享业务接口');
+ assert.equal((await service.readWorkspace()).data.landParcel[0].transferHistory.length,1);
+ await service.stop();const restarted=new LanWorkspaceService({userDataPath:root,port:0,host:'127.0.0.1',discovery:false,fetchImpl});t.after(()=>restarted.stop());await restarted.startIfConfigured();assert.equal((await restarted.readWorkspace()).data.landParcel[0].currentTransfer.recipientNameSnapshot,'合成合作社');
+});

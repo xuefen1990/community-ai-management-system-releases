@@ -1,5 +1,5 @@
 'use strict';
-const { revision, checkVersion, fail } = require('./foundation-data-model');
+const { revision, checkVersion, fail, derivedId } = require('./foundation-data-model');
 const certificateDefaults = require('./foundation-certificate-templates.json');
 const list = value => Array.isArray(value) ? value : [];
 const text = value => value == null ? '' : String(value);
@@ -28,7 +28,8 @@ const DOMAINS = Object.freeze({
   } },
   '/finance-records': { collections: ['finances', 'financeRecords'], response: 'record', fields: {
     recordType: ['type'], recordDate: ['date'], voucherNo: ['voucherNumber', 'voucher_no'],
-    summary: ['summary'], category: ['category'], handler: ['handler'], counterparty: ['counterparty'],
+    summary: ['summary'], category: ['category'], handler: ['handler'], counterparty: ['counterpartyName', 'counterparty_name'],
+    counterpartyAccount: ['counterparty_account'], transactionInfo: ['transaction_info'], transactionTime: ['transaction_time'], bankTransactionNo: ['bank_transaction_no'],
     attachmentNote: ['attachmentNote'], remarks: ['remarks'],
   } },
   '/land-parcels': { collections: ['landParcel', 'lands'], response: 'parcel', fields: {
@@ -86,6 +87,9 @@ function toView(database, path, record) {
   if (path === '/finance-records') view.amountCents = record.amountCents ?? Math.round(Number(record.amount || 0) * 100);
   if (path === '/service-records') view.recordKind ||= 'visit';
   if (path === '/land-parcels') {
+    view.name ||= view.parcelNo;
+    const type=list(database.foundationDictionaries).find(item=>['land_type','land_parcel_type'].includes(item.category) && [item.label,item.name,item.code].includes(view.parcelType));
+    view.areaUnit=type?.metadata?.unit || type?.unit || record.areaUnit || (/宅基|建设|住宅|工矿|商服|厂房|平方|㎡/i.test(view.parcelType)?'㎡':'亩');
     view.areaSquareMeterX100 = record.areaSquareMeterX100 ?? Math.round(Number(record.area ?? record.areaMu ?? 0) * 100);
     view.customFields = structuredClone(record.customFields || record.custom_fields || {});
     if (list(record.holders).length) view.holders = record.holders.map(holder => ({ ...holder,
@@ -104,13 +108,22 @@ function toView(database, path, record) {
   }
   return view;
 }
-function domainRows(database, path) { return rawRows(database, path)?.map(record => toView(database, path, record)); }
+function domainRows(database, path) {
+  const rows=rawRows(database,path)?.map(record=>toView(database,path,record));
+  if(path==='/land-parcels' && rows){
+    const groups=new Map();
+    for(const entry of list(database.village_groups)){const group=typeof entry==='string'?{name:entry}:entry;const name=text(group.name || group.group_name);if(name)groups.set(String(group.id || derivedId('group',name)),name);}
+    for(const person of list(database.personnel)){const name=text(person.village_group || person.villageGroupName);if(name)groups.set(derivedId('group',name),name);}
+    for(const row of rows){row.groupMode ||= row.group_mode || 'auto';row.villageGroupId ||= row.village_group_id || null;row.villageGroupName ||= groups.get(String(row.villageGroupId)) || row.village_group_name || '';}
+  }
+  return rows;
+}
 
 function applyFields(path, record, changes) {
   const domain = DOMAINS[path];
   for (const [key, value] of Object.entries(changes)) {
     if (['id', 'version', 'baseVersion', 'baseValues', 'operationUuid', 'createdAt', 'created_at', '__proto__', 'constructor', 'prototype'].includes(key)) continue;
-    record[key] = structuredClone(value);
+    record[key] = path === '/land-parcels' && key === 'customFields' ? {...(record.customFields || record.custom_fields || {}),...structuredClone(value)} : structuredClone(value);
     for (const alias of domain.fields[key] || []) record[alias] = structuredClone(value);
   }
   if (path === '/finance-records' && Object.hasOwn(changes, 'amountCents')) record.amount = Number(changes.amountCents) / 100;
@@ -131,6 +144,10 @@ function validate(path, record) {
     if (!['income', 'expense'].includes(record.recordType || record.type)) fail('INVALID_INPUT', '请选择收入或支出');
     if (!text(record.summary).trim()) fail('INVALID_INPUT', '收支摘要不能为空');
     if (!Number.isSafeInteger(record.amountCents) || record.amountCents < 0) fail('INVALID_INPUT', '金额必须为有效的非负数');
+  }
+  if (path === '/land-parcels') {
+    if (!text(record.parcelNo).trim() || !text(record.name).trim()) fail('INVALID_INPUT','请填写地块编号和名称');
+    if (record.groupMode && !['auto','group','collective'].includes(record.groupMode)) fail('INVALID_INPUT','所属小组设置不正确');
   }
   if (path === '/land-parcels' && (!Number.isSafeInteger(record.areaSquareMeterX100) || record.areaSquareMeterX100 < 0)) fail('INVALID_INPUT', '土地面积格式不正确');
   if (path === '/service-records' && !text(record.content).trim()) fail('INVALID_INPUT', '民情记录内容不能为空');
@@ -164,6 +181,7 @@ function mutateDomain(database, method, path, body, { now, uuid }) {
   if (view) for (const key of [...Object.keys(definition.fields), 'amountCents', 'areaSquareMeterX100']) if (Object.hasOwn(view, key)) next[key] = view[key];
   const changes = method === 'PATCH' ? { ...(body.changes || {}), ...(body.holders !== undefined ? { holders: body.holders } : {}) } : body;
   if (domainPath === '/finance-records') {
+    if (Object.hasOwn(changes, 'fundsReconciliation')) fail('INVALID_INPUT', '请从资金发放的流水核对入口关联，原关联与历史会自动保留');
     if (Object.hasOwn(changes, 'transactionOrder') && !Number.isSafeInteger(changes.transactionOrder)) fail('INVALID_INPUT', '交易顺序必须为整数');
     if (original && ['sourceBalanceCents', 'sourceBalanceText', 'sourceOrder'].some(key => Object.hasOwn(changes, key))) fail('INVALID_INPUT', '原表余额及来源顺序不能覆盖，请修改实际收支数据');
     if (original && changes.recordDate && changes.recordDate !== view.recordDate) next.orderConfirmed = false;
@@ -174,6 +192,7 @@ function mutateDomain(database, method, path, body, { now, uuid }) {
     const alias = aliases.find(alias => Object.hasOwn(changes, alias));
     if (alias) normalizedChanges[key] = changes[alias];
   }
+  if (domainPath === '/land-parcels' && normalizedChanges.parcelNo && rawRows(database,domainPath).some(row=>text(row.id)!==text(next.id) && text(pick(row,['parcelNo','parcel_code','code']))===text(normalizedChanges.parcelNo).trim())) fail('DUPLICATE_RECORD','地块编号已存在，请核对后保存');
   applyFields(domainPath, next, normalizedChanges); validate(domainPath, next);
   next.updatedAt = now().toISOString(); next.updated_at = next.updatedAt;
   // Both established names may be read by pre-existing extensions. Mirror only

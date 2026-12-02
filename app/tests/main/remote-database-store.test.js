@@ -92,10 +92,19 @@ test('reuses a defensive shared-workspace snapshot and refreshes it after a work
   assert.equal(requestCount, 1);
   assert.equal(second.personnel[0].id, 'resident-1');
 
+  const firstSnapshot = await store.readIfChanged();
+  firstSnapshot.database.personnel.length = 0;
+  assert.deepEqual(await store.readIfChanged(firstSnapshot.token), { unchanged: true });
+  const subset = await store.readCollections(['personnel']);
+  assert.deepEqual(Object.keys(subset), ['personnel']);
+  subset.personnel.length = 0;
+  assert.equal((await store.readCollections(['personnel'])).personnel.length, 1);
+
   notifyChanged({ type: 'workspace-changed' });
   const refreshed = await store.read();
   assert.equal(requestCount, 2);
   assert.equal(refreshed.personnel[0].id, 'resident-2');
+  assert.equal((await store.readIfChanged(firstSnapshot.token)).database.personnel[0].id, 'resident-2');
 });
 
 test('does not read cloud or local business data when signed in without a main-computer connection', async () => {
@@ -168,4 +177,22 @@ test('子电脑不能把新生成的本机附件路径写进主电脑业务记�
   await store.read();
   await assert.rejects(store.write({ documents: [{ id: 'doc-1', file_path: '/tmp/child-data/private.pdf' }] }), /附件必须保存到主电脑/);
   assert.equal(writes, 0);
+});
+
+test('annual project forwarding rejects other routes and drops cached data if account changes in flight', async () => {
+  let owner = 'a', requests = 0;
+  const store = new RemoteDatabaseStore({
+    authService: {
+      getStatus: async () => ({ authenticated: true, account: { id: owner, mainAccountId: owner, role: 'main_account' } }),
+      getWorkspaceBaseUrl: async () => 'http://127.0.0.1:3000',
+      request: async () => { requests++; owner = 'b'; return { ok: true, data: { project: { id: 'old-project' } } }; },
+    },
+    localStore: { dataDirectory: '/tmp/synthetic-workspace' },
+  });
+  await assert.rejects(() => store.requestFundsWorkbookBusiness({ path: '/api/v3/people' }), /不支持此年度项目接口/);
+  assert.equal(requests, 0);
+  await assert.rejects(() => store.requestFundsWorkbookBusiness({ path: '/api/v3/funds-workbooks', method: 'POST', body: { action: 'create' } }), /账号或工作区已变化/);
+  assert.equal(requests, 1);
+  assert.equal(store.snapshot, null);
+  assert.equal(store.version, null);
 });

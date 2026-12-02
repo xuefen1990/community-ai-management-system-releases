@@ -11,7 +11,7 @@ class StandaloneAuthService extends RemoteAuthService {
   async getServerConfig() {
     const connection = await this.hostClient?.workspace();
     this.baseUrl = connection?.baseUrl || this.defaultBaseUrl;
-    return { baseUrl: this.baseUrl, configured: true, mode: 'standalone', host: Boolean(connection), manualUpdates: true };
+    return { baseUrl: this.baseUrl, configured: true, mode: 'standalone', host: Boolean(connection) };
   }
   async setServerConfig({ pairingCode, useThisComputer } = {}) {
     if (!this.hostClient) throw new Error('主电脑连接尚未就绪');
@@ -62,9 +62,4 @@ class StandaloneAuthService extends RemoteAuthService {
   async assertSignedIn() { if (!this.session?.token) throw new Error('请先登录本机账号'); }
 }
 
-function manualUpdateService() {
-  const status = () => ({ ok: true, disabled: true, mode: 'manual', message: '本机独立版采用下载安装包更新，当前不连接云端更新服务' });
-  return { check: async () => status(), download: async () => status(), install: async () => status() };
-}
-
-module.exports = { StandaloneAuthService, manualUpdateService };
+module.exports = { StandaloneAuthService };

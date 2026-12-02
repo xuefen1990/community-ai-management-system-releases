@@ -47,3 +47,24 @@ test('证明正文换行后首行缩进，导出采用适中行距并让落款�
   assert.match(xml, /w:eastAsia="宋体"[^]*?<w:sz w:val="44"/u);
   assert.match(xml, /w:line="560" w:lineRule="exact" w:after="560"/u);
 });
+
+test('Word placeholders split across styled runs in body/header are inspected and replaced without losing formatting',()=>{
+ const zip=new PizZip(wordBuffer('前文{居</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>民姓</w:t></w:r><w:r><w:t>名}后文'));
+ zip.file('word/header1.xml','<w:hdr><w:p><w:r><w:t>{身</w:t></w:r><w:r><w:t>份证号}</w:t></w:r></w:p></w:hdr>');const bytes=zip.generate({type:'nodebuffer'});
+ assert.deepEqual(new Set(inspectDocxBuffer(bytes).variables),new Set(['居民姓名','身份证号']));
+ const record={templateSnapshot:{fields:[{label:'居民姓名',key:'person1.name',source:'archive'},{label:'身份证号',key:'person1.idCard',source:'archive'}]},subjectSnapshots:{person1:{name:'合成甲&乙',idCard:'001234'}}};
+ const out=new PizZip(renderDocxBuffer(bytes,record));assert(out.file('word/document.xml').asText().includes('合成甲&amp;乙'));assert(out.file('word/document.xml').asText().includes('<w:b/>'));assert(!out.file('word/document.xml').asText().includes('{'));assert(out.file('word/header1.xml').asText().includes('001234'));
+});
+
+test('custom Word output never silently becomes system layout if original is missing; fallback must be explicit',async()=>{
+ const exporter=new CertificateDocumentService({store:{dataDirectory:'/tmp'},dialog:{}}),record={templateSnapshot:{wordPath:'/tmp/definitely-missing-certificate-layout.docx'},outputSnapshot:{title:'合成证明',content:'合成正文'}};
+ await assert.rejects(()=>exporter.outputBuffer(record,'docx'),/原 Word 版式文件缺失/);const bytes=await exporter.outputBuffer(record,'docx',{useSystemLayout:true});assert(new PizZip(bytes).file('word/document.xml').asText().includes('合成正文'));
+});
+
+test('explicitly optional Word fields can be blank without unresolved braces',()=>{
+ const record={templateSnapshot:{fields:[{key:'manual.optional',label:'选填说明',source:'manual',required:false}]},valueSnapshot:{'manual.optional':''}};const xml=new PizZip(renderDocxBuffer(wordBuffer('正文{选填说明}。'),record)).file('word/document.xml').asText();assert(xml.includes('正文。'));assert(!xml.includes('{'));
+});
+test('manual body edits cannot silently print the old custom Word body',async()=>{
+ const exporter=new CertificateDocumentService({store:{dataDirectory:'/tmp'},dialog:{}}),record={templateSnapshot:{wordPath:'/tmp/custom.docx',title:'证明',content:'原正文',fields:[]},outputOverride:{title:'证明',content:'本次人工修改'},outputSnapshot:{title:'证明',content:'本次人工修改'}};
+ await assert.rejects(()=>exporter.outputBuffer(record,'docx'),/人工修改不同/);const xml=new PizZip(await exporter.outputBuffer(record,'docx',{useSystemLayout:true})).file('word/document.xml').asText();assert(xml.includes('本次人工修改'));
+});

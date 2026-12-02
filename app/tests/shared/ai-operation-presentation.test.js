@@ -1,3 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),present=require('../../src/shared/ai-operation-presentation');
 test('AI record presents Chinese before/after fields without internal IDs or code',()=>{assert.deepEqual(present.changes({before:{record:{id:'internal',phone:'old',amountCents:1200,updatedAt:'yesterday'}},after:{record:{id:'internal',phone:'new',amountCents:3400,updatedAt:'today'}}}),[{label:'联系电话',before:'old',after:'new'},{label:'金额',before:'¥12.00',after:'¥34.00'}]);});
 test('AI undo status clearly distinguishes failed, cancelled and completed records',()=>{assert.equal(present.status({status:'failed'}),'未执行');assert.match(present.undoReason({status:'failed'}),/无需撤销/);assert.equal(present.undoReason({status:'completed',recoverable:true}),'');assert.match(present.undoReason({status:'undone'}),/已撤销/);assert.equal(present.operator({}),'历史记录未记载');});
+test('AI记录的颜色语义与筛选摘要只依据实际状态',()=>{
+ const rows=[{status:'completed',recoverable:true,module:'居民一户一档'},{status:'completed',recoverable:false,module:'证明管理'},{status:'undone',recoverable:true,module:'财务收支'},{status:'failed',recoverable:true,module:'系统设置'}];
+ assert.deepEqual(present.counts(rows),{total:4,recoverable:1,undone:1});assert.deepEqual(present.counts([]),{total:0,recoverable:0,undone:0});
+ assert.equal(present.moduleTone(rows[0]),'blue');assert.equal(present.moduleTone(rows[1]),'purple');assert.equal(present.moduleTone(rows[2]),'amber');assert.equal(present.statusTone(rows[0]),'success');assert.equal(present.statusTone(rows[2]),'warning');assert.equal(present.statusTone(rows[3]),'danger');assert.equal(present.statusTone({status:'unknown'}),'muted');
+});

@@ -1,12 +1,18 @@
 'use strict';
 
+const WorkMode = require('../shared/work-mode');
+const documentVocabulary = database => WorkMode.fromDatabase(database) === 'village'
+  ? '本单位叙述用村民、村务、本村、村民委员会。保留资料中的正式名称、地址和事实原文。'
+  : '本单位叙述用居民、社区事务、本社区、居民委员会。保留资料中的正式名称、地址和事实原文。';
+
 const crypto = require('node:crypto');
 const { classifyWritingTask } = require('./ai-model-routing');
 
 const { getTemplate, listTemplates, validateFields } = require('./document-template-catalog');
 const { ALLOWED_BUSINESS_COLLECTIONS, buildDocumentContext, stableJson } = require('./document-context-builder');
-const { canRead, recommendDocuments } = require('./document-recommendation');
-const { updateProfileFromFinal } = require('./writing-profile-service');
+const { createWritingPrivacy, writingPrivateValues } = require('./writing-privacy');
+const { canRead, recommendDocuments, recommendStyleDocuments } = require('./document-recommendation');
+const { updateProfileFromFinal, getWritingMemory } = require('./writing-profile-service');
 const {
   buildConversationMessages,
   defaultTemplateFor,
@@ -44,6 +50,11 @@ const DOCUMENT_LAYOUT_PRESETS = Object.freeze({
     margins: Object.freeze({ top: 30, right: 26, bottom: 35, left: 28 }),
     addressee: '', signatureUnit: '',
   }),
+  contract: Object.freeze({
+    preset: 'contract', paper: 'A4', titleFont: 'heiti', titleSize: 22, titleBold: true,
+    bodyFont: 'fangsong', bodySize: 14, lineSpacing: 24, firstLineChars: 2,
+    margins: Object.freeze({ top: 24, right: 24, bottom: 24, left: 24 }), addressee: '', signatureUnit: '',
+  }),
   report: Object.freeze({
     preset: 'report', paper: 'A4', titleFont: 'songti', titleSize: 24, titleBold: true,
     bodyFont: 'fangsong', bodySize: 16, lineSpacing: 28.95, firstLineChars: 2,
@@ -60,7 +71,7 @@ function clampNumber(value, fallback, minimum, maximum) {
 }
 
 function presetForTemplate(templateId = '') {
-  return String(templateId).includes('request') ? 'request' : 'report';
+  return String(templateId).startsWith('contract-') ? 'contract' : String(templateId).includes('request') ? 'request' : 'report';
 }
 
 function normalizeDocumentLayout(value, fallbackPreset = 'report', fallbackIssuedDate = '') {
@@ -94,9 +105,10 @@ function normalizeDocumentLayout(value, fallbackPreset = 'report', fallbackIssue
 
 function latestLayoutFor(database, accountId, fallbackPreset, issuedDate = '') {
   const latest = (database.documentDrafts || [])
-    .filter((item) => item.ownerUserId === accountId && item.layout)
+    .filter((item) => item.ownerUserId === accountId && item.layout && (item.documentKind === 'contract') === (fallbackPreset === 'contract'))
     .sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)))[0];
-  const layout = normalizeDocumentLayout(latest?.layout, fallbackPreset, issuedDate);
+  const saved = database.settings?.documentLayoutDefaults?.[accountId]?.[fallbackPreset === 'contract' ? 'contract' : 'report'];
+  const layout = normalizeDocumentLayout(saved || latest?.layout, fallbackPreset, issuedDate);
   // New documents inherit formatting, but their default signature always
   // comes from the current unit setting. Opening saved documents is unchanged.
   layout.signatureUnit = cleanText(database.settings?.villageName ?? database.foundationSettings?.village_name);
@@ -109,7 +121,7 @@ function textToHtml(value) {
 }
 
 function sanitizeDocumentHtml(value) {
-  const allowedTags = new Set(['p', 'div', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'span']);
+  const allowedTags = new Set(['p', 'div', 'br', 'b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'span', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption']);
   const allowedRoles = new Set(['title', 'addressee', 'body', 'closing', 'signature', 'date']);
   const allowedAlignments = new Set(['left', 'center', 'right', 'justify']);
   return String(value || '')
@@ -121,6 +133,7 @@ function sanitizeDocumentHtml(value) {
       const outputTag = normalized === 'div' ? 'p' : normalized;
       if (tag.startsWith('</')) return `</${outputTag}>`;
       const attributes = [];
+      if (['td','th'].includes(normalized)) for (const name of ['colspan','rowspan']) { const match=tag.match(new RegExp('\\b'+name+'\\s*=\\s*([\"\'])?(\\d+)','iu')); const value=Number(match?.[2]); if(value>1&&value<=32)attributes.push(name+'=\"'+value+'\"'); }
       const attributeValue = (attribute) => {
         const match = tag.match(new RegExp(`\\b${attribute}\\s*=\\s*(["'])(.*?)\\1`, 'iu'));
         return match?.[2] || '';
@@ -249,6 +262,10 @@ function provisionalFields(templateId, message, now) {
   return fields;
 }
 
+function normalizeWorkspace(value) {
+  return { input: String(value?.input || '').slice(0, 30000), messages: (Array.isArray(value?.messages) ? value.messages : []).filter(m => ['user','assistant'].includes(m?.role)).slice(-40).map(m => ({role:m.role,content:String(m.content || '').slice(0,30000)})) };
+}
+
 class DocumentDraftingService {
   constructor({ databaseStore, getCurrentAccount, aiRouter = null, now = () => new Date(), createId = (prefix) => `${prefix}-${crypto.randomUUID()}` }) {
     this.databaseStore = databaseStore;
@@ -262,17 +279,30 @@ class DocumentDraftingService {
     return listTemplates(documentKind);
   }
 
-  async getLayoutDefaults({ templateId = 'report-work' } = {}) {
+  async getLayoutDefaults({ templateId = 'report-free' } = {}) {
     const account = await requireAccount(this.getCurrentAccount);
     const database = await this.databaseStore.read();
     return latestLayoutFor(database, account.id, presetForTemplate(templateId), this.now());
+  }
+
+  async saveLayoutDefaults({ documentKind = 'report', layout } = {}) {
+    const account = await requireAccount(this.getCurrentAccount);
+    if (!['report','contract'].includes(documentKind)) throw new Error('文档类型无效');
+    const normalized = normalizeDocumentLayout(layout, documentKind, this.now());
+    normalized.preset = documentKind;
+    return (await this.databaseStore.update(database => {
+      database.settings ||= {}; database.settings.documentLayoutDefaults ||= {};
+      database.settings.documentLayoutDefaults[account.id] ||= {};
+      database.settings.documentLayoutDefaults[account.id][documentKind] = normalized;
+      return structuredClone(normalized);
+    })).result;
   }
 
   async listDocuments(filters = {}) {
     const account = await requireAccount(this.getCurrentAccount);
     const database = await this.databaseStore.read();
     const query = cleanText(filters.query).toLowerCase();
-    return (database.documentDrafts || []).filter((document) => {
+    const documents = (database.documentDrafts || []).filter((document) => {
       if (!canRead(document, account.id)) return false;
       if (filters.documentKind && document.documentKind !== filters.documentKind) return false;
       if (filters.templateId && document.templateId !== filters.templateId) return false;
@@ -285,8 +315,9 @@ class DocumentDraftingService {
         if (!`${document.title} ${version?.contentText || ''}`.toLowerCase().includes(query)) return false;
       }
       return true;
-    }).sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)))
-      .map((document) => ({ ...structuredClone(document), layout: normalizeDocumentLayout(document.layout, presetForTemplate(document.templateId)) }));
+    }).sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)));
+    if (filters.summary === true) return { count: documents.length, id: documents[0]?.id || '' };
+    return documents.map((document) => ({ ...structuredClone(document), layout: normalizeDocumentLayout(document.layout, presetForTemplate(document.templateId)) }));
   }
 
   async getDocument(documentId) {
@@ -308,8 +339,9 @@ class DocumentDraftingService {
     };
   }
 
-  async createDraft({ templateId, fields = {}, visibility = 'shared', customTypeName = '', pendingReferences = [], layout = null }) {
+  async createDraft({ templateId, documentKind, fields = {}, visibility = 'shared', customTypeName = '', pendingReferences = [], layout = null, workspace = null }) {
     const account = await requireAccount(this.getCurrentAccount);
+    templateId ||= defaultTemplateFor(documentKind === 'contract' ? 'contract' : 'report');
     const validation = validateFields(templateId, fields);
     if (!['shared', 'private'].includes(visibility)) throw new Error('公文可见范围无效');
     if (!validation.valid) throw new Error(`请填写必填字段：${validation.missing.join('、')}`);
@@ -323,7 +355,8 @@ class DocumentDraftingService {
         : latestLayoutFor(database, account.id, presetForTemplate(templateId), this.now());
       const document = {
         id: documentId, documentKind: validation.template.documentKind, templateId,
-        customTypeName: cleanText(customTypeName), title: validation.fields.title,
+        customTypeName: cleanText(customTypeName), title: cleanText(validation.fields.title) || (validation.template.documentKind === 'contract' ? '新建合同' : '新建报告'),
+        workspace: normalizeWorkspace(workspace),
         status: 'draft', visibility, archivedAt: null, ownerUserId: account.id,
         fieldSnapshot: validation.fields, currentVersionId: versionId, layout: documentLayout,
         workingContentHtml: '', workingContentText: '', pendingReferences: structuredClone(pendingReferences),
@@ -337,12 +370,16 @@ class DocumentDraftingService {
     return outcome.result;
   }
 
-  async saveDraft({ documentId, title, fields, visibility, contentHtml, contentText, layout }) {
+  async saveDraft({ documentId, title, fields, visibility, contentHtml, contentText, layout, workspace, expectedUpdatedAt, pendingReferences, styleLearningAllowed }) {
     const account = await requireAccount(this.getCurrentAccount);
     const outcome = await this.databaseStore.update((database) => {
       const document = requireDocument(database, documentId);
       requireOwner(document, account.id);
       if (document.status === 'final') throw new Error('该公文已定稿，请先取消定稿再编辑');
+      if (expectedUpdatedAt && document.updatedAt !== expectedUpdatedAt) throw new Error('这份文稿已有新修改，请重新打开后继续，当前输入仍保留');
+      if (pendingReferences !== undefined) document.pendingReferences = structuredClone(Array.isArray(pendingReferences) ? pendingReferences.slice(0,20) : []);
+      if (workspace !== undefined) document.workspace = normalizeWorkspace(workspace);
+      if (typeof styleLearningAllowed === 'boolean') document.styleLearningAllowed = styleLearningAllowed;
       if (fields) {
         const validation = validateFields(document.templateId, fields);
         if (!validation.valid) throw new Error(`请填写必填字段：${validation.missing.join('、')}`);
@@ -380,6 +417,8 @@ class DocumentDraftingService {
         || issuedDateFromHtml(document.workingContentHtml)
         || normalizeDateInput(this.now());
       const normalizedLayout = normalizeDocumentLayout(layout === undefined ? document.layout : layout, presetForTemplate(document.templateId), fallbackIssuedDate);
+      const previous = versions.find(item => item.id === document.currentVersionId);
+      if (previous && previous.contentHtml === normalizedHtml && previous.contentText === normalizedText && JSON.stringify(normalizeDocumentLayout(previous.layoutSnapshot, presetForTemplate(document.templateId), fallbackIssuedDate)) === JSON.stringify(normalizedLayout)) return structuredClone(previous);
       const now = this.now().toISOString();
       const version = {
         id: this.createId('version'), documentId, versionNumber: Math.max(0, ...versions.map((item) => item.versionNumber)) + 1,
@@ -407,7 +446,8 @@ class DocumentDraftingService {
     return this.saveVersion({ documentId, contentHtml: source.contentHtml, contentText: source.contentText, layout: source.layoutSnapshot, changeOrigin: 'human', changeSummary: `恢复版本 ${source.versionNumber}`, referenceIds: source.referenceIds });
   }
 
-  async finalize(documentId) {
+  async finalize(input) {
+    const documentId = typeof input === 'string' ? input : input?.documentId;
     const account = await requireAccount(this.getCurrentAccount);
     const outcome = await this.databaseStore.update((database) => {
       const document = requireDocument(database, documentId);
@@ -418,7 +458,13 @@ class DocumentDraftingService {
       document.status = 'final';
       document.finalizedAt = finalizedAt;
       document.updatedAt = finalizedAt;
-      updateProfileFromFinal(database, { userId: account.id, documentId, versionId: version.id, contentText: version.contentText, finalizedAt });
+      if (typeof input?.learnStyle === 'boolean') document.styleLearningAllowed = input.learnStyle;
+      const aiVersion = database.documentVersions.filter(item => item.documentId === documentId && item.changeOrigin === 'ai' && item.versionNumber <= version.versionNumber).sort((a,b)=>b.versionNumber-a.versionNumber)[0];
+      const memory = updateProfileFromFinal(database, { userId: account.id, documentId, documentKind: document.documentKind,
+        versionId: version.id, contentText: version.contentText, aiContentText: aiVersion?.contentText || '',
+        messages: (database.documentDraftMessages || []).filter(item => item.documentId === documentId),
+        learnStyle: document.styleLearningAllowed !== false, finalizedAt });
+      document.styleLearningApplied = memory.sourceDocumentIds.includes(documentId);
       return structuredClone(document);
     });
     return outcome.result;
@@ -469,8 +515,8 @@ class DocumentDraftingService {
     }));
   }
 
-  async converse({ documentId = null, message = '', preferredKind = 'auto', confirmedReferences = [], layout = null }) {
-    if (!this.aiRouter) throw new Error('AI 拟写服务尚未配置');
+  async converse({ documentId = null, message = '', preferredKind = 'auto', confirmedReferences = null, layout = null }) {
+    if (typeof this.aiRouter?.onlineChat !== 'function') throw new Error('在线 AI 拟写服务尚未配置，请检查系统设置中的 API 配置');
     const account = await requireAccount(this.getCurrentAccount);
     const userMessage = cleanText(message);
     if (!userMessage) throw new Error(documentId ? '请先填写补充修改要求' : '请先描述需要拟写的公文');
@@ -495,7 +541,7 @@ class DocumentDraftingService {
       if (document.status === 'final') throw new Error('该公文已定稿，请先取消定稿再重新生成');
       const now = this.now().toISOString();
       const existingState = document.conversationState && typeof document.conversationState === 'object' ? document.conversationState : {};
-      const references = Array.isArray(confirmedReferences) && confirmedReferences.length
+      const references = Array.isArray(confirmedReferences)
         ? structuredClone(confirmedReferences)
         : structuredClone(document.pendingReferences || []);
       document.pendingReferences = references;
@@ -507,14 +553,17 @@ class DocumentDraftingService {
         lastInstruction: userMessage,
         updatedAt: now,
       };
+      const previousMessage = database.documentDraftMessages.filter(item => item.documentId === documentId).at(-1);
+      if (previousMessage?.role !== 'user' || previousMessage.content !== userMessage) database.documentDraftMessages.push({id:this.createId('message'),documentId,role:'user',content:userMessage,createdAt:now});
       document.updatedAt = now;
       return structuredClone(document);
     });
     const document = prepared.result;
     const database = await this.databaseStore.read();
-    const selectedReferences = document.pendingReferences || [];
-
-    const profile = (database.writingProfiles || []).find((item) => item.userId === account.id) || null;
+    const profile = getWritingMemory(database, account.id, document.documentKind);
+    const selectedReferences = [...(document.pendingReferences || []).filter(item => item.type !== 'style'),
+      ...recommendStyleDocuments({ database, accountId: account.id, documentKind: document.documentKind, profile,
+        query: { title: document.title, request: userMessage }, excludeDocumentId: document.id, now: this.now() })];
     const template = getTemplate(document.templateId);
     const context = buildDocumentContext({
       database,
@@ -525,20 +574,25 @@ class DocumentDraftingService {
       profile,
     });
     const currentVersion = versionFor(database, document);
-    const aiResponse = await this.aiRouter.chat({ messages: buildConversationMessages({
+    const privacy = createWritingPrivacy();
+    const currentFields = document.conversationState?.fields || document.fieldSnapshot || {};
+    const prompt = buildConversationMessages({
       preferredKind,
-      conversation: [{ role: 'user', content: userMessage }],
-      currentFields: document.conversationState?.fields || document.fieldSnapshot || {},
+      conversation: (database.documentDraftMessages || []).filter(item => item.documentId === documentId).slice(-24).map(({role,content})=>({role,content})),
+      currentFields,
       currentContent: document.workingContentText || currentVersion?.contentText || '',
       referencePrompt: context.prompt,
-    }), task: { taskTier: classifyWritingTask({ instructions: userMessage,
-      documentKind: document.documentKind === 'contract' ? 'contract' : detectDocumentKind(userMessage, preferredKind),
-      referenceCount: selectedReferences.length }), maxTokens: 4096, taskKind: 'document-draft', taskId: documentId } });
-    const plan = parseConversationResponse(aiResponse?.content, {
-      fallbackKind: document.documentKind,
-      fallbackTemplateId: document.templateId,
-      currentFields: document.conversationState?.fields || document.fieldSnapshot || {},
     });
+    prompt.unshift({ role: 'system', content: documentVocabulary(database) });
+    const aiResponse = await this.aiRouter.onlineChat(privacy.maskMessages(prompt, writingPrivateValues(currentFields, context.privateValues)), { taskTier: classifyWritingTask({ instructions: userMessage,
+      documentKind: document.documentKind === 'contract' ? 'contract' : detectDocumentKind(userMessage, preferredKind),
+      referenceCount: selectedReferences.length }), maxTokens: 4096, taskKind: 'document-draft', taskId: documentId });
+    const plan = privacy.restore(parseConversationResponse(aiResponse?.content, {
+      fallbackKind: document.documentKind,
+      forceKind: ['report','contract'].includes(preferredKind) ? preferredKind : null,
+      fallbackTemplateId: document.templateId,
+      currentFields,
+    }));
 
     const outcome = await this.databaseStore.update((freshDatabase) => {
       const freshDocument = requireDocument(freshDatabase, documentId);
@@ -588,6 +642,8 @@ class DocumentDraftingService {
         lastInstruction: userMessage,
         updatedAt: now,
       };
+      freshDatabase.documentDraftMessages.push({id:this.createId('message'),documentId,role:'assistant',content:plan.assistantMessage,createdAt:now});
+      freshDocument.workspace = {...(freshDocument.workspace || {}), input: '', messages: freshDatabase.documentDraftMessages.filter(item => item.documentId === documentId).slice(-40).map(({role,content})=>({role,content}))};
       freshDocument.updatedAt = now;
       return { document: structuredClone(freshDocument), version: structuredClone(version) };
     });
@@ -605,7 +661,7 @@ class DocumentDraftingService {
   }
 
   async generate({ documentId, selectedReferences = [], instructions = '' }) {
-    if (!this.aiRouter) throw new Error('AI 拟写服务尚未配置');
+    if (typeof this.aiRouter?.onlineChat !== 'function') throw new Error('在线 AI 拟写服务尚未配置，请检查系统设置中的 API 配置');
     const account = await requireAccount(this.getCurrentAccount);
     const database = await this.databaseStore.read();
     const document = requireDocument(database, documentId);
@@ -613,15 +669,19 @@ class DocumentDraftingService {
     if (document.status === 'final') throw new Error('该公文已定稿，请先取消定稿再重新生成');
     const validation = validateFields(document.templateId, document.fieldSnapshot);
     if (!validation.valid) throw new Error(`请填写必填字段：${validation.missing.join('、')}`);
-    const profile = (database.writingProfiles || []).find((item) => item.userId === account.id) || null;
+    const profile = getWritingMemory(database, account.id, document.documentKind);
+    selectedReferences = [...selectedReferences.filter(item => item.type !== 'style'), ...recommendStyleDocuments({ database, accountId: account.id,
+      documentKind: document.documentKind, profile, query: { title: document.title, fields: document.fieldSnapshot, instructions }, excludeDocumentId: document.id, now: this.now() })];
     const context = buildDocumentContext({ database, accountId: account.id, template: getTemplate(document.templateId), fields: validation.fields, selectedReferences, profile });
-    const response = await this.aiRouter.chat({ messages: [
-      { role: 'system', content: "你是村居公文拟写助手。输出完整正文，不要输出分析过程。所有事实必须来自用户字段或明确提供的参考资料。" },
+    const privacy = createWritingPrivacy();
+    const prompt = [
+      { role: 'system', content: "你是村居公文拟写助手。输出完整正文，不要输出分析过程。所有事实必须来自用户字段或明确提供的参考资料。" + documentVocabulary(database) },
       { role: 'user', content: `${context.prompt}${instructions ? `\n\n补充修改要求：${cleanText(instructions)}` : ''}` },
-    ], task: { taskTier: classifyWritingTask({ instructions: `${JSON.stringify(validation.fields)}\n${instructions}`,
+    ];
+    const response = await this.aiRouter.onlineChat(privacy.maskMessages(prompt, context.privateValues), { taskTier: classifyWritingTask({ instructions: `${JSON.stringify(validation.fields)}\n${instructions}`,
       documentKind: document.documentKind, referenceCount: selectedReferences.length }),
-      maxTokens: 4096, taskKind: 'document-draft', taskId: documentId } });
-    const contentText = cleanText(response?.content);
+      maxTokens: 4096, taskKind: 'document-draft', taskId: documentId });
+    const contentText = cleanText(privacy.restore(response?.content));
     if (!contentText) throw new Error('AI 未返回有效正文，请重试或切换模型');
     const outcome = await this.databaseStore.update((freshDatabase) => {
       const freshDocument = requireDocument(freshDatabase, documentId);

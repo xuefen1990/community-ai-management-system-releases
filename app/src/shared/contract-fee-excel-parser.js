@@ -1,11 +1,13 @@
 'use strict';
 
 (function exposeContractFeeExcelParser(root) {
+  const residentPolicy = typeof module !== 'undefined' && module.exports ? require('./resident-policy.generated') : root.CommunityResidentPolicy;
   const text = (value) => String(value ?? '').trim();
   const normalizeHeader = (value) => text(value).replace(/[\s_（）()\-:：/]/gu, '').toLowerCase();
   const FIELDS = [
     { key: 'sequence', label: '序号', aliases: ['序号', '编号', '顺序号'] },
     { key: 'groupName', label: '组别', aliases: ['组别', '村民组', '居民组', '村组', '所属组', '小组'] },
+    ...residentPolicy.groupUsages.map((definition) => ({ key: definition.field, label: definition.label, aliases: definition.aliases })),
     { key: 'householderName', label: '户主姓名', aliases: ['户主姓名', '户主', '户名', '家庭户主'] },
     { key: 'recipientName', label: '收款人', aliases: ['收款人', '收款人姓名', '领款人', '账户姓名', '开户名'] },
     { key: 'name', label: '姓名', aliases: ['姓名', "居民姓名", '村民姓名', '人员姓名'] },
@@ -127,6 +129,7 @@
       total: rows.length, headerRowNumber: headerIndex + 1, ignoredRows: excludedRows.length, excludedRows, rawGrid: grid,
       titleRows: grid.slice(0, headerIndex).map((row) => Array.isArray(row) ? row.slice() : []), outputColumns,
       controlTotals: controlTotalsFor(grid, headerIndex, fields, excludedRows),
+      groupMappingRequired: fields.groupName !== undefined,
     };
   }
 

@@ -9,7 +9,7 @@ const { AuthStore } = require('./auth-store');
 const { RememberedLoginStore } = require('./remembered-login-store');
 const { RemoteAuthService } = require('./remote-auth-service');
 const { StandaloneAccountRuntime } = require('./standalone-account-runtime');
-const { StandaloneAuthService, manualUpdateService } = require('./standalone-auth-service');
+const { StandaloneAuthService } = require('./standalone-auth-service');
 const { StandaloneLanClient } = require('./standalone-lan-client');
 const { prepareBackendData } = require('./backend-data-migrator');
 const { LocalBackendManager } = require('./local-backend-manager');
@@ -41,6 +41,7 @@ const { CertificateDocumentService } = require('./certificate-document-service')
 const { UpdateService } = require('./update-service');
 const { UpdateDiagnostics } = require('./update-diagnostics');
 const { BackendUpdateClient } = require('./backend-update-client');
+const { LanDesktopUpdateClient } = require('./lan-desktop-updates');
 const { createWindowOptions } = require('./window-config');
 const { SEND_CHANNELS } = require('../shared/ipc-contract');
 const { registerFoundationFileProtocol } = require('./foundation-file-protocol');
@@ -112,6 +113,7 @@ app.whenReady().then(async () => {
   });
   lanWorkspaceService = new AccountWorkspaceManager({ userDataPath: app.getPath('userData'), fetchImpl: (...args) => net.fetch(...args),
     port: development ? 0 : undefined, discovery: !development });
+  if (standalone) lanWorkspaceService.resolveMobileAccount = (userId, ownerId) => standaloneRuntime.mobileAccount(userId, ownerId);
   authService.localWorkspaceService = lanWorkspaceService;
   if (development && process.env.COMMUNITY_DEV_AUTH_SCREEN !== '1') await initializeDevelopmentPreview(authService, development);
   if (!standalone) lanWorkspaceService.startIfConfigured().catch(error => console.error('[LAN sharing]', error.message));
@@ -174,7 +176,7 @@ app.whenReady().then(async () => {
   const documentExportService = new DocumentExportService({ documentDraftingService, dialog, BrowserWindow });
   const certificateDocumentService = new CertificateDocumentService({ store: databaseStore, dialog, BrowserWindow,
     artifactRecorder: value => aiFileTaskService.archiveGeneratedArtifact(value) });
-  const updateService = standalone ? manualUpdateService() : new UpdateService({
+  const updateService = new UpdateService({
     diagnostics: new UpdateDiagnostics({userDataPath:app.getPath('userData')}),
     prepareInstall: async () => {
       await lanWorkspaceService?.stop();
@@ -185,7 +187,17 @@ app.whenReady().then(async () => {
     platform: process.platform,
     isInApplicationsFolder: () => typeof app.isInApplicationsFolder === 'function' && app.isInApplicationsFolder(),
     sendStatus: (status) => mainWindow?.webContents.send('app-update-status', status),
-    backendUpdateClient: new BackendUpdateClient({
+    backendUpdateClient: standalone ? new LanDesktopUpdateClient(async (platform, currentVersion) => {
+      if (await authService.hostClient.config()) {
+        return authService.hostClient.desktopUpdate(platform, currentVersion, authService.session?.token);
+      }
+      const { account } = await authService.getStatus();
+      const workspace = lanWorkspaceService.active;
+      if (!workspace || String(account?.id) !== String(workspace.config?.ownerId) ||
+          !['main_account', 'unit_admin'].includes(account?.role)) return { noPackage: true };
+      const offer = await workspace.desktopUpdates.offer(platform, currentVersion);
+      return offer && { ...offer, baseUrl: `http://127.0.0.1:${workspace.info().port}` };
+    }) : new BackendUpdateClient({
       getServerConfig: () => ({ baseUrl: PRODUCTION_BACKEND_URL }),
       fetchImpl: (...args) => net.fetch(...args),
     }),
@@ -223,7 +235,11 @@ app.whenReady().then(async () => {
   createMainWindow();
   statusTray = createStatusTray({ app, Tray, Menu, nativeImage, clipboard, appName: PRODUCT_DISPLAY_NAME,
     getBackendStatus: () => localBackendManager?.getStatus(), showMainWindow });
-  aiAnomalyService.scan().catch(error => {
+  // A scan writes metadata. Before login that would create an unowned local
+  // database and prevent a genuinely fresh installation from registering.
+  authService.getStatus().then(status => {
+    if (status.authenticated) return aiAnomalyService.scan();
+  }).catch(error => {
     if (development) console.warn('[AI anomaly scan]', error.message);
   });
 

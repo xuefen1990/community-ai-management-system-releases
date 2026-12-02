@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 test('resident search waits for Chinese input composition before filtering', async () => {
-  const source = await fs.readFile(path.join(__dirname, '../../src/renderer/js/personnel-search.js'), 'utf8');
+  const source = await fs.readFile(path.join(__dirname, '../fixtures/legacy-local-auth/src/renderer/js/personnel-search.js'), 'utf8');
   assert.match(source, /compositionstart/u);
   assert.match(source, /compositionend/u);
   assert.match(source, /event\?\.isComposing/u);

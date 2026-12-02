@@ -44,7 +44,10 @@ class FoundationDocumentService {
     try {
       const method = ['open', 'getArchiveDirectory'].includes(input.action) ? 'GET'
         : ['deletePermanently', 'emptyTrash', 'moveToTrash'].includes(input.action) ? 'DELETE' : input.action === 'archive' ? 'POST' : 'PATCH';
-      await this.authorize({ method, path: '/documents' });
+      if (input.scope === 'land') {
+        if (!['open','archive'].includes(input.action)) fail('INVALID_ACTION','土地附件仅支持归档和打开');
+        await this.authorizeLand(input,method);
+      } else await this.authorize({ method, path: '/documents' });
       if (input.action === 'getArchiveDirectory') {
         await this.store.requireHostFileOperation?.();
         await fs.mkdir(this.directory, { recursive: true });
@@ -96,7 +99,16 @@ class FoundationDocumentService {
       return result.result;
     } catch (error) { return { success: false, code: error.code || 'DOCUMENT_FILE_OPERATION_FAILED', error: error.message }; }
   }
+  async authorizeLand(input,method) {
+    await this.authorize({method:method==='GET'?'GET':'PATCH',path:'/land-parcels',workspaceContext:input.workspaceContext});
+    const database=await this.store.read();
+    const parcel=require('./foundation-domains').domainRows(database,'/land-parcels').find(row=>String(row.id)===String(input.landParcelId));
+    if(!parcel) fail('NOT_FOUND','附件关联地块不存在');
+    if(input.action==='open'){const source=await this.store.isRemoteChild?.()?(await this.store.requestPartyDutyBusiness({path:'/api/v3/land-parcels/attachments'})).data?.items || []:documentRows(database);const document=source.find(row=>String(row.id)===String(input.documentId));if(!document || !require('./foundation-land-service').linked(document,parcel))fail('FORBIDDEN','附件不属于该地块');}
+    return parcel;
+  }
   async archive(input) {
+    if(input.scope==='land'){const parcel=await this.authorizeLand(input,'PATCH');input={...input,links:[{targetType:'land_parcel',landParcelId:parcel.id,landParcelNo:parcel.parcelNo}]};}
     const source = input.sourceFilePath;
     if (typeof source !== 'string' || !path.isAbsolute(source)) fail('INVALID_FILE', '请选择本机文件或文件夹');
     const stats = await fs.lstat(source);
@@ -129,7 +141,8 @@ class FoundationDocumentService {
     let id;
     let sourceHash;
     if (remoteChild) {
-      uploaded = await this.store.uploadArchivedFile(source);
+      uploaded = await this.store.uploadArchivedFile(source, input.scope === 'land' ? {landParcelId:input.landParcelId} : {});
+      if(input.scope==='land'){if(!uploaded.document)fail('UPLOAD_FAILED','主电脑未确认附件登记');return {success:true,document:uploaded.document};}
       id = uploaded.id; target = uploaded.path; sourceHash = uploaded.sha256;
     } else {
       await fs.mkdir(this.directory, { recursive: true });
@@ -142,7 +155,7 @@ class FoundationDocumentService {
       links: structuredClone(list(input.links)), sizeBytes: stats.size, sourcePath: remoteChild ? '' : source, createdAt: this.now().toISOString() };
     try {
       if ((!remoteChild && await hashFile(target) !== sourceHash) || await hashFile(source) !== sourceHash) fail('FILE_CHANGED', '归档时原文件发生变化，请重试');
-      await this.store.update(async database => { await this.authorize({ method: 'POST', path: '/documents' }); (database.documents ||= []).push(record); return record.id; });
+      await this.store.update(async database => { if(input.scope==='land'){await this.authorize({method:'PATCH',path:'/land-parcels',workspaceContext:input.workspaceContext});if(!require('./foundation-domains').domainRows(database,'/land-parcels').some(row=>String(row.id)===String(input.landParcelId)))fail('NOT_FOUND','地块已被删除');}else await this.authorize({ method: 'POST', path: '/documents' }); (database.documents ||= []).push(record); return record.id; });
     }
     catch (error) { if (!remoteChild) await fs.unlink(target).catch(() => {}); throw error; }
     return { success: true, document: { ...record, version: revision(record) }, sourcePath: remoteChild ? '' : source };

@@ -1,0 +1,14 @@
+{
+  "chunkSize": 256,
+  "debounceMs": 150,
+  "maxCachedQueries": 3,
+  "pagination": {
+    "defaultSize": 10,
+    "sizes": [
+      10,
+      20,
+      50
+    ],
+    "windowSize": 5
+  }
+}

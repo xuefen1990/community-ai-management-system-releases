@@ -797,7 +797,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const note = document.createElement('p');
     note.textContent = preview.confirmed
       ? '此内容已经人工核对。需要修正时可直接修改并再次确认。'
-      : '请对照原文件核对。材料内容在确认前不会进入居民档案、证明、公文或资金台账。';
+      : (globalThis.CommunityWorkModeUi?.text("请对照原文件核对。材料内容在确认前不会进入居民档案、证明、公文或资金台账。")??"请对照原文件核对。材料内容在确认前不会进入居民档案、证明、公文或资金台账。");
     const fields = document.createElement('div');
     fields.className = 'ai-ocr-field-list';
     for (const field of preview.fields || []) {
@@ -976,7 +976,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const heading = document.createElement('div');
     heading.className = 'ai-file-import-heading';
     const title = document.createElement('strong');
-    title.textContent = `居民导入预览 · ${preview.file?.fileName || 'Excel 表格'}`;
+    title.textContent = `${(globalThis.CommunityWorkModeUi?.text("居民导入预览 · ")??"居民导入预览 · ")}${preview.file?.fileName || 'Excel 表格'}`;
     const total = document.createElement('span');
     total.textContent = `共 ${Number(preview.total || 0)} 条`;
     heading.append(title, total);
@@ -1188,7 +1188,7 @@ if (typeof module !== 'undefined' && module.exports) {
   }
 
   function assistantGreeting() {
-    return `<div class="chat-bubble bot"><p style="font-size:13px;line-height:1.6;margin:0;color:var(--text-primary);">您好，我是 AI 助理。我会先理解您的连续对话，再核对系统中的真实资料；查询、总结和跳转可直接完成，修改前仍会请您确认。</p><p style="font-size:11.5px;line-height:1.55;margin:8px 0 0;color:var(--text-secondary);">虚构示例：先问“示例居民甲和示例居民乙是什么关系”，下一句可继续问“他们今年发了多少钱”。使用时请换成档案中的真实姓名；资料不足时我会追问，不会猜测。</p></div>`;
+    return `<div class="chat-bubble bot"><p style="font-size:13px;line-height:1.6;margin:0;color:var(--text-primary);">您好，我是 AI 助理。我会先理解您的连续对话，再核对系统中的真实资料；查询、总结和跳转可直接完成，修改前仍会请您确认。</p><p style="font-size:11.5px;line-height:1.55;margin:8px 0 0;color:var(--text-secondary);">${(globalThis.CommunityWorkModeUi?.text("虚构示例：先问“示例居民甲和示例居民乙是什么关系”，下一句可继续问“他们今年发了多少钱”。使用时请换成档案中的真实姓名；资料不足时我会追问，不会猜测。")??"虚构示例：先问“示例居民甲和示例居民乙是什么关系”，下一句可继续问“他们今年发了多少钱”。使用时请换成档案中的真实姓名；资料不足时我会追问，不会猜测。")}</p></div>`;
   }
 
   function startNewAssistantConversation() {
@@ -1684,13 +1684,18 @@ if (typeof module !== 'undefined' && module.exports) {
     return !keyword || `${operationSummary(operation)} ${operation.module || ''} ${operation.object?.name || ''}`.toLocaleLowerCase('zh-CN').includes(keyword);
   }
 
+  let operationRenderSequence = 0;
   async function renderAssistantOperations() {
+    const generation = ++operationRenderSequence;
     const section = document.getElementById('tab-ai-assistant-records');
     const list = section?.querySelector('[data-ai-assistant-operation-list]');
     if (!section || !list || !api.listAiAssistantOperations) return;
     list.replaceChildren();
+    list.setAttribute('aria-busy', 'true');
+    section.querySelector('[data-operation-result-count]').textContent = '正在读取…';
     try {
       const operations = await api.listAiAssistantOperations({ limit: 100 });
+      if (generation !== operationRenderSequence || !section.isConnected) return;
       const filters = {
         module: section.querySelector('[data-ai-assistant-operation-module]')?.value || '',
         type: section.querySelector('[data-ai-assistant-operation-type]')?.value || '',
@@ -1699,15 +1704,25 @@ if (typeof module !== 'undefined' && module.exports) {
         keyword: section.querySelector('[data-ai-assistant-operation-keyword]')?.value.trim() || '',
       };
       const visibleOperations = operations.filter((operation) => operationMatchesFilters(operation, filters));
+      const counts = window.AiOperationPresentation.counts(visibleOperations);
+      for (const [key,value] of Object.entries(counts)) { const node=section.querySelector(`[data-operation-count="${key}"]`);if(node)node.textContent=String(value); }
+      const resultCount=section.querySelector('[data-operation-result-count]');if(resultCount)resultCount.textContent=`${counts.total} 条记录 · 最近 100 条内筛选`;
       if (!visibleOperations.length) {
-        const empty = document.createElement('p'); empty.className = 'ai-operation-empty'; empty.textContent = '还没有由 AI 助理实际执行的操作。查询和页面跳转不会写入这里。'; list.appendChild(empty); return;
+        const empty = document.createElement('div'); empty.className = 'ai-operation-empty';empty.setAttribute('role','status');
+        const filtered=Object.values(filters).some(Boolean);
+        empty.innerHTML='<span class="ai-operation-empty-icon" aria-hidden="true">✦</span><h3></h3><p></p><div class="ai-operation-empty-examples"><span>档案归类</span><span>生成草稿</span><span>业务修改</span></div>';
+        empty.querySelector('h3').textContent=filtered?'没有符合条件的操作':'暂无 AI 操作记录';
+        empty.querySelector('p').textContent=filtered?'试试调整筛选条件，或清除筛选查看最近记录。':'AI 实际完成归档、生成草稿或业务修改后，会在这里保留记录。查询和页面跳转不会写入这里。';list.appendChild(empty);return;
       }
       for (const operation of visibleOperations) {
-        const row = document.createElement('article'); row.className = 'ai-operation-row';
-        const textBlock = document.createElement('div');
-        const title = document.createElement('strong'); title.textContent = operationSummary(operation);
-        const meta = document.createElement('span'); meta.textContent = `${operation.module || 'AI 助理'} · ${formatOperationTime(operation.completedAt || operation.createdAt)} · ${window.AiOperationPresentation.status(operation)} · 操作人：${window.AiOperationPresentation.operator(operation)}`;
-        textBlock.append(title, meta); row.appendChild(textBlock);
+        const row = document.createElement('article'); row.className = 'ai-operation-row';row.dataset.statusTone=window.AiOperationPresentation.statusTone(operation);row.dataset.operationId=operation.id;
+        const textBlock = document.createElement('div');textBlock.className='ai-operation-body';
+        const badges=document.createElement('div');badges.className='ai-operation-badges';
+        const module=document.createElement('span');module.className='ai-operation-module';module.dataset.tone=window.AiOperationPresentation.moduleTone(operation);module.textContent=operation.module||'AI 助理';
+        const status=document.createElement('span');status.className='ai-operation-status';status.dataset.tone=window.AiOperationPresentation.statusTone(operation);status.textContent=window.AiOperationPresentation.status(operation);badges.append(module,status);
+        const title = document.createElement('strong');title.className='ai-operation-title';title.textContent = operationSummary(operation);
+        const meta = document.createElement('span');meta.className='ai-operation-meta';meta.textContent = `${formatOperationTime(operation.completedAt || operation.createdAt)} · 操作人：${window.AiOperationPresentation.operator(operation)}`;
+        textBlock.append(badges,title,meta); row.appendChild(textBlock);
         const actions = document.createElement('div'); actions.className = 'ai-operation-row-actions';
         const details = document.createElement('button'); details.type = 'button'; details.className = 'btn btn-outline ai-operation-details'; details.textContent = '查看详情';
         details.addEventListener('click', () => {
@@ -1751,7 +1766,12 @@ if (typeof module !== 'undefined' && module.exports) {
         list.appendChild(row);
       }
     } catch (error) {
-      const failure = document.createElement('p'); failure.className = 'ai-operation-empty'; failure.textContent = `读取操作记录失败：${error.message || '请稍后重试'}`; list.appendChild(failure);
+      if(generation !== operationRenderSequence || !section.isConnected)return;
+      for(const node of section.querySelectorAll('[data-operation-count]'))node.textContent='—';
+      section.querySelector('[data-operation-result-count]').textContent = '读取失败';
+      const failure = document.createElement('p'); failure.className = 'ai-operation-error';failure.setAttribute('role','alert'); failure.textContent = `读取操作记录失败：${error.message || '请稍后重试'}`; list.appendChild(failure);
+    } finally {
+      if (generation === operationRenderSequence && section.isConnected) list.setAttribute('aria-busy', 'false');
     }
   }
 
@@ -1766,8 +1786,9 @@ if (typeof module !== 'undefined' && module.exports) {
       reference?.insertAdjacentElement('afterend', button) || menu.appendChild(button);
     }
     const section = document.createElement('section'); section.className = 'tab-content hidden'; section.id = 'tab-ai-assistant-records';
-    section.innerHTML = "<div class=\"ai-operation-center\"><div class=\"ai-operation-header\"><div><h2>AI 助理记录</h2><p>用中文记录 AI 实际完成的归档、草稿和业务修改。可恢复项目会显示撤销按钮。</p></div><button type=\"button\" class=\"btn btn-outline\" data-ai-assistant-operation-refresh>刷新</button></div><div class=\"ai-operation-filters\"><input type=\"search\" placeholder=\"按对象或操作搜索\" data-ai-assistant-operation-keyword><select data-ai-assistant-operation-module><option value=\"\">全部模块</option><option value=\"电子档案柜\">电子档案柜</option><option value=\"证明管理\">证明管理</option><option value=\"居民一户一档\">居民一户一档</option><option value=\"土地承包确权\">土地承包确权</option><option value=\"民情记录\">民情记录</option><option value=\"村里值班\">村里值班</option><option value=\"工作管理\">工作管理</option><option value=\"党员管理\">党员管理</option><option value=\"证明开具\">证明开具</option><option value=\"资金发放中心\">资金发放中心</option><option value=\"财务收支\">财务收支</option><option value=\"系统设置\">系统设置</option><option value=\"系统备份\">系统备份</option><option value=\"账号权限\">账号权限</option></select><select data-ai-assistant-operation-type><option value=\"\">全部操作</option><option value=\"document_category_assign\">档案归类</option><option value=\"document_category_create_and_archive\">创建分类并归档</option><option value=\"certificate_template_draft_create\">建立模板草稿</option><option value=\"certificate_template_update\">更新模板版本</option><option value=\"certificate_template_reuse\">复用现有模板</option><option value=\"resident_phone_update\">修改手机号</option><option value=\"resident_address_update\">修改住址</option><option value=\"resident_group_update\">调整居民组</option><option value=\"land_parcel_create\">登记地块</option><option value=\"visit_record_create\">新增民情记录</option><option value=\"duty_schedule_add\">新增值班安排</option><option value=\"work_item_create\">新建工作</option><option value=\"work_item_status_update\">调整工作状态</option><option value=\"work_item_soft_delete\">删除工作</option><option value=\"work_items_soft_delete_batch\">批量删除工作</option><option value=\"database_backup_restore\">恢复系统备份</option><option value=\"unit_member_disable\">停用成员登录</option><option value=\"certificate_record_delete\">删除证明记录</option><option value=\"document_draft_archive\">归档公文</option><option value=\"party_member_stage_update\">调整党员阶段</option><option value=\"resource_contract_create\">新建合同</option><option value=\"contract_receipt_create\">登记承包人到账</option><option value=\"finance_record_create\">登记财务收支</option><option value=\"finance_record_update\">修改财务收支</option><option value=\"finance_records_clear\">清空财务收支台账</option><option value=\"settings_village_name_update\">修改村居名称</option><option value=\"undo\">撤销操作</option></select><input type=\"date\" aria-label=\"按日期筛选\" data-ai-assistant-operation-date><select data-ai-assistant-operation-status><option value=\"\">全部状态</option><option value=\"completed\">已完成</option><option value=\"undone\">已撤销</option><option value=\"cancelled\">已取消</option><option value=\"failed\">未执行</option></select></div><div class=\"ai-operation-list\" data-ai-assistant-operation-list></div></div>";
+    section.innerHTML = "<div class=\"ai-operation-center\"><header class=\"ai-operation-header\"><div class=\"ai-operation-brand\"><span class=\"ai-operation-brand-icon\" aria-hidden=\"true\">✦</span><div><span class=\"ai-operation-eyebrow\">智能与系统 · 操作留痕</span><h2>AI 助理记录</h2><p>查看 AI 实际完成的业务操作，核对变更并恢复可撤销项目。</p></div></div><button type=\"button\" class=\"btn btn-primary\" data-ai-assistant-operation-refresh>刷新记录</button></header><section class=\"ai-operation-overview\" aria-label=\"当前筛选的操作摘要\"><div class=\"ai-operation-metric is-blue\"><span>当前筛选</span><strong data-operation-count=\"total\">—</strong><small>最近 100 条实际操作</small></div><div class=\"ai-operation-metric is-green\"><span>可撤销</span><strong data-operation-count=\"recoverable\">—</strong><small>已完成且保留恢复快照</small></div><div class=\"ai-operation-metric is-amber\"><span>已撤销</span><strong data-operation-count=\"undone\">—</strong><small>本次筛选中的已恢复记录</small></div></section><div class=\"ai-operation-filter-card\"><div class=\"ai-operation-filter-caption\"><strong>筛选操作记录</strong><button type=\"button\" class=\"btn btn-text\" data-ai-assistant-operation-clear>清除筛选</button></div><div class=\"ai-operation-filters\"><input type=\"search\" placeholder=\"搜索对象名称或操作内容\" aria-label=\"搜索操作记录\" data-ai-assistant-operation-keyword><select aria-label=\"业务模块\" data-ai-assistant-operation-module><option value=\"\">全部模块</option><option value=\"电子档案柜\">电子档案柜</option><option value=\"证明管理\">证明管理</option><option value=\"居民一户一档\">居民一户一档</option><option value=\"土地承包确权\">土地承包确权</option><option value=\"民情记录\">民情记录</option><option value=\"村里值班\">村里值班</option><option value=\"工作管理\">工作管理</option><option value=\"党员管理\">党员管理</option><option value=\"证明开具\">证明开具</option><option value=\"资金发放中心\">资金发放中心</option><option value=\"财务收支\">财务收支</option><option value=\"系统设置\">系统设置</option><option value=\"系统备份\">系统备份</option><option value=\"账号权限\">账号权限</option></select><select aria-label=\"操作类型\" data-ai-assistant-operation-type><option value=\"\">全部操作</option><option value=\"document_category_assign\">档案归类</option><option value=\"document_category_create_and_archive\">创建分类并归档</option><option value=\"certificate_template_draft_create\">建立模板草稿</option><option value=\"certificate_template_update\">更新模板版本</option><option value=\"certificate_template_reuse\">复用现有模板</option><option value=\"resident_phone_update\">修改手机号</option><option value=\"resident_address_update\">修改住址</option><option value=\"resident_group_update\">调整居民组</option><option value=\"land_parcel_create\">登记地块</option><option value=\"visit_record_create\">新增民情记录</option><option value=\"duty_schedule_add\">新增值班安排</option><option value=\"work_item_create\">新建工作</option><option value=\"work_item_status_update\">调整工作状态</option><option value=\"work_item_soft_delete\">删除工作</option><option value=\"work_items_soft_delete_batch\">批量删除工作</option><option value=\"database_backup_restore\">恢复系统备份</option><option value=\"unit_member_disable\">停用成员登录</option><option value=\"certificate_record_delete\">删除证明记录</option><option value=\"document_draft_archive\">归档公文</option><option value=\"party_member_stage_update\">调整党员阶段</option><option value=\"resource_contract_create\">新建合同</option><option value=\"contract_receipt_create\">登记承包人到账</option><option value=\"finance_record_create\">登记财务收支</option><option value=\"finance_record_update\">修改财务收支</option><option value=\"finance_records_clear\">清空财务收支台账</option><option value=\"settings_village_name_update\">修改村居名称</option><option value=\"undo\">撤销操作</option></select><input type=\"date\" aria-label=\"按日期筛选\" data-ai-assistant-operation-date><select aria-label=\"记录状态\" data-ai-assistant-operation-status><option value=\"\">全部状态</option><option value=\"completed\">已完成</option><option value=\"undone\">已撤销</option><option value=\"cancelled\">已取消</option><option value=\"failed\">未执行</option></select></div></div><div class=\"ai-operation-list-heading\"><h3>操作记录</h3><span data-operation-result-count>正在读取…</span></div><div class=\"ai-operation-list\" data-ai-assistant-operation-list></div></div>";
     section.querySelector('[data-ai-assistant-operation-refresh]')?.addEventListener('click', renderAssistantOperations);
+    section.querySelector('[data-ai-assistant-operation-clear]')?.addEventListener('click',()=>{for(const node of section.querySelectorAll('.ai-operation-filters input,.ai-operation-filters select'))node.value='';void renderAssistantOperations();});
     for (const control of section.querySelectorAll('[data-ai-assistant-operation-keyword], [data-ai-assistant-operation-module], [data-ai-assistant-operation-type], [data-ai-assistant-operation-date], [data-ai-assistant-operation-status]')) {
       control.addEventListener(control.tagName === 'INPUT' ? 'input' : 'change', renderAssistantOperations);
     }

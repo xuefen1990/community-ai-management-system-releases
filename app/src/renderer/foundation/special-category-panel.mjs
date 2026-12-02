@@ -27,9 +27,9 @@ export const SpecialCategoryPanel={setup(){
     h('div',{},[h('span',{class:'special-category-section-label'},'扩展字段：'),...c.fieldSchema.map(f=>h('span',{class:'special-category-field-pill'},`${f.label} · ${types.find(t=>t[0]===f.type)?.[1] || f.type}`)),!c.fieldSchema.length?h('span',{class:'special-category-muted'},'未添加扩展字段'):null]),
   ]);
   const editor=()=>editing.value?h('div',{class:'special-category-backdrop'},[h('section',{class:'special-category-editor',role:'dialog','aria-modal':'true','aria-labelledby':'special-category-editor-title','data-testid':'special-category-editor'},[
-    h('h3',{id:'special-category-editor-title'},`${editing.value.name?'编辑':'添加'}居民标签`),
+    h('h3',{id:'special-category-editor-title'},`${editing.value.name?'编辑':'添加'}${(globalThis.CommunityWorkModeUi?.text("居民标签")??"居民标签")}`),
     h('label',{},['标签名称',h('input',{value:draft.value.displayName,maxlength:60,'data-testid':'special-label-input',onInput:e=>draft.value.displayName=e.target.value})]),
-    editing.value.isSystem?h('p',{class:'special-category-muted'},`原标签“${editing.value.name}”的居民关联与基础资料会保留。`):null,
+    editing.value.isSystem?h('p',{class:'special-category-muted'},`原标签“${editing.value.name}${(globalThis.CommunityWorkModeUi?.text("”的居民关联与基础资料会保留。")??"”的居民关联与基础资料会保留。")}`):null,
     editing.value.isSystem?h('section',{class:'special-basic-editor'},[
       h('h4',{},'基础字段设计'),h('p',{class:'special-category-muted'},'可改名、调整下拉选项、删除或恢复。原数据类型与已录入资料保留。'),
       ...basicFieldsFor(editing.value.key).map(field=>{const config=draft.value.basicFieldOverrides[field.key];return h('article',{class:`special-basic-field ${config.deleted?'is-deleted':''}`,key:field.key,'data-testid':`basic-field-${field.key}`},[
@@ -59,7 +59,7 @@ export const SpecialCategoryPanel={setup(){
       h('button',{type:'button',class:'special-category-button primary',disabled:busy.value,'data-testid':'special-save',onClick:editing.value.name?save:saveNew},busy.value?'保存中…':'保存')]),
   ])]):null;
   return()=>h('section',{class:'special-category-manager','data-testid':'community-special-categories','aria-busy':String(busy.value)},[
-    h('header',{class:'special-category-manager-head'},[h('div',{},[h('h3',{},`居民专项标签（${catalog.value.filter(c=>!c.deleted).length} 项）`),h('p',{},'内置与自定义标签均可改名和删除；基础字段与扩展字段可编辑，删除后保留历史资料并可恢复。')]),btn('添加自定义标签',add,'special-add-category','primary')]),
+    h('header',{class:'special-category-manager-head'},[h('div',{},[h('h3',{},`${(globalThis.CommunityWorkModeUi?.text("居民专项标签（")??"居民专项标签（")}${catalog.value.filter(c=>!c.deleted).length} 项）`),h('p',{},'内置与自定义标签均可改名和删除；基础字段与扩展字段可编辑，删除后保留历史资料并可恢复。')]),btn('添加自定义标签',add,'special-add-category','primary')]),
     error.value && !editing.value?h('p',{role:'alert',class:'special-category-error'},error.value):null,
     h('div',{class:'special-category-grid'},catalog.value.filter(c=>!c.deleted).map(card)),
     h('button',{type:'button',class:'special-category-deleted-toggle','data-testid':'special-deleted-toggle',onClick:()=>showDeleted.value=!showDeleted.value},`${showDeleted.value?'收起':'查看'}已删除标签（${catalog.value.filter(c=>c.deleted).length}）`),

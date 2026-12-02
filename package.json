@@ -10,12 +10,17 @@
     "build:arm64": "npm --prefix app run build:arm64",
     "deploy:website": "bash scripts/deploy-website.sh",
     "deploy:website:watch": "node scripts/watch-website.mjs",
-    "deploy:website:watch:enable": "node scripts/enable-website-watch.mjs"
+    "deploy:website:watch:enable": "node scripts/enable-website-watch.mjs",
+    "mobile:generate": "node scripts/generate-mobile-contract.mjs",
+    "mobile:check": "node scripts/check-mobile-parity.mjs",
+    "miniprogram:build": "npm --prefix miniprogram run build",
+    "miniprogram:test": "npm --prefix miniprogram test",
+    "mobile:verify": "node scripts/verify-mobile.mjs",
+    "mobile:pinyin": "node scripts/generate-mobile-pinyin.mjs",
+    "desktop:check": "node scripts/check-desktop-runtime.mjs"
   },
   "engines": {
-    "node": ">=20.13.0"
+    "node": ">=20.19.0"
   },
-  "devDependencies": {
-    "electron": "^41.7.1"
-  }
+  "devDependencies": {}
 }

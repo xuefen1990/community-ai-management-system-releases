@@ -149,7 +149,9 @@ class RemoteAuthService {
   async checkLanWorkspace({ ip }) {
     if (!this.session?.token) throw new Error('请先登录原有账号');
     if (!privateIpv4(ip)) throw new Error('请输入主电脑的局域网 IP，例如 192.168.2.106');
-    const baseUrl = `http://${ip}:3000`;
+    const binding = this.mode === 'standalone' ? await this.getWorkspaceConnection() : null;
+    const boundUrl = binding?.baseUrl ? new URL(binding.baseUrl) : null;
+    const baseUrl = boundUrl?.hostname === ip ? boundUrl.origin : `http://${ip}:3000`;
     let response;
     try {
       response = await this.fetchWithTimeout(`${baseUrl}/api/lan/status`, {

@@ -7,6 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const appRoot = path.resolve(__dirname, '..', '..');
+const legacyRoot = path.join(appRoot, 'tests', 'fixtures', 'legacy-local-auth');
 
 test('foundation loads the account gate before the application shell', async () => {
   const bootstrap = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'foundation', 'bootstrap.mjs'), 'utf8');
@@ -16,7 +17,7 @@ test('foundation loads the account gate before the application shell', async () 
 });
 
 test('local authentication UI uses only the preload bridge', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
   assert.match(source, /window\.api/u);
   assert.match(source, /loginLocalAccount/u);
   assert.match(source, /activateOfflineLicense/u);
@@ -37,7 +38,7 @@ test('local authentication UI uses only the preload bridge', async () => {
 });
 
 test('login startup checks the previous account entitlement before showing a reminder', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
   const start = source.indexOf('async function prepareAuthorizedStartup()');
   const end = source.indexOf('async function enterDashboard(status)');
   const startupSource = source.slice(start, end);
@@ -51,8 +52,8 @@ test('login startup checks the previous account entitlement before showing a rem
 
 test('personnel Excel import is loaded after legacy UI and persists through the preload bridge', async () => {
   const [adapter, importer] = await Promise.all([
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'personnel-excel-import.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'personnel-excel-import.js'), 'utf8'),
   ]);
   assert.match(adapter, /personnel-excel-import\.js/u);
   assert.match(adapter, /personnel-excel-parser\.js/u);
@@ -83,8 +84,8 @@ test('personnel Excel import is loaded after legacy UI and persists through the 
 
 test('personnel search safely filters imported and historical field variants in real time', async () => {
   const [adapter, search] = await Promise.all([
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'personnel-search.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'personnel-search.js'), 'utf8'),
   ]);
   assert.match(adapter, /personnel-search\.js/u);
   assert.match(search, /searchPersonnel/u);
@@ -109,13 +110,13 @@ test('personnel search safely filters imported and historical field variants in 
 });
 
 test('party stage statistic cards are loaded through the readable local auth adapter', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
   assert.match(source, /party-stage-stat-cards\.js/u);
   assert.match(source, /data-party-stage-stat-cards/u);
 });
 
 test('personnel search refreshes matching results and resets to the first page', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'personnel-search.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'personnel-search.js'), 'utf8');
   const listeners = {};
   const input = {
     value: '薛锋',
@@ -152,7 +153,7 @@ test('personnel search refreshes matching results and resets to the first page',
 });
 
 test('personnel filters combine group, identity and gender selections', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'personnel-search.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'personnel-search.js'), 'utf8');
   const listeners = {};
   const createInput = (value = '') => ({
     value,
@@ -197,8 +198,8 @@ test('personnel filters combine group, identity and gender selections', async ()
 
 test('household membership uses the complete household number as its only association key', async () => {
   const [adapter, membership] = await Promise.all([
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'household-membership.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'household-membership.js'), 'utf8'),
   ]);
   assert.match(adapter, /household-membership\.js/u);
   assert.match(membership, /person\?\.household_id\) === target/u);
@@ -226,7 +227,7 @@ test('household membership uses the complete household number as its only associ
 });
 
 test('post-login uses the v0.1.3 compatibility dashboard flow', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8');
   assert.match(source, /getElementById\('loginView'\)\?\.classList\.add\('hidden'\)/u);
   assert.match(source, /getElementById\('dashboardView'\)\?\.classList\.remove\('hidden'\)/u);
   assert.match(source, /await window\.loadDatabase\(\)/u);

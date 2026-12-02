@@ -5,9 +5,13 @@
   if (!api) return;
 
   const state = {
+    profileKind: 'report', profileDrafts: {},
     view: 'workspace',
-    preferredKind: 'auto',
-    current: null,
+    preferredKind: 'report',
+    session: { current: null, messages: [], busy: false },
+    saveQueue: Promise.resolve(),
+    editorView: 'edit',
+    pdf: {url:'',page:1,count:0,sequence:0,timer:null},
     layout: null,
     savedSelectionRange: null,
     preview: { mode: 'page', scale: 1, resizeObserver: null, mutationObserver: null, frame: null },
@@ -23,6 +27,7 @@
 
   const DOCUMENT_LAYOUT_PRESETS = {
     request: { preset: 'request', paper: 'A4', titleFont: 'heiti', titleSize: 22, titleBold: true, bodyFont: 'fangsong', bodySize: 16, lineSpacing: 28.95, firstLineChars: 2, margins: { top: 30, right: 26, bottom: 35, left: 28 }, addressee: '', signatureUnit: '' },
+    contract: { preset: 'contract', paper: 'A4', titleFont: 'heiti', titleSize: 22, titleBold: true, bodyFont: 'fangsong', bodySize: 14, lineSpacing: 24, firstLineChars: 2, margins: { top: 24, right: 24, bottom: 24, left: 24 }, addressee: '', signatureUnit: '' },
     report: { preset: 'report', paper: 'A4', titleFont: 'songti', titleSize: 24, titleBold: true, bodyFont: 'fangsong', bodySize: 16, lineSpacing: 28.95, firstLineChars: 2, margins: { top: 25.4, right: 31.75, bottom: 25.4, left: 31.75 }, addressee: '', signatureUnit: '' },
   };
 
@@ -85,8 +90,8 @@
   }
 
   function currentTitle() {
-    return document.querySelector('#documentEditor [data-doc-role="title"]')?.innerText.trim()
-      || state.current?.document?.title
+    return document.getElementById('documentTitleInput')?.value.trim() || document.querySelector('#documentEditor [data-doc-role="title"]')?.innerText.trim()
+      || state.session.current?.document?.title
       || '';
   }
 
@@ -178,8 +183,9 @@
     setValue('documentAddressee', state.layout.addressee);
     setValue('documentSignatureUnit', state.layout.signatureUnit);
     setValue('documentIssuedDate', state.layout.issuedDate);
+    setValue('documentTitleFont',state.layout.titleFont);setValue('documentTitleSize',state.layout.titleSize);setValue('documentExactLineSpacing',state.layout.lineSpacing);setValue('documentFirstIndent',state.layout.firstLineChars);
     setValue('documentInlineFont', state.layout.bodyFont);
-    setValue('documentInlineSize', state.layout.bodySize);
+    setValue('documentInlineSize', state.layout.bodySize);setValue('documentBodySize',state.layout.bodySize);document.querySelectorAll('[data-document-margin]').forEach(n=>{n.value=state.layout.margins[n.dataset.documentMargin];});
     setValue('documentLineSpacing', state.layout.lineSpacing);
     const marginPreset = inferMarginPreset(state.layout);
     const marginSelect = document.getElementById('documentMarginPreset');
@@ -201,6 +207,7 @@
   }
 
   function syncIdentityFieldsFromEditor() {
+    const title=document.querySelector('#documentEditor [data-doc-role="title"]');if(title)document.getElementById('documentTitleInput').value=title.innerText.trim();
     const editor = document.getElementById('documentEditor');
     const addressee = editor?.querySelector('[data-doc-role="addressee"]')?.innerText.trim().replace(/[：:]$/u, '');
     const signature = editor?.querySelector('[data-doc-role="signature"]')?.innerText.trim();
@@ -284,28 +291,119 @@
     editor.focus();
   }
 
+  function renderConversation(){
+    const slot=document.getElementById('documentConversationMessages');if(!slot)return;
+    slot.innerHTML=state.session.messages.map(m=>`<article class="document-message ${m.role==='user'?'is-user':''}"><small>${m.role==='user'?'我':'AI 助手'}</small><p>${escapeHtml(m.content)}</p></article>`).join('')+(state.session.busy?'<p role="status">正在拟写，请稍候…</p>':'');
+    document.getElementById('documentDirectIntro').hidden=state.session.messages.length>0;
+    slot.scrollTop=slot.scrollHeight;
+  }
+  function renderUploadedReferences(){
+    const slot=document.getElementById('documentUploadedReferences');if(!slot)return;
+    slot.innerHTML=[...state.selectedReferences.values()].filter(r=>r.type==='material').map((r,i)=>`<section class="document-uploaded-reference"><header><b>${escapeHtml(r.name)}</b><button data-remove-material="${i}">移除</button></header><textarea data-material-text="${i}" aria-label="参考文件文字">${escapeHtml(r.text)}</textarea></section>`).join('');
+    const materials=[...state.selectedReferences.values()].filter(r=>r.type==='material');
+    slot.querySelectorAll('[data-remove-material]').forEach(n=>n.addEventListener('click',()=>{state.selectedReferences.delete(referenceKey(materials[Number(n.dataset.removeMaterial)]));renderUploadedReferences();updateReferenceCount();queueAutosave();}));
+    slot.querySelectorAll('[data-material-text]').forEach(n=>n.addEventListener('input',()=>{materials[Number(n.dataset.materialText)].text=n.value;queueAutosave();}));
+  }
+  function renderFacts(){
+    const fields=state.session.current?.document.fieldSnapshot||{};
+    const labels={title:'标题',period:'期间',recipient:'报送对象',background:'背景',keyPoints:'事项要求',partyA:'甲方',partyB:'乙方',subject:'标的或服务',amount:'金额',term:'期限',location:'地点',payment:'付款',acceptance:'验收要求',rights:'权利义务',breach:'违约责任',dispute:'争议解决',signingDate:'签署日期'};
+    document.getElementById('documentFactsSummary').innerHTML=Object.entries(fields).filter(([key,value])=>labels[key]&&value).map(([key,value])=>`<div><b>${labels[key]}</b><p>${escapeHtml(value)}</p></div>`).join('')||'可先描述事项，生成后在这里核对提取的资料。需要修改时继续对话补充即可。';
+  }
+  function renderPending(){
+    let panel=document.getElementById('documentPendingResult');
+    if(!panel){panel=document.createElement('section');panel.id='documentPendingResult';document.querySelector('.document-editor-panel').prepend(panel);}
+    const pending=state.session.pending;panel.hidden=!pending;
+    panel.innerHTML=pending?`<div><strong>新稿已生成，原文仍保留</strong><span>核对后应用，或保留原稿。</span></div><details><summary>查看新稿内容</summary><pre>${escapeHtml(pending.result.version.contentText)}</pre></details><button data-apply-draft>应用新稿</button><button data-keep-draft>保留原稿</button>`:'';
+    const target=state.session;
+    const resolve=async apply=>{
+      const buttons=[...panel.querySelectorAll('button')];buttons.forEach(button=>button.disabled=true);
+      try{
+        if(apply){document.getElementById('documentEditor').innerHTML=safeDocumentHtml(pending.result.version.contentHtml);document.getElementById('documentTitleInput').value=pending.result.document.title||'';applyLayoutToUi(pending.result.document.layout);}
+        await saveVersion();
+        target.pending=null;
+        if(target===state.session){renderPending();scheduleRealPreview();if(!apply)showMessage('已保留原稿，新稿仍可在版本记录中查看');}
+      }catch(error){showMessage('保存未完成，当前正文仍保留：'+error.message,'error');}
+      finally{buttons.forEach(button=>button.disabled=false);}
+    };
+    panel.querySelector('[data-apply-draft]')?.addEventListener('click',()=>resolve(true));
+    panel.querySelector('[data-keep-draft]')?.addEventListener('click',()=>resolve(false));
+  }
+  function clearPdf(){
+    state.pdf.sequence++;clearTimeout(state.pdf.timer);if(state.pdf.url)URL.revokeObjectURL(state.pdf.url);state.pdf.url='';state.pdf.page=1;state.pdf.count=0;
+    const panel=document.getElementById('documentRealPreview');if(panel)panel.innerHTML='<p class="document-preview-empty">生成或填写正文后，在这里查看真实 A4 分页。</p>';
+    updatePdfControls();
+  }
+  function updatePdfControls(){
+    const page=document.getElementById('documentPdfPages');if(page)page.textContent=state.pdf.count?`${state.pdf.page} / ${state.pdf.count} 页`:'A4 · 纵向';
+    const prev=document.getElementById('documentPdfPrev'),next=document.getElementById('documentPdfNext');if(prev)prev.disabled=state.pdf.page<=1;if(next)next.disabled=!state.pdf.count||state.pdf.page>=state.pdf.count;
+  }
+  function showPdfPage(){
+    const frame=document.querySelector('#documentRealPreview iframe');if(frame)frame.src=state.pdf.url+`#page=${state.pdf.page}&toolbar=0&navpanes=0&view=${state.preview.mode==='width'?'FitH':'Fit'}`;updatePdfControls();
+  }
+  function scheduleRealPreview(){
+    clearTimeout(state.pdf.timer);state.pdf.sequence++;
+    if(state.editorView!=='preview')return;
+    state.pdf.timer=setTimeout(()=>refreshRealPreview().catch(error=>{const status=document.getElementById('documentPdfStatus');if(status)status.textContent='预览未完成：'+error.message;}),450);
+  }
+  async function refreshRealPreview(){
+    const target=state.session,snapshot=workspaceSnapshot(),sequence=++state.pdf.sequence;
+    if(!snapshot.contentText.trim()){clearPdf();return;}
+    const status=document.getElementById('documentPdfStatus');status.textContent='正在更新预览…';
+    const result=await callApi('previewDraftDocument',{documentId:target.current?.document.id,title:snapshot.title,contentHtml:snapshot.contentHtml,layout:snapshot.layout});
+    if(sequence!==state.pdf.sequence||target!==state.session)return;
+    const bytes=Uint8Array.from(atob(result.pdfBase64),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    if(state.pdf.url)URL.revokeObjectURL(state.pdf.url);state.pdf.url=url;state.pdf.count=result.pageCount;state.pdf.page=Math.min(state.pdf.page,result.pageCount)||1;
+    document.getElementById('documentRealPreview').innerHTML='<iframe title="公文 A4 真实分页预览"></iframe>';showPdfPage();status.textContent='预览已更新';
+  }
+  function setDocumentView(view){
+    state.editorView=view;document.querySelectorAll('[data-document-view]').forEach(n=>n.classList.toggle('active',n.dataset.documentView===view));
+    document.getElementById('documentEditorViewport').hidden=view!=='edit';document.querySelector('.document-editor-toolbar').hidden=view!=='edit';document.getElementById('documentRealPreviewWrap').hidden=view!=='preview';
+    if(view==='preview')scheduleRealPreview();else scheduleEditorPreviewUpdate();
+  }
+  function bindWorkspaceTools(){
+    const editorPanel=document.querySelector('.document-editor-panel');
+    document.querySelector('.document-view-tabs').insertAdjacentHTML('beforeend','<input id="documentTitleInput" aria-label="文稿标题" placeholder="文稿标题（生成后可修改）">');
+    bind('documentTitleInput','input',event=>{let title=document.querySelector('#documentEditor [data-doc-role="title"]');if(title)title.textContent=event.target.value;queueAutosave();});
+    const refs=document.querySelector('[data-document-pane-body="references"]');refs.insertAdjacentHTML('afterbegin','<button id="documentUploadReference" class="btn btn-outline">上传参考文件</button><small class="document-reference-help">支持 Word、TXT；核对下方文字后，发送时作为参考。</small><div id="documentUploadedReferences"></div>');
+    bind('documentUploadReference','click',async()=>{const result=await callApi('selectDraftReference');if(result.canceled)return;state.selectedReferences.set('material:'+result.name,{type:'material',name:result.name,text:result.text});renderUploadedReferences();updateReferenceCount();queueAutosave();if(result.truncated)showMessage('已读取前 30000 字，请核对参考内容');});
+    const pdf=document.createElement('section');pdf.id='documentRealPreviewWrap';pdf.hidden=true;pdf.innerHTML='<div class="document-pdf-toolbar"><span id="documentPdfStatus">A4 打印预览</span><div><button id="documentPdfPrev">‹</button><span id="documentPdfPages">A4 · 纵向</span><button id="documentPdfNext">›</button><button id="documentPdfFitWidth">适合宽度</button><button id="documentPdfFitPage">整页</button><button id="documentPdfRefresh">刷新预览</button></div></div><div id="documentRealPreview"></div>';
+    editorPanel.insertBefore(pdf,document.getElementById('documentSourceSummary'));
+    bind('documentLearnStyle','change',queueAutosave);bind('documentSaveNow','click',flushDraft);bind('documentSaveDraftBtn','click',flushDraft);bind('documentPdfRefresh','click',refreshRealPreview);bind('documentPdfFitWidth','click',()=>{state.preview.mode='width';showPdfPage();});bind('documentPdfFitPage','click',()=>{state.preview.mode='page';showPdfPage();});
+    bind('documentPdfPrev','click',()=>{if(state.pdf.page>1){state.pdf.page--;showPdfPage();}});bind('documentPdfNext','click',()=>{if(state.pdf.page<state.pdf.count){state.pdf.page++;showPdfPage();}});
+    document.querySelectorAll('[data-document-view]').forEach(n=>n.addEventListener('click',()=>setDocumentView(n.dataset.documentView)));
+    document.querySelectorAll('[data-document-pane]').forEach(n=>n.addEventListener('click',()=>{document.querySelectorAll('[data-document-pane]').forEach(tab=>tab.classList.toggle('active',tab===n));document.querySelectorAll('[data-document-pane-body]').forEach(p=>p.hidden=p.dataset.documentPaneBody!==n.dataset.documentPane);}));
+    document.getElementById('documentConversationInput').addEventListener('input',queueAutosave);
+    const preset=document.getElementById('documentLayoutPreset');preset.innerHTML='<option value="report">报告常用格式</option><option value="contract">合同常用格式</option>';
+    document.getElementById('documentFormatPanel').insertAdjacentHTML('beforeend',`<label>标题字体<select id="documentTitleFont">${Object.entries({heiti:'黑体',songti:'宋体',fangsong:'仿宋',kaiti:'楷体'}).map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label><label>标题字号（磅）<input id="documentTitleSize" type="number" min="9" max="42" value="24"></label><label>正文行距（磅）<input id="documentExactLineSpacing" type="number" min="12" max="72" step="0.5" value="29"></label><label>首行缩进（字）<input id="documentFirstIndent" type="number" min="0" max="4" value="2"></label><button id="documentSaveLayoutDefaults" type="button">保存为本类常用格式</button>`);
+    for(const[id,key]of [['documentTitleFont','titleFont'],['documentTitleSize','titleSize'],['documentExactLineSpacing','lineSpacing'],['documentFirstIndent','firstLineChars']])bind(id,'change',event=>{state.layout[key]=event.target.type==='number'?Number(event.target.value):event.target.value;updateEditorLayout();queueAutosave();});
+    bind('documentSaveLayoutDefaults','click',async()=>{await callApi('saveDraftLayoutDefaults',{documentKind:state.preferredKind,layout:currentLayout()});showMessage(`已保存${state.preferredKind==='contract'?'合同':'报告'}常用格式，新建时自动沿用`);});
+    const format=document.getElementById('documentFormatPanel');format.insertAdjacentHTML('beforeend',`<label>正文字号（磅）<input id="documentBodySize" type="number" min="9" max="42" value="16"></label>${['top','bottom','left','right'].map((key,i)=>`<label>${['上','下','左','右'][i]}边距（毫米）<input data-document-margin="${key}" type="number" min="10" max="50" value="25"></label>`).join('')}`);
+    bind('documentBodySize','change',event=>{state.layout.bodySize=Math.min(42,Math.max(9,Number(event.target.value)||16));updateEditorLayout();queueAutosave();});format.querySelectorAll('[data-document-margin]').forEach(n=>n.addEventListener('change',()=>{state.layout.margins[n.dataset.documentMargin]=Math.min(50,Math.max(10,Number(n.value)||25));updateEditorLayout();queueAutosave();}));
+    renderConversation();renderPending();
+  }
+
   function sectionMarkup() {
     return `<section class="tab-content hidden" id="tab-document-drafting">
       <div class="content-header document-drafting-header">
-        <div><h2>公文拟写 <span class="header-sub-tag">描述需求，AI 直接生成</span></h2><p class="text-secondary">输入一段内容即可生成报告或合同；右侧可直接修改，也可补充要求重新生成全文。</p></div>
-        <div class="document-header-actions"><button class="btn btn-outline" id="documentProfileBtn">我的写作偏好</button><button class="btn btn-outline" id="documentHistoryBtn">历史记录</button><button class="btn btn-primary" id="documentNewDraftBtn">＋ 新建公文</button></div>
+        <div><h2>公文拟写</h2><p class="text-secondary">描述需要办理的事项，生成报告或合同，核对后导出打印。</p></div>
+        <div class="document-header-actions"><button class="btn btn-outline" id="documentProfileBtn">我的写作偏好</button><button class="btn btn-outline" id="documentHistoryBtn">文稿库</button><button class="btn btn-primary" id="documentNewDraftBtn">＋ 新建公文</button></div>
       </div>
       <div id="documentWorkspaceView" class="document-workspace-view">
         <div class="document-conversation-grid">
           <aside class="document-chat-panel">
             <div class="document-chat-header"><div><strong>🤖 AI 公文助手</strong><small>说清事项和要求，AI 立即生成完整公文</small></div><span id="documentDraftStatus" class="badge badge-info">新公文</span></div>
             <div class="document-kind-switch" aria-label="公文类型">
-              <button class="active" id="documentKindAuto" data-document-kind="auto">自动识别</button>
-              <button id="documentKindReport" data-document-kind="report">报告</button>
+              <button class="active" id="documentKindReport" data-document-kind="report">报告</button>
               <button id="documentKindContract" data-document-kind="contract">合同</button>
             </div>
-            <div id="documentSignatureFields" class="document-signature-fields">
+            <div class="document-side-tabs"><button data-document-pane="chat" class="active">对话</button><button data-document-pane="facts">事项资料</button><button data-document-pane="references">参考资料</button></div>
+            <section data-document-pane-body="facts" hidden><div id="documentFactsSummary" class="document-facts-summary">生成后可在这里核对事项资料；缺失内容可继续对话补充。</div><div id="documentSignatureFields" class="document-signature-fields">
               <div class="document-signature-fields-heading"><b>报告落款</b><span>默认带入，可修改</span></div>
               <div class="document-signature-field-grid"><label><span>署名</span><input id="documentSignatureUnit" class="document-control" value="" placeholder="请填写单位名称"></label><label><span>日期</span><input id="documentIssuedDate" class="document-control" type="date"></label></div>
             </div>
-            <div id="documentDirectIntro" class="document-direct-intro">
-              <b>只需描述一次，直接生成全文</b>
-              <p>可写明事项、对象、金额、时间和重点要求。资料不完整时，AI 会先完成可写内容，合同关键缺项将标记“【待补充】”。</p>
+            </section><section data-document-pane-body="chat" class="document-dialogue"><div id="documentConversationMessages" class="document-conversation-messages"></div><div id="documentDirectIntro" class="document-direct-intro">
+              <b>今天需要拟写什么？</b>
+              <p>直接说明事项、对象和要求。请示、通知、总结等由内容判断，无需选择模板。</p>
               <div class="document-prompt-examples"><button data-example="虚构示例：写一份关于青禾村居便民活动室修缮费用的请示，说明事项、预算和拨付要求；实际使用时请替换名称和金额。">费用请示示例</button><button data-example="虚构示例：写一份青禾村居保洁服务合同，已知内容直接写入，缺少的关键条款标记待补充；实际使用时请替换项目资料。">服务合同示例</button></div>
             </div>
             <div class="document-chat-composer">
@@ -314,8 +412,8 @@
               <div class="document-composer-actions"><span id="documentReferenceCount">未引用历史资料</span><button class="btn btn-primary" id="documentConversationSendBtn">✦ 开始 AI 拟写</button></div>
               <div class="document-chat-hint"><span>Enter 发送 · Shift + Enter 换行</span><span class="ai-token-status-line" data-ai-token-status aria-live="polite"><span data-ai-token-used>本次消耗 — Token</span><span aria-hidden="true">·</span><span data-ai-token-remaining>余量读取中</span></span></div>
             </div>
-            <details class="document-advanced-settings">
-              <summary>参考资料与高级设置</summary>
+            </section><section data-document-pane-body="references" hidden><div class="document-advanced-settings">
+              <strong>仅引用本次选中的资料</strong>
               <label class="document-field-label" for="documentVisibility">可见范围</label>
               <select id="documentVisibility" class="document-control"><option value="shared">村居共享</option><option value="private">仅自己可见</option></select>
               <label class="document-field-label" for="documentHistoryReferenceQuery">手动查找历史公文</label>
@@ -324,25 +422,37 @@
               <label class="document-field-label" for="documentBusinessCollection">选择业务资料</label>
               <div class="document-inline-picker"><select id="documentBusinessCollection" class="document-control">${Object.entries(BUSINESS_LABELS).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select><button class="btn btn-outline" id="documentLoadBusinessBtn">加载</button></div>
               <div id="documentBusinessReferences" class="document-reference-list"></div>
-            </details>
+            </div></section>
           </aside>
-          <main class="document-editor-panel">
+          <main class="document-editor-panel"><div class="document-view-tabs"><button data-document-view="edit" class="active">编辑正文</button><button data-document-view="preview">A4 打印预览</button><span id="documentPreviewStatus"></span></div>
             <div class="document-editor-toolbar"><div class="document-format-toolbar"><select id="documentInlineFont" aria-label="字体"><option value="fangsong">仿宋</option><option value="songti">宋体</option><option value="heiti">黑体</option><option value="kaiti">楷体</option></select><select id="documentInlineSize" aria-label="字号"><option value="22">二号</option><option value="18">小二</option><option value="16">三号</option><option value="15">小三</option><option value="14">四号</option><option value="12">小四</option></select><button type="button" data-editor-command="bold"><b>B</b></button><button type="button" data-editor-command="insertUnorderedList">• 列表</button><button type="button" data-editor-align="left">左对齐</button><button type="button" data-editor-align="center">居中</button><button type="button" data-editor-align="right">右对齐</button><button type="button" id="documentFormatToggle">版式设置</button></div><div class="document-editor-meta"><div class="document-preview-toolbar" aria-label="A4 预览缩放"><select id="documentPreviewZoomMode" aria-label="预览比例"><option value="page">适合页面</option><option value="width">适合宽度</option><option value="actual">100%</option><option value="manual" hidden>自定义</option></select><button type="button" id="documentPreviewZoomOut" title="缩小预览">−</button><span id="documentPreviewZoomValue">100%</span><button type="button" id="documentPreviewZoomIn" title="放大预览">＋</button></div><span id="documentAutosaveStatus">等待描述</span></div></div>
-            <div id="documentFormatPanel" class="document-format-panel hidden"><label>参考版式<select id="documentLayoutPreset"><option value="request">请示版（样稿一）</option><option value="report">报告版（样稿二）</option></select></label><label>抬头<input id="documentAddressee" value="晓店街道办事处"></label><label>正文行距<select id="documentLineSpacing"><option value="28.95">固定 29 磅</option><option value="24">固定 24 磅</option><option value="32">固定 32 磅</option><option value="36">固定 36 磅</option></select></label><label>页边距<select id="documentMarginPreset"><option value="reference">参考样稿</option><option value="standard">标准</option><option value="compact">紧凑</option></select></label><button type="button" class="btn btn-outline" id="documentRestoreLayoutBtn">恢复样稿版式</button><small>无选区时字体字号作用于全文；选中文字后只调整选中内容。</small></div>
+            <div id="documentFormatPanel" class="document-format-panel hidden"><label>参考版式<select id="documentLayoutPreset"><option value="report">报告常用排版</option><option value="contract">合同常用排版</option><option value="request" hidden>原请示排版</option></select></label><label>抬头<input id="documentAddressee" value=""></label><label>正文行距<select id="documentLineSpacing"><option value="28.95">固定 29 磅</option><option value="24">固定 24 磅</option><option value="32">固定 32 磅</option><option value="36">固定 36 磅</option></select></label><label>页边距<select id="documentMarginPreset"><option value="reference">参考样稿</option><option value="standard">标准</option><option value="compact">紧凑</option></select></label><button type="button" class="btn btn-outline" id="documentRestoreLayoutBtn">恢复常用排版</button><button type="button" id="documentSaveLayoutDefaultsBtn">保存为本类默认排版</button><small>无选区时字体字号作用于全文；选中文字后只调整选中内容。</small></div>
             <div id="documentContractWarning" class="document-contract-warning hidden">合同由 AI 辅助生成，请重点核对主体、金额、期限、付款、违约责任和争议解决条款。</div>
             <div id="documentEditorViewport" class="document-editor-viewport"><div id="documentEditorStage" class="document-editor-stage"><div id="documentEditor" class="document-editor" contenteditable="true" data-placeholder="在左侧描述需求后，生成的公文会出现在这里"></div></div></div>
             <div id="documentSourceSummary" class="document-source-summary hidden"></div>
-            <div class="document-editor-footer"><div><button class="btn btn-outline" id="documentCopyBtn">复制</button><button class="btn btn-outline" id="documentSaveVersionBtn">保存新版本</button><button class="btn btn-outline" id="documentVersionsBtn">版本记录</button><button class="btn btn-outline" id="documentPrintBtn">打印预览</button><button class="btn btn-outline" id="documentExportWordBtn">导出 Word</button><button class="btn btn-outline" id="documentExportPdfBtn">导出 PDF</button></div><button class="btn btn-primary" id="documentFinalizeBtn">标记定稿</button></div>
+            <div class="document-editor-footer"><div><button class="btn btn-outline" id="documentSaveDraftBtn">保存</button><details class="document-more-actions"><summary>更多</summary><div><button class="btn btn-outline" id="documentCopyBtn">复制</button><button class="btn btn-outline" id="documentSaveVersionBtn">保存新版本</button><button class="btn btn-outline" id="documentVersionsBtn">版本记录</button></div></details><button class="btn btn-outline" id="documentPrintBtn">打印</button><button class="btn btn-outline" id="documentExportWordBtn">导出 Word</button><button class="btn btn-outline" id="documentExportPdfBtn">导出 PDF</button></div><div class="document-finalize-actions"><label title="测试文稿或不想学习的文稿请取消勾选"><input id="documentLearnStyle" type="checkbox" checked> 学习此定稿</label><button class="btn btn-primary" id="documentFinalizeBtn">标记定稿</button></div></div>
           </main>
         </div>
       </div>
-      <div id="documentHistoryView" class="document-history-view hidden"><div class="document-history-heading"><button class="btn btn-outline" id="documentBackToWorkspaceBtn">← 返回拟写</button><h3>历史记录</h3></div><div class="document-history-filters"><input id="documentHistoryQuery" class="document-control" placeholder="搜索标题或正文"><select id="documentHistoryKind" class="document-control"><option value="">全部类型</option><option value="report">报告</option><option value="contract">合同</option></select><select id="documentHistoryStatus" class="document-control"><option value="">全部状态</option><option value="draft">草稿</option><option value="final">定稿</option></select><button class="btn btn-primary" id="documentHistorySearchBtn">查询</button></div><div id="documentHistoryList" class="document-history-list"><div class="document-empty">暂无公文记录</div></div></div>
+      <div id="documentHistoryView" class="document-history-view hidden"><div class="document-history-heading"><button class="btn btn-outline" id="documentBackToWorkspaceBtn">← 返回拟写</button><h3>文稿库</h3></div><div class="document-history-filters"><input id="documentHistoryQuery" class="document-control" placeholder="搜索标题或正文"><select id="documentHistoryKind" class="document-control"><option value="">全部类型</option><option value="report">报告</option><option value="contract">合同</option></select><select id="documentHistoryStatus" class="document-control"><option value="">全部状态</option><option value="draft">草稿</option><option value="final">定稿</option></select><button class="btn btn-primary" id="documentHistorySearchBtn">查询</button></div><div id="documentHistoryList" class="document-history-list"><div class="document-empty">暂无公文记录</div></div></div>
       <div id="documentVersionsPanel" class="document-profile-panel hidden"><div class="document-profile-card"><div class="document-card-title"><span>版本记录</span><button class="btn btn-text" id="documentVersionsCloseBtn">关闭</button></div><div id="documentVersionsList" class="document-version-list"></div></div></div>
-      <div id="documentProfilePanel" class="document-profile-panel hidden"><div class="document-profile-card"><div class="document-card-title"><span>我的写作偏好</span><button class="btn btn-text" id="documentProfileCloseBtn">关闭</button></div><p id="documentProfileSummary" class="document-help">尚未从定稿中学习写作偏好。</p><label class="document-field-label">常用语气</label><select id="documentProfileTone" class="document-control"><option value="正式务实">正式务实</option><option value="简洁明确">简洁明确</option><option value="严谨规范">严谨规范</option></select><label class="document-field-label">常用称谓</label><input id="documentProfileSalutation" class="document-control" placeholder="例如：尊敬的各位领导："><label class="document-field-label">常用结尾</label><input id="documentProfileClosing" class="document-control" placeholder="例如：特此报告。"><div class="document-profile-actions"><button class="btn btn-outline" id="documentProfileResetBtn">重置偏好</button><button class="btn btn-primary" id="documentProfileSaveBtn">保存偏好</button></div></div></div>
+      <div id="documentProfilePanel" class="document-profile-panel hidden"><div class="document-profile-card document-memory-card">
+        <div class="document-card-title"><strong>我的写作记忆</strong><button class="btn btn-outline" id="documentProfileCloseBtn">关闭</button></div>
+        <div class="document-memory-kind"><button data-profile-kind="report">报告记忆</button><button data-profile-kind="contract">合同记忆</button></div>
+        <p id="documentProfileSummary" class="document-help"></p>
+        <p class="document-help">本机积累写法，不训练模型。本次明确要求优先；在线生成时发送所需偏好和历史写法摘要。</p>
+        <div class="document-memory-options"><label><input id="documentProfileLearning" type="checkbox"> 从认可的定稿学习</label><label><input id="documentProfileAutoReference" type="checkbox"> 自动参考本人同类成稿写法</label><label>常用语气<select id="documentProfileTone"><option>正式务实</option><option>简洁明确</option><option>严谨规范</option></select></label></div>
+        <div class="document-card-title"><strong>已经记住的写法</strong><button id="documentMemoryAdd" class="btn btn-outline">＋ 添加记忆</button></div>
+        <div id="documentMemoryList"></div>
+        <p class="document-help">可以修改或删除；输入框仅填写写法要求，例如“不要空话套话”，不填写本次姓名、金额或日期。对话中明确说“以后都……”的常见写法要求，在本稿定稿后记住。</p>
+        <details class="document-memory-sources"><summary>学习来源与排除</summary><div id="documentMemorySources"></div></details>
+        <div class="document-profile-actions"><button class="btn btn-outline" id="documentProfileResetBtn">清空本类记忆</button><button class="btn btn-primary" id="documentProfileSaveBtn">保存记忆</button></div>
+      </div></div>
     </section>`;
   }
 
   function showMessage(message, type = 'success') {
+    message=String(message || '').replace(/^(?:Error invoking remote method ['"][^'"]+['"]:\s*(?:Error:\s*)?|Error:\s*)+/u,'');
     if (typeof window.showToast === 'function') window.showToast(message, type);
     else if (type === 'error') window.alert(message);
   }
@@ -355,6 +465,7 @@
   }
 
   function referenceKey(reference) {
+    if(reference.type==='material')return 'material:'+reference.name;
     return reference.type === 'document'
       ? `document:${reference.documentId}:${reference.versionId}`
       : `business:${reference.collection}:${reference.recordIds?.join(',')}`;
@@ -368,28 +479,33 @@
   function updateKindUi(kind = state.preferredKind) {
     state.preferredKind = kind;
     document.querySelectorAll('[data-document-kind]').forEach((button) => button.classList.toggle('active', button.dataset.documentKind === kind));
-    const effectiveKind = state.current?.document?.documentKind || (kind === 'auto' ? null : kind);
+    const effectiveKind = state.session.current?.document?.documentKind || (kind === 'auto' ? null : kind);
     document.getElementById('documentContractWarning')?.classList.toggle('hidden', effectiveKind !== 'contract');
     document.getElementById('documentSignatureFields')?.classList.toggle('hidden', effectiveKind === 'contract');
   }
 
   function updateDraftStatus() {
-    const documentValue = state.current?.document;
+    const documentValue = state.session.current?.document;
     const badge = document.getElementById('documentDraftStatus');
     const isFinal = documentValue?.status === 'final';
+    document.getElementById('documentLearnStyle').disabled=Boolean(isFinal||state.session.busy);
+    document.getElementById('documentTitleInput').disabled=Boolean(isFinal||state.session.busy);
     badge.textContent = !documentValue ? '新公文' : `${documentValue.documentKind === 'contract' ? '合同' : '报告'} · ${isFinal ? '已定稿' : '草稿'}`;
-    document.getElementById('documentEditor').contentEditable = isFinal ? 'false' : 'true';
+    document.getElementById('documentEditor').contentEditable = isFinal || state.session.busy ? 'false' : 'true';
     document.getElementById('documentFinalizeBtn').textContent = isFinal ? '取消定稿后编辑' : '标记定稿';
-    document.getElementById('documentConversationSendBtn').disabled = Boolean(isFinal);
-    document.getElementById('documentSaveVersionBtn').disabled = Boolean(isFinal);
-    document.getElementById('documentSignatureUnit').disabled = Boolean(isFinal);
-    document.getElementById('documentIssuedDate').disabled = Boolean(isFinal);
-    document.querySelectorAll('#documentFormatPanel input, #documentFormatPanel select, #documentFormatPanel button, .document-format-toolbar select, .document-format-toolbar button').forEach((control) => { control.disabled = Boolean(isFinal); });
+    document.getElementById('documentConversationSendBtn').disabled = Boolean(isFinal || state.session.busy);
+    document.getElementById('documentSaveVersionBtn').disabled = Boolean(isFinal || state.session.busy);
+    document.getElementById('documentSignatureUnit').disabled = Boolean(isFinal || state.session.busy);
+    document.getElementById('documentIssuedDate').disabled = Boolean(isFinal || state.session.busy);
+    document.querySelectorAll('#documentFormatPanel input, #documentFormatPanel select, #documentFormatPanel button, .document-format-toolbar select, .document-format-toolbar button').forEach((control) => { control.disabled = Boolean(isFinal || state.session.busy); });
     document.getElementById('documentConversationLabel').textContent = documentValue?.workingContentText ? '补充修改要求' : '描述需要拟写的内容';
     document.getElementById('documentConversationInput').placeholder = documentValue?.workingContentText
       ? '例如：语气更正式，增加分期付款依据，并结合右侧当前正文重新生成全文……'
       : "虚构示例：写一份青禾村居便民活动室修缮费用的请示，说明修缮事项和预算，请求按程序拨付；实际使用时请替换为真实资料。";
-    document.getElementById('documentConversationSendBtn').textContent = documentValue?.workingContentText ? '↻ 根据补充重新生成' : '✦ 开始 AI 拟写';
+    document.getElementById('documentConversationSendBtn').textContent = documentValue?.workingContentText ? '发送修改要求' : '开始拟写';
+    document.getElementById('documentConversationInput').disabled=Boolean(isFinal||state.session.busy);
+    document.getElementById('documentConversationSendBtn').textContent=state.session.busy?'正在拟写…':documentValue?.workingContentText?'发送修改要求':'开始拟写';
+    document.querySelectorAll('[data-document-kind]').forEach(n=>n.disabled=Boolean(state.session.current||state.session.busy));
     updateKindUi(state.preferredKind);
   }
 
@@ -402,77 +518,46 @@
 
   function showSourceSummary(result) {
     const container = document.getElementById('documentSourceSummary');
-    const references = result.references || [];
+    const omittedIds=new Set((result.omitted||[]).map(r=>r.sourceRecordId));
+    const references = (result.references || []).filter(r=>!omittedIds.has(r.sourceRecordId));
     container.classList.toggle('hidden', references.length === 0 && !(result.omitted || []).length);
-    container.innerHTML = `<b>本稿参考来源</b>${references.length ? `<ul>${references.map((reference) => `<li>${escapeHtml(reference.sourceTitle)}</li>`).join('')}</ul>` : '<p>本稿未引用历史或业务资料。</p>'}${(result.omitted || []).length ? `<p class="document-warning-text">因上下文长度限制，未使用：${result.omitted.map((item) => escapeHtml(item.sourceTitle)).join('、')}</p>` : ''}`;
+    container.innerHTML = `<b>本稿参考来源</b>${references.length ? `<ul>${references.map((reference) => `<li>${reference.sourceType==='style'?'自动参考写法：':''}${escapeHtml(reference.sourceTitle)}</li>`).join('')}</ul>` : '<p>本稿未引用历史或业务资料。</p>'}${(result.omitted || []).length ? `<p class="document-warning-text">因上下文长度限制，未使用：${result.omitted.map((item) => escapeHtml(item.sourceTitle)).join('、')}</p>` : ''}`;
   }
 
-  async function submitConversation(messageOverride = null) {
-    const input = document.getElementById('documentConversationInput');
-    const message = messageOverride === null ? input.value.trim() : messageOverride;
-    if (!message) throw new Error(state.current?.document?.workingContentText ? '请先填写补充修改要求' : '请先描述需要拟写的内容');
-    const button = document.getElementById('documentConversationSendBtn');
-    setBusy(button, true, 'AI 正在处理…');
-    document.getElementById('documentAutosaveStatus').textContent = state.current?.document?.workingContentText ? '正在根据补充要求重新生成…' : 'AI 正在拟写完整公文…';
+  async function submitConversation(messageOverride=null) {
+    const input=document.getElementById('documentConversationInput'),message=String(messageOverride??input.value).trim(),target=state.session,original=workspaceSnapshot(),references=[...state.selectedReferences.values()];
+    if(!message){showMessage('请先描述拟写事项或修改要求','error');return;}
+    if(target.busy||target.current?.document.status==='final')return;
+    target.busy=true;updateDraftStatus();
     try {
-      if (state.current?.document) {
-        clearTimeout(state.autosaveTimer);
-        state.current.document = await callApi('saveDraftDocument', {
-          documentId: state.current.document.id,
-          title: currentTitle(),
-          visibility: document.getElementById('documentVisibility').value,
-          contentHtml: document.getElementById('documentEditor').innerHTML,
-          contentText: document.getElementById('documentEditor').innerText,
-          layout: currentLayout(),
-        });
+      await flushDraft();
+      if(target.messages.at(-1)?.role!=='user'||target.messages.at(-1).content!==message)target.messages.push({role:'user',content:message});
+      if(target===state.session)renderConversation();
+      const result=await callApi('converseDraftDocument',{documentId:target.current?.document.id||null,message,preferredKind:original.documentKind,confirmedReferences:references,layout:original.layout});
+      if(!result.version)throw new Error('AI 未返回有效正文，请重新发送');
+      target.current={document:result.document,versions:[result.version,...(target.current?.versions||[])],references:target.current?.references||[]};
+      target.messages.push({role:'assistant',content:result.assistantMessage||'已生成，请核对正文。'});
+      target.busy=false;
+      if(target!==state.session)return;
+      window.communityAiTokenStatus?.record({...result.routing,actualTokens:result.routing?.actualTokens??result.usage?.total_tokens});
+      input.value='';
+      if(original.contentText.trim()){
+        target.pending={original,result};renderPending();
+      }else{
+        document.getElementById('documentEditor').innerHTML=safeDocumentHtml(result.version.contentHtml);document.getElementById('documentTitleInput').value=result.document.title||'';applyLayoutToUi(result.document.layout);showSourceSummary(result);setDocumentView('preview');
       }
-      const result = await callApi('converseDraftDocument', {
-        documentId: state.current?.document?.id || null,
-        message,
-        preferredKind: state.preferredKind,
-        confirmedReferences: [...state.selectedReferences.values()],
-        layout: currentLayout(),
-      });
-      window.communityAiTokenStatus?.record({
-        ...(result.routing || {}),
-        actualTokens: result.routing?.actualTokens ?? result.usage?.total_tokens
-          ?? (result.routing?.provider === 'local' ? 0 : undefined),
-        remainingTokens: result.routing?.remainingTokens ?? result.quotaSnapshot?.remainingTokens,
-      });
-      const versions = state.current?.versions || [];
-      state.current = {
-        document: result.document,
-        versions: result.version ? [result.version, ...versions] : versions,
-        references: state.current?.references || [],
-      };
-      if (result.version) {
-        input.value = '';
-        state.savedSelectionRange = null;
-        document.getElementById('documentEditor').innerHTML = safeDocumentHtml(result.version.contentHtml);
-        applyLayoutToUi(result.document.layout || result.version.layoutSnapshot || state.layout);
-        document.getElementById('documentAutosaveStatus').textContent = `AI 已生成 · 版本 ${result.version.versionNumber}`;
-        showSourceSummary(result);
-        showMessage(versions.length ? '已根据补充要求重新生成全文，上一版本已保留' : '公文已生成，右侧正文可以直接修改');
-      } else {
-        throw new Error('AI 未返回有效正文，请重试');
-      }
-      updateDraftStatus();
-      if (result.document?.visibility !== document.getElementById('documentVisibility').value) {
-        state.current.document = await callApi('saveDraftDocument', { documentId: result.document.id, visibility: document.getElementById('documentVisibility').value });
-      }
-    } catch (error) {
-      document.getElementById('documentAutosaveStatus').textContent = state.current?.document?.workingContentText ? '现有正文已保留，可重试' : '生成失败，输入内容仍保留';
-      showMessage(error.message, 'error');
-    } finally {
-      setBusy(button, false);
-      updateDraftStatus();
-    }
+      renderConversation();updateDraftStatus();renderFacts();await saveEditorDraft();scheduleRealPreview();
+    }catch(error){
+      target.busy=false;
+      if(target===state.session){if(target.current?.document){const latest=await callApi('getDraftDocument',target.current.document.id).catch(()=>null);if(latest&&latest.document.workingContentHtml===target.current.document.workingContentHtml)target.current=latest;}
+      input.value=message;document.getElementById('documentAutosaveStatus').textContent='拟写未完成，内容已保留';showMessage(error.message,'error');renderConversation();await saveEditorDraft().catch(()=>{});}
+    }finally{target.busy=false;if(target===state.session)updateDraftStatus();}
   }
 
   async function refreshRecommendations() {
-    if (!state.current?.document?.id) throw new Error('请先描述事项，再查找相关历史公文');
+    if (!state.session.current?.document?.id) throw new Error('请先描述事项，再查找相关历史公文');
     const query = document.getElementById('documentHistoryReferenceQuery').value.trim();
-    const items = await callApi('recommendDraftReferences', { documentId: state.current.document.id, query: { title: query, keyPoints: query } });
+    const items = await callApi('recommendDraftReferences', { documentId: state.session.current.document.id, query: { title: query, keyPoints: query } });
     const container = document.getElementById('documentRecommendedReferences');
     container.innerHTML = items.length ? items.slice(0, 6).map((item) => `<label class="document-reference-item"><input type="checkbox" data-reference-document-id="${escapeHtml(item.documentId)}" data-reference-version-id="${escapeHtml(item.versionId)}"><span><b>${escapeHtml(item.title)}</b><small>${escapeHtml((item.reasons || []).join(' · ') || '相关历史')}</small></span></label>`).join('') : '<div class="document-empty-small">没有找到相关历史公文</div>';
   }
@@ -484,55 +569,57 @@
     container.innerHTML = records.length ? records.map((record) => `<label class="document-reference-item"><input type="checkbox" data-business-id="${escapeHtml(record.id)}"><span><b>${escapeHtml(record.title)}</b><small>${escapeHtml(record.summary)}</small></span></label>`).join('') : '<div class="document-empty-small">该分类暂无可选数据</div>';
   }
 
-  async function saveEditorDraft() {
-    if (!state.current?.document) return;
-    document.getElementById('documentAutosaveStatus').textContent = '保存中…';
-    try {
-      state.current.document = await callApi('saveDraftDocument', {
-        documentId: state.current.document.id,
-        title: currentTitle(),
-        visibility: document.getElementById('documentVisibility').value,
-        contentHtml: document.getElementById('documentEditor').innerHTML,
-        contentText: document.getElementById('documentEditor').innerText,
-        layout: currentLayout(),
-      });
-      document.getElementById('documentAutosaveStatus').textContent = '已自动保存';
-    } catch (error) {
-      document.getElementById('documentAutosaveStatus').textContent = '自动保存失败，请复制正文';
-      showMessage(error.message, 'error');
-    }
+  function workspaceSnapshot() {
+    return { input: document.getElementById('documentConversationInput').value, messages: structuredClone(state.session.messages),
+      title: currentTitle(), contentHtml: document.getElementById('documentEditor').innerHTML, contentText: document.getElementById('documentEditor').innerText,
+      layout: currentLayout(), pendingReferences:structuredClone([...state.selectedReferences.values()]), styleLearningAllowed:document.getElementById('documentLearnStyle')?.checked!==false, visibility: document.getElementById('documentVisibility').value, documentKind: state.preferredKind };
   }
-
+  function saveEditorDraft() {
+    const target=state.session,snapshot=workspaceSnapshot();
+    if(target.current?.document.status==='final'||(!target.current&&!snapshot.input.trim()&&!snapshot.contentText.trim()))return state.saveQueue;
+    const status=document.getElementById('documentAutosaveStatus');status.textContent='保存中…';
+    const run=state.saveQueue.catch(()=>{}).then(async()=>{
+      if(!target.current){target.current=await callApi('createDraftDocument',{documentKind:snapshot.documentKind,fields:{title:snapshot.title||('新建'+(snapshot.documentKind==='contract'?'合同':'报告'))},layout:snapshot.layout,visibility:snapshot.visibility,workspace:{input:snapshot.input,messages:snapshot.messages}});}
+      const saved=await callApi('saveDraftDocument',{documentId:target.current.document.id,title:snapshot.title||target.current.document.title,visibility:snapshot.visibility,contentHtml:snapshot.contentHtml,contentText:snapshot.contentText,layout:snapshot.layout,workspace:{input:snapshot.input,messages:snapshot.messages},expectedUpdatedAt:target.current.document.updatedAt,pendingReferences:snapshot.pendingReferences,styleLearningAllowed:snapshot.styleLearningAllowed});
+      target.current.document=saved;
+      if(target===state.session){status.textContent='已自动保存';updateDraftStatus();}
+      return saved;
+    });
+    state.saveQueue=run;
+    return run.catch(error=>{if(target===state.session){status.textContent='保存失败，当前输入仍保留';showMessage(error.message,'error');}throw error;});
+  }
   function queueAutosave() {
-    if (!state.current?.document) return;
-    document.getElementById('documentAutosaveStatus').textContent = '有未保存修改';
+    if(state.session.current?.document.status==='final'||state.session.busy)return;
+    document.getElementById('documentAutosaveStatus').textContent='有未保存修改';
     clearTimeout(state.autosaveTimer);
-    state.autosaveTimer = setTimeout(saveEditorDraft, 900);
+    state.autosaveTimer=setTimeout(()=>saveEditorDraft().catch(()=>{}),500);
+    scheduleRealPreview();
   }
+  async function flushDraft(){clearTimeout(state.autosaveTimer);await saveEditorDraft();await state.saveQueue;}
 
   async function saveVersion() {
-    if (!state.current?.document) throw new Error('请先生成公文');
-    await saveEditorDraft();
-    const version = await callApi('saveDraftVersion', { documentId: state.current.document.id, contentHtml: document.getElementById('documentEditor').innerHTML, contentText: document.getElementById('documentEditor').innerText, layout: currentLayout(), changeOrigin: 'human', changeSummary: '人工保存版本' });
-    state.current.document.currentVersionId = version.id;
-    state.current.versions = [version, ...(state.current.versions || [])];
-    document.getElementById('documentAutosaveStatus').textContent = `已保存版本 ${version.versionNumber}`;
-    showMessage('新版本已保存');
+    const target=state.session,snapshot=workspaceSnapshot();
+    await flushDraft();
+    if(!target.current?.document)throw new Error('请先填写文稿内容');
+    const version=await callApi('saveDraftVersion',{documentId:target.current.document.id,contentHtml:snapshot.contentHtml,contentText:snapshot.contentText,layout:snapshot.layout,changeOrigin:'human',changeSummary:'人工保存版本'});
+    target.current=await callApi('getDraftDocument',target.current.document.id);
+    if(target===state.session){document.getElementById('documentAutosaveStatus').textContent=`已保存版本 ${version.versionNumber}`;showMessage('文稿已保存');}
+    return version;
   }
 
   async function toggleFinalStatus() {
-    if (!state.current?.document) throw new Error('请先生成公文');
-    if (state.current.document.status === 'final') {
+    if (!state.session.current?.document) throw new Error('请先生成公文');
+    if (state.session.current.document.status === 'final') {
       if (!window.confirm('取消定稿后才能继续编辑，确认继续吗？')) return;
-      state.current.document = await callApi('reopenDraftDocument', state.current.document.id);
+      state.session.current.document = await callApi('reopenDraftDocument', state.session.current.document.id);
       updateDraftStatus();
       return;
     }
     if (!window.confirm('确认已经人工核验内容并标记定稿吗？')) return;
     await saveVersion();
-    state.current.document = await callApi('finalizeDraftDocument', state.current.document.id);
+    state.session.current.document = await callApi('finalizeDraftDocument',{documentId:state.session.current.document.id,learnStyle:document.getElementById('documentLearnStyle').checked});
     updateDraftStatus();
-    showMessage('文稿已定稿，并更新写作偏好');
+    showMessage(state.session.current.document.styleLearningApplied?'文稿已定稿，写作记忆已更新':'文稿已定稿，本稿未加入写作学习');
   }
 
   async function copyCurrent() {
@@ -543,31 +630,34 @@
   }
 
   async function exportCurrent(format) {
-    if (!state.current?.document) throw new Error('请先生成公文');
-    if (state.current.document.status !== 'final') await saveVersion();
-    const result = await callApi('exportDraftDocument', { documentId: state.current.document.id, versionId: state.current.document.currentVersionId, format });
+    if (!state.session.current?.document) throw new Error('请先生成公文');
+    if (state.session.current.document.status !== 'final') await saveVersion();
+    const result = await callApi('exportDraftDocument', { documentId: state.session.current.document.id, versionId: state.session.current.document.currentVersionId, format });
     if (!result.canceled) showMessage(`${format === 'pdf' ? 'PDF' : 'Word'} 已导出`);
   }
 
   async function printCurrent() {
-    if (!state.current?.document) throw new Error('请先生成公文');
-    if (state.current.document.status !== 'final') await saveVersion();
-    const result = await callApi('printDraftDocument', { documentId: state.current.document.id, versionId: state.current.document.currentVersionId });
+    if (!state.session.current?.document) throw new Error('请先生成公文');
+    if (state.session.current.document.status !== 'final') await saveVersion();
+    const result = await callApi('printDraftDocument', { documentId: state.session.current.document.id, versionId: state.session.current.document.currentVersionId });
     if (result?.preview) showMessage('已打开真实 A4 打印预览，可在预览窗口中继续打印');
   }
 
   function showVersions() {
-    if (!state.current?.document) throw new Error('当前还没有版本记录');
-    const items = state.current.versions || [];
+    if (!state.session.current?.document) throw new Error('当前还没有版本记录');
+    const items = state.session.current.versions || [];
     document.getElementById('documentVersionsList').innerHTML = items.length ? items.map((version) => `<div class="document-version-item"><div><b>版本 ${version.versionNumber}</b><small>${escapeHtml(version.changeSummary || '')} · ${escapeHtml(new Date(version.createdAt).toLocaleString('zh-CN'))}</small></div><button class="btn btn-outline" data-restore-version-id="${escapeHtml(version.id)}">恢复此版本</button></div>`).join('') : '<div class="document-empty-small">暂无版本</div>';
     document.getElementById('documentVersionsPanel').classList.remove('hidden');
   }
 
   async function restoreVersion(versionId) {
-    await callApi('restoreDraftVersion', { documentId: state.current.document.id, versionId });
+    const target=state.session;await flushDraft();
+    await callApi('restoreDraftVersion',{documentId:target.current.document.id,versionId});
+    target.current=await callApi('getDraftDocument',target.current.document.id);
+    if(target!==state.session)return;
     document.getElementById('documentVersionsPanel').classList.add('hidden');
-    await openDocument(state.current.document.id);
-    showMessage('已恢复为一个新的版本');
+    document.getElementById('documentEditor').innerHTML=safeDocumentHtml(target.current.document.workingContentHtml);
+    applyLayoutToUi(target.current.document.layout);scheduleRealPreview();updateDraftStatus();showMessage('已恢复版本，原版本仍保留');
   }
 
   function historyCard(item) {
@@ -590,19 +680,26 @@
   }
 
   async function openDocument(documentId) {
-    state.current = await callApi('getDraftDocument', documentId);
+    if(state.session.busy)await state.saveQueue;else await flushDraft();state.session={current:null,messages:[],busy:false};
+    state.session.current = await callApi('getDraftDocument', documentId);
+    document.getElementById('documentLearnStyle').checked=state.session.current.document.styleLearningAllowed!==false;
+    state.session.messages=state.session.current.document.workspace?.messages || state.session.current.messages || [];
+    document.getElementById('documentConversationInput').value=state.session.current.document.workspace?.input||'';
+    renderConversation();renderFacts();renderPending();clearPdf();
+    document.getElementById('documentTitleInput').value=state.session.current.document.title||'';
     state.savedSelectionRange = null;
-    state.preferredKind = state.current.document.documentKind;
+    state.preferredKind = state.session.current.document.documentKind;
     state.selectedReferences.clear();
-    for (const reference of state.current.document.pendingReferences || []) state.selectedReferences.set(referenceKey(reference), reference);
-    const currentVersion = state.current.versions.find((version) => version.id === state.current.document.currentVersionId);
-    document.getElementById('documentEditor').innerHTML = safeDocumentHtml(state.current.document.workingContentHtml || currentVersion?.contentHtml || '');
-    applyLayoutToUi(state.current.document.layout || currentVersion?.layoutSnapshot || DOCUMENT_LAYOUT_PRESETS.report);
-    document.getElementById('documentVisibility').value = state.current.document.visibility;
-    updateReferenceCount();
+    for (const reference of state.session.current.document.pendingReferences || []) if(reference.type!=='style')state.selectedReferences.set(referenceKey(reference), reference);
+    const currentVersion = state.session.current.versions.find((version) => version.id === state.session.current.document.currentVersionId);
+    document.getElementById('documentEditor').innerHTML = safeDocumentHtml(state.session.current.document.workingContentHtml || currentVersion?.contentHtml || '');
+    applyLayoutToUi(state.session.current.document.layout || currentVersion?.layoutSnapshot || DOCUMENT_LAYOUT_PRESETS.report);
+    document.getElementById('documentVisibility').value = state.session.current.document.visibility;
+    renderUploadedReferences();updateReferenceCount();
+    showSourceSummary({references:state.session.current.references.filter(reference=>reference.documentVersionId===state.session.current.document.currentVersionId)});
     updateDraftStatus();
-    document.getElementById('documentAutosaveStatus').textContent = `已打开 · ${state.current.versions.length} 个版本`;
-    await switchView('workspace');
+    document.getElementById('documentAutosaveStatus').textContent = `已打开 · ${state.session.current.versions.length} 个版本`;
+    await switchView('workspace');scheduleRealPreview();
   }
 
   async function handleHistoryAction(event) {
@@ -611,7 +708,7 @@
     const { historyAction: action, documentId } = button.dataset;
     if (action === 'open') await openDocument(documentId);
     else if (action === 'report' || action === 'contract') {
-      const result = await callApi('createDraftFromHistory', { sourceDocumentId: documentId, targetTemplateId: action === 'report' ? 'report-work' : 'contract-service' });
+      const result = await callApi('createDraftFromHistory', { sourceDocumentId: documentId, targetTemplateId: action === 'report' ? 'report-free' : 'contract-free' });
       await openDocument(result.document.id);
     } else if (action === 'word') {
       const result = await callApi('exportDraftDocument', { documentId, format: 'docx' });
@@ -623,21 +720,24 @@
   }
 
   async function resetDraft() {
-    state.current = null;
-    state.preferredKind = 'auto';
+    if(document.getElementById('documentConversationInput')){if(state.session.busy)await state.saveQueue;else await flushDraft();}
+    state.session = {current:null,messages:[],busy:false};
+    state.preferredKind = 'report';
+    document.getElementById('documentLearnStyle').checked=true;
     state.savedSelectionRange = null;
     state.preview.mode = 'page';
     state.selectedReferences.clear();
     document.getElementById('documentConversationInput').value = '';
-    document.getElementById('documentEditor').innerHTML = '';
+    document.getElementById('documentEditor').innerHTML = '';document.getElementById('documentTitleInput').value='';renderUploadedReferences();
     document.getElementById('documentSourceSummary').classList.add('hidden');
     document.getElementById('documentRecommendedReferences').innerHTML = '';
     document.getElementById('documentBusinessReferences').innerHTML = '';
     try {
-      applyLayoutToUi(await callApi('getDraftLayoutDefaults', { templateId: 'report-request' }));
+      applyLayoutToUi(await callApi('getDraftLayoutDefaults', { templateId: 'report-free' }));
     } catch {
-      applyLayoutToUi(DOCUMENT_LAYOUT_PRESETS.request);
+      applyLayoutToUi(DOCUMENT_LAYOUT_PRESETS.report);
     }
+    renderConversation();renderFacts();renderPending();clearPdf();
     updateReferenceCount();
     updateDraftStatus();
     document.getElementById('documentAutosaveStatus').textContent = '等待描述';
@@ -659,19 +759,38 @@
     input.focus();
   }
 
-  async function openProfile() {
-    const profile = await callApi('getWritingProfile');
-    document.getElementById('documentProfileSummary').textContent = profile ? `已根据 ${profile.finalizedCount || 0} 份定稿学习，最后更新：${profile.updatedAt ? new Date(profile.updatedAt).toLocaleString('zh-CN') : '暂无'}` : '尚未从定稿中学习写作偏好。';
-    document.getElementById('documentProfileTone').value = profile?.preferredTone || '正式务实';
-    document.getElementById('documentProfileSalutation').value = profile?.preferredSalutation || '';
-    document.getElementById('documentProfileClosing').value = profile?.preferredClosing || '';
-    document.getElementById('documentProfilePanel').classList.remove('hidden');
+  function readProfileForm(){
+    const current=state.profileDrafts[state.profileKind];if(!current)return;
+    current.memories=[...document.querySelectorAll('[data-memory-row]')].map(row=>({id:row.dataset.memoryRow,text:row.querySelector('textarea').value}));
+    current.preferredTone=document.getElementById('documentProfileTone').value;
+    current.learnFromFinals=document.getElementById('documentProfileLearning').checked;
+    current.autoReference=document.getElementById('documentProfileAutoReference').checked;
+    current.excludedDocumentIds=[...document.querySelectorAll('[data-memory-source]:not(:checked)')].map(input=>input.dataset.memorySource);
   }
-
-  async function saveProfile() {
-    await callApi('saveWritingProfile', { preferredTone: document.getElementById('documentProfileTone').value, preferredSalutation: document.getElementById('documentProfileSalutation').value, preferredClosing: document.getElementById('documentProfileClosing').value });
-    showMessage('写作偏好已保存');
-    document.getElementById('documentProfilePanel').classList.add('hidden');
+  function renderProfileForm(){
+    const profile=state.profileDrafts[state.profileKind];
+    document.querySelectorAll('[data-profile-kind]').forEach(button=>button.classList.toggle('active',button.dataset.profileKind===state.profileKind));
+    document.getElementById('documentProfileSummary').textContent=`${state.profileKind==='contract'?'合同':'报告'}：已参考 ${profile.finalizedCount||0} 份定稿，其中 ${profile.manualEditCount||0} 份经过人工修改。`;
+    document.getElementById('documentProfileTone').value=profile.preferredTone||'正式务实';
+    document.getElementById('documentProfileLearning').checked=profile.learnFromFinals!==false;
+    document.getElementById('documentProfileAutoReference').checked=profile.autoReference!==false;
+    document.getElementById('documentMemoryList').innerHTML=profile.memories.length?profile.memories.map(memory=>`<div class="document-memory-row" data-memory-row="${escapeHtml(memory.id||'')}"><div><small>${escapeHtml(memory.origin||'人工设置')}</small><textarea aria-label="写作记忆" maxlength="500">${escapeHtml(memory.text)}</textarea></div><button class="btn btn-outline" data-memory-remove>删除</button></div>`).join(''):'<p class="document-help">暂无记忆，认可定稿后逐步积累，也可以直接添加。</p>';
+    document.getElementById('documentMemorySources').innerHTML=(profile.sources||[]).map(source=>`<label><input type="checkbox" data-memory-source="${escapeHtml(source.documentId)}" ${source.excluded?'':'checked'} ${source.optedOut?'disabled':''}><span>${escapeHtml(source.title)}${source.optedOut?'（本稿未启用学习）':''}</span></label>`).join('')||'<p class="document-help">暂无定稿来源</p>';
+  }
+  async function switchProfileKind(kind){
+    readProfileForm();state.profileKind=kind;
+    if(!state.profileDrafts[kind])state.profileDrafts[kind]=await callApi('getWritingProfile',{documentKind:kind});
+    renderProfileForm();
+  }
+  async function openProfile(){
+    state.profileDrafts={};state.profileKind=state.preferredKind==='contract'?'contract':'report';
+    state.profileDrafts[state.profileKind]=await callApi('getWritingProfile',{documentKind:state.profileKind});
+    renderProfileForm();document.getElementById('documentProfilePanel').classList.remove('hidden');
+  }
+  async function saveProfile(){
+    readProfileForm();
+    for(const [documentKind,profile] of Object.entries(state.profileDrafts))await callApi('saveWritingProfile',{documentKind,memories:profile.memories,preferredTone:profile.preferredTone,learnFromFinals:profile.learnFromFinals,autoReference:profile.autoReference,excludedDocumentIds:profile.excludedDocumentIds});
+    showMessage('写作记忆已保存，下次拟写时使用');document.getElementById('documentProfilePanel').classList.add('hidden');
   }
 
   function bind(id, event, handler) {
@@ -723,6 +842,7 @@
     if (!document.getElementById('tab-document-drafting')) return;
     bind('documentConversationSendBtn', 'click', () => submitConversation());
     bind('documentNewDraftBtn', 'click', resetDraft);
+    bindWorkspaceTools();
     bind('documentHistoryBtn', 'click', () => switchView('history'));
     bind('documentBackToWorkspaceBtn', 'click', () => switchView('workspace'));
     bind('documentRefreshRecommendationsBtn', 'click', refreshRecommendations);
@@ -739,8 +859,11 @@
     bind('documentProfileBtn', 'click', openProfile);
     bind('documentProfileCloseBtn', 'click', () => document.getElementById('documentProfilePanel').classList.add('hidden'));
     bind('documentProfileSaveBtn', 'click', saveProfile);
-    bind('documentProfileResetBtn', 'click', async () => { if (window.confirm('重置写作偏好不会删除历史公文，确认继续吗？')) { await callApi('resetWritingProfile'); await openProfile(); } });
-    document.querySelectorAll('[data-document-kind]').forEach((button) => button.addEventListener('click', () => updateKindUi(button.dataset.documentKind)));
+    document.querySelectorAll('[data-profile-kind]').forEach(button=>button.addEventListener('click',()=>switchProfileKind(button.dataset.profileKind).catch(error=>showMessage(error.message,'error'))));
+    bind('documentMemoryAdd','click',()=>{readProfileForm();state.profileDrafts[state.profileKind].memories.push({id:'manual-'+crypto.randomUUID(),text:'',origin:'人工设置'});renderProfileForm();document.querySelector('#documentMemoryList .document-memory-row:last-child textarea')?.focus();});
+    bind('documentMemoryList','click',event=>{if(!event.target.closest('[data-memory-remove]'))return;event.target.closest('[data-memory-row]').remove();readProfileForm();});
+    bind('documentProfileResetBtn','click',async()=>{if(window.confirm('清空本类记忆并排除旧学习来源，保留历史文稿和另一类记忆，确认继续吗？')){const kind=state.profileKind;await callApi('resetWritingProfile',{documentKind:kind});state.profileDrafts[kind]=await callApi('getWritingProfile',{documentKind:kind});renderProfileForm();showMessage('已清空本类记忆');}});
+    document.querySelectorAll('[data-document-kind]').forEach(button=>button.addEventListener('click',async()=>{if(state.session.current){showMessage('已有文稿类型保持不变，新建时可选择另一类型');return;}updateKindUi(button.dataset.documentKind);applyLayoutToUi(await callApi('getDraftLayoutDefaults',{templateId:button.dataset.documentKind+'-free'}));queueAutosave();}));
     document.getElementById('documentConversationInput').addEventListener('keydown', (event) => {
       // Enter sends; Shift+Enter inserts a line break in the AI composer.
       // Do not intercept the Enter used to confirm Chinese IME composition.
@@ -801,10 +924,10 @@
     }
     bindReferenceLists();
     await resetDraft();
-    await window.communityAiTokenStatus?.refresh();
+    void window.communityAiTokenStatus?.refresh();
   }
 
-  window.DocumentDrafting = { openDocument, openMaterialHandoff, mount: initialize };
+  window.DocumentDrafting = { openDocument, openMaterialHandoff, mount: initialize, startNew: resetDraft, flush: flushDraft };
   if (!window.communityFoundation) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, { once: true });
     else initialize();

@@ -49,7 +49,9 @@ export function installGreenSkin(document, platform) {
     });
   };
   let scheduled = false;
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver(records => {
+    // Changes inside a business panel cannot change the sidebar controls.
+    if (records.length && records.every(record => record.target.closest?.('.app-main'))) return;
     if (scheduled) return;
     scheduled = true;
     queueMicrotask(() => { scheduled = false; decorate(); });

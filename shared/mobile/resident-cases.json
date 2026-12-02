@@ -1,0 +1,129 @@
+[
+  {
+    "name": "id-and-number-fallback",
+    "households": [
+      {
+        "id": "h1",
+        "householdNo": "001"
+      }
+    ],
+    "people": [
+      {
+        "id": "a",
+        "name": "合成甲",
+        "householdId": "h1",
+        "householdNo": "001",
+        "relationToHead": "配偶"
+      },
+      {
+        "id": "b",
+        "name": "合成乙",
+        "householdId": "h1",
+        "relationToHead": "户主"
+      },
+      {
+        "id": "c",
+        "name": "合成丙",
+        "household_id": "001"
+      },
+      {
+        "id": "d",
+        "name": "合成丁",
+        "householdId": "h2",
+        "householdNo": "002"
+      }
+    ],
+    "selected": "a",
+    "expected": [
+      "b",
+      "a",
+      "c"
+    ],
+    "conflict": false
+  },
+  {
+    "name": "duplicate-number-no-cross-house",
+    "households": [
+      {
+        "id": "h1",
+        "householdNo": "001"
+      },
+      {
+        "id": "h2",
+        "householdNo": "001"
+      }
+    ],
+    "people": [
+      {
+        "id": "a",
+        "householdId": "h1",
+        "householdNo": "001"
+      },
+      {
+        "id": "b",
+        "householdId": "h2",
+        "householdNo": "001"
+      },
+      {
+        "id": "c",
+        "householdNo": "001"
+      }
+    ],
+    "selected": "a",
+    "expected": [
+      "a"
+    ],
+    "conflict": true
+  },
+  {
+    "name": "empty-number-not-family",
+    "households": [],
+    "people": [
+      {
+        "id": "a"
+      },
+      {
+        "id": "b"
+      },
+      {
+        "id": "c",
+        "householdNo": "无"
+      }
+    ],
+    "selected": "a",
+    "expected": [
+      "a"
+    ],
+    "conflict": false
+  },
+  {
+    "name": "number-only-family",
+    "households": [
+      {
+        "id": "h1",
+        "household_no": "007"
+      }
+    ],
+    "people": [
+      {
+        "id": "a",
+        "household_id": "007"
+      },
+      {
+        "id": "b",
+        "householdNumber": "007",
+        "relation": "户主"
+      },
+      {
+        "id": "c",
+        "householdNo": "008"
+      }
+    ],
+    "selected": "a",
+    "expected": [
+      "b",
+      "a"
+    ],
+    "conflict": false
+  }
+]

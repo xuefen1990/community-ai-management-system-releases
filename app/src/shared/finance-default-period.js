@@ -27,5 +27,15 @@
     const monthEnd = end.toISOString().slice(0, 10);
     return { latestDate, startDate: `${latestDate.slice(0, 7)}-01`, endDate: monthEnd > today ? today : monthEnd };
   }
-  return { validDate, latestMonth };
+  function allHistory(records, today) {
+    let startDate = '', endDate = '';
+    for (const row of records || []) {
+      const date = String(row.recordDate || row.record_date || row.date || '').trim();
+      if (!validDate(date)) continue;
+      if (!startDate || date < startDate) startDate = date;
+      if (!endDate || date > endDate) endDate = date;
+    }
+    return { startDate: startDate || today, endDate: endDate || today };
+  }
+  return { validDate, latestMonth, allHistory };
 }));

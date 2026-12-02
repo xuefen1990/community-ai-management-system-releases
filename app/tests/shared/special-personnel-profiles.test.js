@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const profiles = require('../../src/shared/special-personnel-profiles');
+const profiles = require('../fixtures/legacy-local-auth/src/shared/special-personnel-profiles');
 
 test('maps the party member spreadsheet fields and writes a compatible party ledger record', () => {
   const columns = ['姓名', '组别', '公民身份证号码', '民族', '学历', '加入党组织日期', '转为正式党员日期', '联系电话\n手机号', '家庭住址'];

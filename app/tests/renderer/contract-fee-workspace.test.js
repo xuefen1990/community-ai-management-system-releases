@@ -6,19 +6,20 @@ const path = require('node:path');
 const test = require('node:test');
 
 const rendererDirectory = path.join(__dirname, '../../src/renderer');
+const workspaceSource = () => ['contract-fee-views.js', 'contract-fee-workspace.js'].map(name => fs.readFileSync(path.join(rendererDirectory, 'js', name), 'utf8')).join('\n');
 
 test('foundation loads the contract fee model, stylesheet and workspace module', () => {
   const extensions = fs.readFileSync(path.join(rendererDirectory, 'foundation/extensions.mjs'), 'utf8');
   assert.match(extensions, /contract-fee-workspace\.css/u);
   assert.match(extensions, /contract-fee-model\.js/u);
   assert.match(extensions, /contract-fee-workspace\.js/u);
-  const workspace = fs.readFileSync(path.join(rendererDirectory, 'js/contract-fee-workspace.js'), 'utf8');
+  const workspace = workspaceSource();
   assert.match(workspace, /contract-fee-ledger-ui\.js/u);
   assert.match(workspace, /ContractFeeLedgerUI/u);
 });
 
 test('workspace module keeps the unified disbursement screens outside the legacy renderer', () => {
-  const script = fs.readFileSync(path.join(rendererDirectory, 'js/contract-fee-workspace.js'), 'utf8');
+  const script = workspaceSource();
   for (const label of ['资金发放中心', '新建发放', '未完成发放', '历史发放', '模板管理', '上传 Excel', '地力补贴台账']) assert.match(script, new RegExp(label, 'u'));
   assert.match(script, /正在保存/u);
   assert.match(script, /cf-disbursement-error/u);
@@ -69,10 +70,10 @@ test('workspace module keeps the unified disbursement screens outside the legacy
   assert.match(script, /subsidyResolutionModal/u);
   assert.match(script, /resolve-subsidy-issues/u);
   assert.match(script, /confirm-subsidy-association/u);
-  for (const label of ['全选本页', '全选全部待处理项', '批量导入居民档案', '批量导入预览', '确认导入并关联', '只补充居民档案空白信息']) assert.match(script, new RegExp(label, 'u'));
+  for (const label of ['全选本页', '全选待新增人员', '批量新增至居民库', '批量导入预览', '确认导入并关联', '身份证唯一且姓名一致就先自动关联']) assert.match(script, new RegExp(label, 'u'));
   assert.match(script, /subsidyResidentImportPlan/u);
   assert.match(script, /importFarmlandSubsidyResidents/u);
-  assert.match(script, /已关联，待同步资料/u);
+  assert.match(script, /待新增居民/u);
   assert.match(script, /资料核对/u);
   assert.match(script, /确认并同步/u);
   assert.match(script, /resident-subsidy-profile\.js/u);
@@ -101,14 +102,14 @@ test('workspace module keeps the unified disbursement screens outside the legacy
 });
 
 test('legacy resident profile loads the presentation adapter before its renderer', () => {
-  const script = fs.readFileSync(path.join(rendererDirectory, 'js/contract-fee-workspace.js'), 'utf8');
+  const script = workspaceSource();
   const helperIndex = script.indexOf('resident-record-presentation.js');
   const profileIndex = script.indexOf('resident-subsidy-profile.js');
   assert.ok(helperIndex >= 0 && helperIndex < profileIndex, '旧版入口必须先加载居民记录展示适配器');
 });
 
 test('funds homepage uses the confirmed reuse-first visual hierarchy', () => {
-  const script = fs.readFileSync(path.join(rendererDirectory, 'js/contract-fee-workspace.js'), 'utf8');
+  const script = workspaceSource();
   const style = fs.readFileSync(path.join(rendererDirectory, 'css/contract-fee-workspace.css'), 'utf8');
   for (const marker of ['cf-funds-header', 'cf-funds-stats', 'cf-funds-home-grid', 'cf-reuse-featured', 'cf-quick-panel', 'cf-pending-panel']) {
     assert.match(script, new RegExp(marker, 'u'));
@@ -118,7 +119,7 @@ test('funds homepage uses the confirmed reuse-first visual hierarchy', () => {
 });
 
 test('funding actions route contract fees into the dedicated project ledger', () => {
-  const script = fs.readFileSync(path.join(rendererDirectory, 'js/contract-fee-workspace.js'), 'utf8');
+  const script = workspaceSource();
   const ledger = fs.readFileSync(path.join(rendererDirectory, 'js/contract-fee-ledger-ui.js'), 'utf8');
   assert.match(script, /choose-disbursement-type/u);
   assert.match(script, /choose-disbursement-import-type/u);
@@ -126,7 +127,7 @@ test('funding actions route contract fees into the dedicated project ledger', ()
   assert.match(script, /openContractFeeEntry\(true\)/u);
   assert.match(script, /item\.key !== 'contract_fee'/u);
   assert.match(script, /element\.dataset\.template === 'contract_fee' && state\.view !== 'management-category' \? openContractFeeEntry\(false\)/u);
-  assert.match(ledger, /Object\.freeze\(\{ mount, openWizard \}\)/u);
+  assert.match(ledger, /Object\.freeze\(\{ mount, openWizard, openReminder, openPaymentResult, openRecipientIssues, async resume/u);
   assert.match(ledger, /AI 已带入/u);
   assert.match(ledger, /preparedImport/u);
   for (const label of ['选择 Excel 所属业务', '新的承包费流程', '专用 Excel 识别']) assert.match(script, new RegExp(label, 'u'));

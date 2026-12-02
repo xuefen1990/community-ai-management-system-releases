@@ -10,12 +10,12 @@ const {
   validateCustomTemplate,
 } = require('../../src/main/document-template-catalog');
 
-test('catalog exposes five built-in templates and a custom entry for each document kind', () => {
+test('catalog exposes free writing plus compatible historical templates for each document kind', () => {
   const reports = listTemplates('report');
   const contracts = listTemplates('contract');
 
-  assert.equal(reports.length, 6);
-  assert.equal(contracts.length, 6);
+  assert.equal(reports.length, 7);
+  assert.equal(contracts.length, 7);
   assert.ok(reports.some((template) => template.id === 'report-custom'));
   assert.ok(contracts.some((template) => template.id === 'contract-custom'));
   assert.ok(reports.every((template) => template.documentKind === 'report'));

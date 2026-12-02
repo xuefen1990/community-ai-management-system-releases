@@ -53,7 +53,7 @@ function parseMoney(value) {
   }
   function duplicateReason(candidate,existing) { return duplicateMatch(candidate,existing).reason; }
   function issuesOf(row, categoryCatalog = categories) {
-    const issues = [];
+    const issues = (row.bankIdentifierIssues || []).filter(item=>row[item.field]===item.value).map(item=>item.message);
     if (!validDate(row.recordDate)) issues.push('日期缺失或无法确定');
     if (!clean(row.summary)) issues.push('摘要未识别');
     if (!Number.isSafeInteger(row.amountCents) || row.amountCents <= 0) issues.push(row.amountCents===0?'零金额需人工确认':row.issues?.includes('金额格式无法识别')?'金额格式无法识别':'金额无法确定');

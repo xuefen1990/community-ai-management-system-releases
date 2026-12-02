@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { latestMonth } = require('../../src/shared/finance-default-period');
+const { latestMonth, allHistory } = require('../../src/shared/finance-default-period');
 const row = (date, fields = {}) => ({ recordDate: date, recordType: 'expense', amountCents: 100, ...fields });
 
 test('latest month follows transaction date, excludes invalid/future records and ignores upload order', () => {
@@ -24,4 +24,9 @@ test('supports valid legacy yuan amounts but does not coerce missing, null or in
   assert.equal(latestMonth([{date:'2025-07-01',type:'expense',amount:''}],'2026-10-04'),null);
   for (const amount of [' ', null, false, {}]) assert.equal(latestMonth([{date:'2025-07-01',type:'expense',amount}],'2026-10-04'),null);
   assert.equal(latestMonth([],'2026-10-04'),null);
+});
+test('all history spans years, includes registered future dates and ignores invalid dates',()=>{
+ assert.deepEqual(allHistory([row('2025-02-28'),row('2024-02-29'),row('2028-01-01'),row('2025-02-29'),row(''),{date:'2023-01-01',amount:0},{record_date:'2024-01-01'}],'2026-11-08'),{startDate:'2023-01-01',endDate:'2028-01-01'});
+ assert.deepEqual(allHistory([row('2025-02-29')],'2026-11-08'),{startDate:'2026-11-08',endDate:'2026-11-08'});
+ assert.deepEqual(allHistory([],'2026-11-08'),{startDate:'2026-11-08',endDate:'2026-11-08'});
 });

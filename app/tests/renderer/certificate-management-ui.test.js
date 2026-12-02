@@ -37,13 +37,13 @@ test('已选居民只展示当前证明使用的字段且人工输入不会重�
   assert.match(script, /subjectDisplayFields/u);
   assert.match(script, /cm-needed-fields/u);
   assert.doesNotMatch(script, /\[\['身份证号', selected\.idCard\], \['性别'/u, '不得固定展示整套居民资料');
-  assert.match(script, /if \(preview\) preview\.innerHTML = certificateBodyHtml\(model\(\)\.renderCertificateContent/u, '输入时应只更新证明预览');
+  assert.match(script, /if \(preview\) preview\.innerHTML = certificateBodyHtml\(\(state\.draft\.outputOverride\|\|previewContent/u, '输入时应只更新证明预览');
   assert.doesNotMatch(script, /state\.draft\.values\[key\] = event\.target\.value; renderAndRestoreField/u, '输入时不得重建整页导致焦点跳转');
 });
 
 test('AI 开具提供连续对话、人工核对、草稿恢复和两种开具方式', () => {
   const script = fs.readFileSync(path.join(renderer, 'js/certificate-management-ui.js'), 'utf8');
-  for (const label of ['AI 开具', '连续对话', '重新生成整篇', '居民确认', '仅本次开具', '保存为模板并开具', '未完成内容会自动保存']) assert.match(script, new RegExp(label, 'u'));
+  for (const label of ['AI 对话开具', '重新生成整篇', '本次当事人', '确认开具并打印', '保存为模板并开具', '草稿箱']) assert.match(script, new RegExp(label, 'u'));
   assert.match(script, /draftCertificateWithAi/u);
   assert.match(script, /certificate-ai-draft/u);
   assert.match(script, /createTemplateFromAiDraft/u);
@@ -51,7 +51,7 @@ test('AI 开具提供连续对话、人工核对、草稿恢复和两种开具�
   assert.doesNotMatch(script, /estimateAiUsage|预计最多使用约|tokenConfirmationKey/u, 'AI 开具不能再弹 Token 预估确认');
   assert.match(script, /data-ai-token-status/u, 'Token 状态应显示在 AI 输入区底部');
   assert.doesNotMatch(script, /本次实际使用.*Token/u, '不在每条回复下重复显示 Token');
-  assert.match(script, /const ready = Boolean\(text\(draft\.content\)\.trim\(\) && !draft\.loading\)/u, '正文已拟写时，不因档案或身份证号缺失禁用开具');
+  assert.match(script, /ready=Boolean\(text\(draft\.content\)\.trim\(\)&&!draft\.loading&&!issues\.length\)/u, '正文已拟写时，不因档案或身份证号缺失禁用开具');
   assert.match(script, /aiReviewed: true/u, 'AI 开具应保存人工核对的正文');
   assert.doesNotMatch(script, /请先人工确认 AI 识别到的居民/u, '未关联档案只能提醒，不能阻止开具');
 });

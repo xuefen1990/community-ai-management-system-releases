@@ -7,7 +7,7 @@ function financeNarrativeData(report, { analysisDepth = 'brief', accountBalance 
   const { cents, dateOf, typeOf } = require('./finance-ledger-analysis');
   const { chartCategories } = require('../shared/finance-chart-groups');
   const serialize = row => ({ date: dateOf(row), type: typeOf(row), category: row.category,
-    amount: yuan(cents(row)), summary: String(row.summary || '').slice(0, 180) });
+    amount: yuan(cents(row)), summary: String(row.summary || '').slice(0, 180), transactionInfo: String(row.transactionInfo || '').slice(0,180), counterparty: String(row.counterparty || '').slice(0,120) });
   const valid = report.records.filter(row => ['income', 'expense'].includes(typeOf(row)) && Number.isSafeInteger(cents(row)) && cents(row) > 0);
   const largest = type => valid.filter(row => typeOf(row) === type).sort((a, b) => cents(b) - cents(a)).slice(0, 10);
   const percent = (part, total) => total > 0 ? Number((part / total * 100).toFixed(2)) : null;
@@ -35,7 +35,8 @@ function financeNarrativeData(report, { analysisDepth = 'brief', accountBalance 
     categories: report.categories.map(item => ({ type: item.type, category: item.category, amount: yuan(item.amountCents), count: item.count })),
     months: report.months.map(item => ({ month: item.month, income: yuan(item.incomeCents), expense: yuan(item.expenseCents) })),
     recordCount: report.recordCount,
-    sample: (analysisDepth === 'deep' ? representative : report.records.slice(0, 30)).map(serialize),
+    sample: (report.records.length <= 200 ? report.records : analysisDepth === 'deep' ? representative : report.records.slice(0, 200)).map(serialize),
+    detailCoverage: { mode: report.records.length <= 200 ? 'all' : 'sample', included: report.records.length <= 200 ? report.records.length : analysisDepth === 'deep' ? representative.length : Math.min(200,report.records.length), total: report.records.length, statistics: '汇总覆盖完整区间台账；代表性样本不能当作全部明细' },
     ...(analysisDepth === 'deep' ? {
       groupedCategories: ['income', 'expense'].flatMap(type => chartCategories(report, { type, mode: 'summary' }).parts.map(item => ({
         type, category: item.category, amount: yuan(item.amountCents), count: item.count, categories: item.categories }))),

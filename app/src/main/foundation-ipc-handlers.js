@@ -10,7 +10,7 @@ const { assertLocalDataPath } = require('./local-file-boundary');
 const { FinanceWorkbookService } = require('./finance-workbook-service');
 const { domainRows } = require('./foundation-domains');
 
-function registerFoundationHandlers({ handle, store, authService, localBackendManager, shell, app, dialog, aiRouter }) {
+function registerFoundationHandlers({ handle, store, authService, localBackendManager, shell, app, dialog, BrowserWindow, aiRouter }) {
   const auth = new FoundationAuthService({ authService,
     ensureReady: async () => { if (authService?.mode !== 'standalone') await localBackendManager?.ensureReady(await authService.getServerConfig()); } });
   let business;
@@ -19,11 +19,29 @@ function registerFoundationHandlers({ handle, store, authService, localBackendMa
   const { FoundationMobileUpload } = require('./foundation-mobile-upload');
   const uploads = new FoundationMobileUpload({ store, auth });
   app?.on?.('before-quit', () => uploads.close());
-  handle(INVOKE_CHANNELS.getMobileUploadInfo, async event => {
-    try { return await uploads.info(item => { if (event.sender.isDestroyed()) throw new Error('电脑页面已关闭，请重新上传'); event.sender.send('mobile-file-uploaded', item); }); }
+  handle(INVOKE_CHANNELS.getMobileUploadInfo, async (event, options) => {
+    try {
+      const ownerKey = /^[0-9a-f-]{36}$/u.test(options?.ownerKey) ? options.ownerKey : '';
+      const session = await uploads.info(async item => {
+        if (event.sender.isDestroyed()) throw new Error('电脑页面已关闭，请重新上传');
+        if (ownerKey && item.ownerKey === ownerKey) {
+          if (item.size > 8 * 1024 * 1024) throw new Error('随记录保存的附件不能超过 8 MB');
+          const bytes = await fs.readFile(await assertLocalDataPath(store.dataDirectory, item.tempPath));
+          event.sender.send('mobile-file-uploaded', { ...item, attachmentData: bytes.toString('base64') });
+        } else event.sender.send('mobile-file-uploaded', item);
+      });
+      if (!ownerKey) return session;
+      const ip = session.ips.find(address => address !== '127.0.0.1');
+      if (!ip) throw Error('请把主电脑和手机接入同一局域网');
+      const url = new URL('/mobile_upload.html', `http://${ip}:${session.port}`);
+      url.search = new URLSearchParams({ token: session.token, ownerType: '民情记录', ownerKey }).toString();
+      const uploadUrl = url.toString();
+      const qrDataUrl = await require('qrcode').toDataURL(uploadUrl, { width: 320, margin: 4, errorCorrectionLevel: 'M' });
+      return { ...session, uploadUrl, qrDataUrl };
+    }
     catch (error) { return { running: false, error: error.message }; }
   });
-  handle(FOUNDATION_CHANNELS.readFoundationWorkspace, () => workspace.read());
+  handle(FOUNDATION_CHANNELS.readFoundationWorkspace, (_event, options) => workspace.read(options));
   handle(FOUNDATION_CHANNELS.writeFoundationWorkspace, (_event, value) => workspace.write(value));
   handle(FOUNDATION_CHANNELS.readFoundationExcelColumns, async (_event, value) => {
     await auth.authorize({ method: 'GET', path: '/import-preview' });
@@ -98,7 +116,7 @@ function registerFoundationHandlers({ handle, store, authService, localBackendMa
   handle(FOUNDATION_CHANNELS.continueProductTrial, response(() => auth.continueTrial()));
   handle(FOUNDATION_CHANNELS.registerProductAuth, response(value => auth.register(value)));
   handle(FOUNDATION_CHANNELS.businessRequest, async (_event, value) => {
-    if (/^\/api\/v3\/(party|duty)\//.test(value?.path || '') && await store.isRemoteChild?.()) {
+    if (/^\/api\/v3\/(?:(party|duty)\/|land-parcels(?:[/?]|$)|map-buildings(?:[/?]|$)|households\/[^/?]+(?:\/|$))/.test(value?.path || '') && await store.isRemoteChild?.()) {
       try { await auth.authorize({ method: String(value.method || 'GET').toUpperCase(), path: new URL(value.path, 'http://localhost').pathname.slice('/api/v3'.length) });
         return await store.requestPartyDutyBusiness(value);
       } catch (error) { return { ok: false, error: { code: error.code || 'BUSINESS_ERROR', message: error.message } }; }

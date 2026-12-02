@@ -27,6 +27,8 @@ async function initializeDevelopmentPreview(authService, config) {
   }
   const originalStatus = authService.getStatus.bind(authService);
   const originalRequest = authService.request.bind(authService);
+  const originalLogout = authService.logout.bind(authService);
+  let previewPaused = false;
   const account = saved.remoteAccount && ['main_account','unit_admin','admin','platform_admin'].includes(saved.remoteAccount.role)
     ? { ...saved.remoteAccount, mustChangePassword:false, isActive:true }
     : {id:'development-preview',mainAccountId:'development-preview',name:'开发预览',phone:'开发预览',role:'main_account',permissions:{},isActive:true,mustChangePassword:false};
@@ -39,10 +41,14 @@ async function initializeDevelopmentPreview(authService, config) {
     await authService.localWorkspaceService.cacheAccountGrant(token,account,entitlement);
   }
   if (!authService.session) await ensurePreview();
+  authService.logout = async (...args) => {
+    previewPaused = true;
+    return originalLogout(...args);
+  };
   authService.getStatus = async options => {
-    if (!authService.session) await ensurePreview();
-    if (!authService.session.developmentPreview) return originalStatus(options);
-    return {ok:true,authenticated:true,account:{...account},machineId:authService.machineId,entitlement:{...entitlement},mode:authService.mode || 'cloud'};
+    if (!authService.session && !previewPaused) await ensurePreview();
+    if (!authService.session?.developmentPreview) return originalStatus(options);
+    return {ok:true,authenticated:true,developmentPreview:true,account:{...account},machineId:authService.machineId,entitlement:{...entitlement},mode:authService.mode || 'cloud'};
   };
   authService.request = async (route, ...args) => {
     if (authService.session?.developmentPreview && authService.mode === 'standalone' && route === '/auth/profile') return { user: account };

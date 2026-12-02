@@ -31,6 +31,7 @@ class AccountWorkspaceManager {
     const service = new LanWorkspaceService({ userDataPath: root, ...this.options });
     service.directAiChat = (user, messages, options) => this.directAiChat(user, messages, options);
     service.directAiCapabilities = user => this.directAiCapabilities(user);
+    service.resolveMobileAccount = (userId, ownerId) => this.resolveMobileAccount?.(userId, ownerId);
     return service;
   }
 
@@ -160,6 +161,21 @@ class AccountWorkspaceManager {
     return this.active.disableSharing();
   }
   async mobilePairing(address) { if (!this.active) throw new Error('请先登录主账号'); return this.active.mobilePairing(address); }
+  async desktopPairing(address) { if (!this.active) throw new Error('请先登录主账号'); return this.active.desktopPairing(address); }
+  async mobileConflicts(user) { if (!this.active) throw new Error('请先打开本机工作区'); return this.active.mobile.syncV2.conflicts(user); }
+  async resolveMobileConflict(user, input) { if (!this.active) throw new Error('请先打开本机工作区'); return this.active.mobile.syncV2.resolve(user, input); }
+  async mobileDevices(user, revokeId) {
+    if (!this.active || String(user?.id) !== String(this.active.config.ownerId) || !['main_account', 'unit_admin'].includes(user.role)) throw new Error('只有工作区主账号可以管理已配对设备');
+    const mobile = this.active.mobile;
+    if (revokeId) await mobile.serialDevice(async () => {
+      const devices = await mobile.devices(); if (!devices[revokeId]) throw new Error('设备不存在');
+      devices[revokeId] = { ...devices[revokeId], revoked: true }; await this.active.writeJson(mobile.devicesPath, devices);
+    });
+    return { devices: await Promise.all(Object.entries(await mobile.devices()).map(async ([id, row]) => {
+      const account = await this.active.resolveMobileAccount?.(row.userId, this.active.config.ownerId);
+      return { id, userId: row.userId, userName: account?.user?.name || '已配对手机', phone: account?.user?.phone || '', pairedAt: row.pairedAt, revoked: !!row.revoked };
+    })) };
+  }
 
   async initializeWorkspace(input) {
     const service = await this.serviceFor(input.ownerId);

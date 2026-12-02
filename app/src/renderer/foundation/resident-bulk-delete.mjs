@@ -14,7 +14,7 @@ export function installResidentBulkDelete(store) {
   const controls=[...dialog.querySelectorAll('input,button')].map(element=>({element,disabled:element.disabled}));
   for(const {element}of controls)element.disabled=true;
   dialog.setAttribute('aria-busy','true');
-  const progress=document.createElement('p');progress.setAttribute('role','status');progress.dataset.testid='resident-delete-progress';progress.textContent=`正在批量清空 ${items.length} 名居民档案，请稍候…`;
+  const progress=document.createElement('p');progress.setAttribute('role','status');progress.dataset.testid='resident-delete-progress';progress.textContent=`正在批量清空 ${items.length}${(globalThis.CommunityWorkModeUi?.text(" 名居民档案，请稍候…")??" 名居民档案，请稍候…")}`;
   dialog.querySelector('.el-dialog__body').append(progress);
   let committed=false,close=false;
   try{
@@ -22,12 +22,12 @@ export function installResidentBulkDelete(store) {
    const response=await window.api.businessRequest({method:'DELETE',path:'/api/v3/people',body:{items,confirmation:'确认删除',operationUuid:crypto.randomUUID()}});
    if(!response?.ok)throw Error(response?.error?.message || '清空失败，请刷新后重试');
    committed=true;
-   progress.textContent='删除完成，正在刷新居民档案…';
+   progress.textContent=(globalThis.CommunityWorkModeUi?.text("删除完成，正在刷新居民档案…")??"删除完成，正在刷新居民档案…");
    await store.load({force:true});
    if(store.error)throw Error(store.error);
    store.clearSelection();
    const {deletedCount,remainingCount}=response.data;
-   dialogs.notify({type:remainingCount?'warning':'success',message:remainingCount?`已删除 ${deletedCount} 名居民；另有 ${remainingCount} 名并发新增居民已保留。`:`已成功清空 ${deletedCount} 名居民档案`});
+   dialogs.notify({type:remainingCount?'warning':'success',message:remainingCount?`已删除 ${deletedCount}${(globalThis.CommunityWorkModeUi?.text(" 名居民；另有 ")??" 名居民；另有 ")}${remainingCount}${(globalThis.CommunityWorkModeUi?.text(" 名并发新增居民已保留。")??" 名并发新增居民已保留。")}`:`已成功清空 ${deletedCount}${(globalThis.CommunityWorkModeUi?.text(" 名居民档案")??" 名居民档案")}`});
    close=true;
   }catch(error){
    let message=error.message || '清空失败，请刷新后重试';

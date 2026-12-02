@@ -5,7 +5,6 @@
   const labels = { view: '查看', create: '添加', update: '修改', delete: '删除', export: '导出', approve: '审核' };
   let catalog = null;
   let members = [];
-  let status = null;
   let quota = null;
   let pendingApplications = [];
   let editorBaseline = null;
@@ -16,7 +15,10 @@
 
   function close() { document.getElementById('unitMemberManagementPage')?.remove(); }
   function page() { return document.getElementById('unitMemberManagementPage'); }
-  function message(error) { window.showToast?.(error?.message || '操作未完成，请稍后重试', 'error'); }
+  function errorText(error, fallback) {
+    return error?.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/u, '').trim() || fallback;
+  }
+  function message(error) { window.showToast?.(errorText(error, '操作未完成，请稍后重试'), 'error'); }
 
   function matrix(permissions = {}, aiAccessEnabled = false) {
     return `<div class="unit-member-permission-toolbar"><div><strong>业务权限</strong><small data-permission-count></small></div><div class="unit-member-permission-toolbar__actions"><button type="button" class="btn btn-outline" data-select-all-permissions>全选业务权限</button><button type="button" class="btn btn-outline" data-clear-all-permissions>清空业务权限</button></div></div><p class="unit-member-permission-hint">全选包含删除、导出和审核等操作；AI 使用权限单独设置。</p><div class="unit-member-matrix">${catalog.modules.map(module => `<fieldset data-module-row="${escapeHtml(module.id)}"><legend>${escapeHtml(module.label)}</legend><div class="unit-member-module-actions"><button type="button" data-select-module>全选</button><button type="button" data-clear-module>清空</button></div><div class="unit-member-module-checkboxes">${module.actions.map(action => `<label><input type="checkbox" data-module="${escapeHtml(module.id)}" data-action="${escapeHtml(action)}" ${permissions[module.id]?.includes(action) ? 'checked' : ''}>${labels[action] || escapeHtml(action)}</label>`).join('')}</div></fieldset>`).join('')}<label class="unit-member-ai-switch"><input type="checkbox" data-ai-access ${aiAccessEnabled ? 'checked' : ''}><span><strong>允许使用 AI</strong><small>使用主账号共用 AI 额度；关闭后无法使用 AI 助理、AI 公文等功能。</small></span></label></div>`;
@@ -122,7 +124,7 @@
 
   function renderMembers() {
     const target = page()?.querySelector('[data-member-list]');
-    if (!target) return;
+    if (!target || !catalog) return;
     const keyword = page().querySelector('[data-member-search]')?.value.trim().toLowerCase() || '';
     const shown = members.filter(member => !keyword || `${member.name} ${member.phone}`.toLowerCase().includes(keyword));
     target.innerHTML = shown.length ? shown.map(member => `<article class="unit-member-row" data-member-id="${escapeHtml(member.id)}"><div><strong>${escapeHtml(member.name)}</strong><span>${escapeHtml(member.phone)}</span><small>${member.isActive ? '正常使用' : '已停用'} · ${member.aiAccessEnabled ? '可用 AI' : 'AI 已关闭'}${member.mustChangePassword ? ' · 待修改初始密码' : ''} · 近 30 天用量 ${quota?.billingUnit==='credits' ? `${Number(member.aiCredits30d || 0).toLocaleString('zh-CN',{maximumFractionDigits:4})} 积分` : `${Number(member.aiTokens30d || 0).toLocaleString('zh-CN')} Token`}</small></div><div class="unit-member-row__actions"><button type="button" class="btn btn-outline" data-edit-member="${escapeHtml(member.id)}">设置权限</button><button type="button" class="btn btn-outline" data-reset-member="${escapeHtml(member.id)}">重置密码</button><button type="button" class="btn btn-outline" data-toggle-member="${escapeHtml(member.id)}">${member.isActive ? '停用' : '恢复'}</button></div></article>`).join('') : keyword
@@ -163,7 +165,7 @@
     const member = members.find(item => item.id === memberId) || null;
     const root = page();
     const target = root?.querySelector('[data-member-editor]');
-    if (!target) return;
+    if (!target || !catalog) return;
     target.hidden = false;
     root.classList.add('is-editing');
     root.querySelector('[data-close-page]').textContent = '返回成员列表';
@@ -204,7 +206,7 @@
         try { await refreshMembers(); } catch (refreshError) { message(refreshError); }
         if (credential) showCredential(credential.user, credential.initialPassword);
       } catch (error) {
-        inlineError.textContent = error?.message || '保存失败，请检查填写内容后重试';
+        inlineError.textContent = errorText(error, '保存失败，请检查填写内容后重试');
         inlineError.hidden = false;
         message(error);
       }
@@ -214,30 +216,84 @@
     root.querySelector('.unit-member-page__header')?.scrollIntoView?.({ block: 'start' });
   }
 
-  async function open(currentStatus, { mount = document.body, prefill = null } = {}) {
+  async function open(status, { mount = document.body, prefill = null } = {}) {
     close();
-    status = currentStatus;
+    catalog = null;
+    members = [];
+    quota = null;
+    pendingApplications = [];
+    editorBaseline = null;
     const root = document.createElement('section');
     root.id = 'unitMemberManagementPage';
     root.className = `unit-member-page${mount === document.body ? '' : ' unit-member-page--embedded'}`;
     root.dataset.listCloseLabel = mount === document.body ? '返回工作台' : '收起成员管理';
-    root.innerHTML = `<div class="unit-member-page__panel"><header class="unit-member-page__header"><div><small>主账号管理</small><h2>成员与权限</h2><p>${escapeHtml(status?.account?.organization?.name || status?.account?.phone || '主账号')} · 软件授权与所有子账号保持一致</p></div><button type="button" class="btn btn-outline" data-close-page>${mount === document.body ? '返回工作台' : '收起成员管理'}</button></header><div class="unit-member-page__summary"><div><small>子账号</small><strong data-member-count>—</strong></div><div><small>软件授权</small><strong>${escapeHtml(status?.entitlement?.expiresAt?.slice(0, 10) || '永久 / 以主账号为准')}</strong></div><div><small>主账号可用 AI 额度</small><strong data-quota-remaining>读取中…</strong></div></div><div class="unit-member-credential" data-credential-notice hidden></div><div class="unit-member-page__content"><main><div class="unit-member-page__toolbar"><input data-member-search type="search" placeholder="搜索姓名或手机号"><button type="button" class="btn btn-primary" data-add-member>＋ 新增成员</button></div><div data-member-list class="unit-member-list">正在加载…</div><section class="unit-member-pending" data-pending-applications hidden></section></main><aside class="unit-member-editor" data-member-editor hidden></aside></div></div>`;
+    root.innerHTML = `<div class="unit-member-page__panel"><header class="unit-member-page__header"><div><small>主账号管理</small><h2>成员与权限</h2><p>${escapeHtml(status?.account?.organization?.name || status?.account?.phone || '主账号')} · 软件授权与所有子账号保持一致</p></div><button type="button" class="btn btn-outline" data-close-page>${mount === document.body ? '返回工作台' : '收起成员管理'}</button></header><div class="unit-member-page__summary"><div><small>子账号</small><strong data-member-count>读取中…</strong></div><div><small>软件授权</small><strong>${escapeHtml(status?.entitlement?.expiresAt?.slice(0, 10) || '永久 / 以主账号为准')}</strong></div><div><small>主账号可用 AI 额度</small><strong data-quota-remaining>读取中…</strong></div></div><div class="unit-member-credential" data-credential-notice hidden></div><div class="unit-member-page__content"><main><div class="unit-member-page__toolbar"><input data-member-search type="search" placeholder="搜索姓名或手机号" aria-label="搜索姓名或手机号" disabled><button type="button" class="btn btn-primary" data-add-member disabled>＋ 新增成员</button></div><div data-member-list class="unit-member-list">正在加载…</div><section class="unit-member-pending" data-pending-applications hidden></section></main><aside class="unit-member-editor" data-member-editor hidden></aside></div></div>`;
     mount.appendChild(root);
+    const addButton = root.querySelector('[data-add-member]');
+    const search = root.querySelector('[data-member-search]');
+    const count = root.querySelector('[data-member-count]');
+    const remaining = root.querySelector('[data-quota-remaining]');
+    const list = root.querySelector('[data-member-list]');
     root.querySelector('[data-close-page]').addEventListener('click', () => { if (root.classList.contains('is-editing')) leaveEditor(); else close(); });
-    root.querySelector('[data-add-member]').addEventListener('click', () => openEditor());
-    root.querySelector('[data-member-search]').addEventListener('input', renderMembers);
-    try {
-      const [catalogResult, memberResult, quotaResult, applicationsResult] = await Promise.all([api.getUnitPermissionCatalog(), api.listUnitMembers(), api.getAiQuota?.().catch(() => null), api.listUnitMemberApplications?.().catch(() => ({ applications: [] }))]);
-      catalog = catalogResult;
-      members = memberResult.members || [];
-      pendingApplications = (applicationsResult?.applications || []).filter(item => item.status === 'pending');
-      quota = quotaResult?.quota || null;
-      root.querySelector('[data-member-count]').textContent = `${members.length} 人`;
-      root.querySelector('[data-quota-remaining]').textContent = quota ? quota.billingUnit === 'credits' ? `${Number(quota.remainingCredits || 0).toLocaleString('zh-CN',{maximumFractionDigits:4})} 积分` : `${Number(quota.remainingTokens || 0).toLocaleString('zh-CN')} Token` : '请在 AI 设置查看';
-      renderMembers();
+    addButton.addEventListener('click', () => openEditor());
+    search.addEventListener('input', renderMembers);
+    async function loadQuota() {
+      remaining.textContent = '读取中…';
+      try {
+        const result = await api.getAiQuota?.();
+        if (page() !== root) return;
+        quota = result?.quota || null;
+        if (result?.billingUnit === 'provider' || result?.mode === 'standalone' || status?.mode === 'standalone') remaining.textContent = '服务商计费';
+        else if (!quota) remaining.textContent = '请在 AI 设置查看';
+        else if (quota.billingUnit === 'credits') remaining.textContent = `${Number(quota.remainingCredits || 0).toLocaleString('zh-CN', { maximumFractionDigits: 4 })} 积分`;
+        else remaining.textContent = `${Number(quota.remainingTokens || 0).toLocaleString('zh-CN')} Token`;
+        if (catalog && quota?.billingUnit === 'credits') renderMembers();
+      } catch { if (page() === root) remaining.textContent = '暂不可用'; }
+    }
+    async function loadApplications() {
+      const result = await api.listUnitMemberApplications?.().catch(() => null);
+      if (page() !== root) return;
+      pendingApplications = (result?.applications || []).filter(item => item.status === 'pending');
       renderPending();
-      if (prefill) openEditor(members.find(member => member.phone === prefill.phone)?.id || null, prefill);
-    } catch (error) { root.querySelector('[data-member-list]').textContent = error?.message || '成员信息加载失败'; }
+    }
+    async function loadMembers() {
+      if (remaining.textContent === '暂不可用') void loadQuota();
+      count.textContent = '读取中…';
+      list.textContent = '正在加载…';
+      try {
+        const [catalogResult, memberResult] = await Promise.all([api.getUnitPermissionCatalog(), api.listUnitMembers()]);
+        if (page() !== root) return;
+        if (!Array.isArray(catalogResult?.modules) || !catalogResult?.presets?.custom) throw new Error('权限目录不完整');
+        catalog = catalogResult;
+        members = memberResult.members || [];
+        count.textContent = `${members.length} 人`;
+        renderMembers();
+        addButton.disabled = false;
+        search.disabled = false;
+        void loadApplications();
+        if (prefill) openEditor(members.find(member => member.phone === prefill.phone)?.id || null, prefill);
+      } catch {
+        if (page() !== root) return;
+        catalog = null;
+        count.textContent = '暂不可用';
+        addButton.disabled = true;
+        search.disabled = true;
+        const empty = document.createElement('div');
+        empty.className = 'unit-member-empty';
+        const notice = document.createElement('p');
+        notice.setAttribute('role', 'alert');
+        notice.textContent = '暂时无法加载成员与权限。';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn-outline';
+        retry.textContent = '重试';
+        retry.addEventListener('click', loadMembers, { once: true });
+        empty.append(notice, retry);
+        list.replaceChildren(empty);
+      }
+    }
+    void loadQuota();
+    await loadMembers();
   }
 
   window.unitMemberManagement = { open, close };

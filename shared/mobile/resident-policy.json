@@ -1,0 +1,319 @@
+{
+  "idKeys": [
+    "householdId"
+  ],
+  "noKeys": [
+    "householdNo",
+    "householdNumber",
+    "household_no",
+    "household_id"
+  ],
+  "groupKeys": [
+    "villageGroupName",
+    "village_group",
+    "groupName",
+    "group",
+    "villageGroup"
+  ],
+  "phoneKeys": [
+    "phone",
+    "mobile"
+  ],
+  "emptyValues": [
+    "",
+    "无",
+    "暂无",
+    "未填写",
+    "未留电话",
+    "null",
+    "undefined",
+    "-"
+  ],
+  "headRelations": [
+    "户主",
+    "本人"
+  ],
+  "relationKeys": [
+    "relationToHead",
+    "relation_to_head",
+    "relationship",
+    "relation"
+  ],
+  "technical": [
+    "id",
+    "householdId",
+    "headPersonId",
+    "villageGroupId",
+    "personnelId",
+    "personId",
+    "personnel_id",
+    "version",
+    "source",
+    "deletedAt",
+    "deleted_at",
+    "mobileTags"
+  ],
+  "dateKeys": [
+    "createdAt",
+    "created_at",
+    "updatedAt",
+    "updated_at",
+    "birthDate",
+    "birth_date",
+    "birthday",
+    "registeredAt"
+  ],
+  "basic": [
+    {
+      "key": "name",
+      "aliases": [
+        "name",
+        "fullName"
+      ],
+      "label": "姓名"
+    },
+    {
+      "key": "relationToHead",
+      "aliases": [
+        "relationToHead",
+        "relation_to_head",
+        "relationship",
+        "relation"
+      ],
+      "label": "与户主关系"
+    },
+    {
+      "key": "householdNo",
+      "aliases": [
+        "householdNo",
+        "householdNumber",
+        "household_no",
+        "household_id"
+      ],
+      "label": "户号",
+      "wide": true
+    },
+    {
+      "key": "gender",
+      "aliases": [
+        "gender",
+        "sex"
+      ],
+      "label": "性别"
+    },
+    {
+      "key": "ethnicity",
+      "aliases": [
+        "ethnicity",
+        "nation"
+      ],
+      "label": "民族"
+    },
+    {
+      "key": "age",
+      "aliases": [
+        "age"
+      ],
+      "label": "年龄"
+    },
+    {
+      "key": "birthDate",
+      "aliases": [
+        "birthDate",
+        "birth_date",
+        "birthday"
+      ],
+      "label": "出生日期"
+    },
+    {
+      "key": "educationLevel",
+      "aliases": [
+        "educationLevel",
+        "education_level",
+        "education"
+      ],
+      "label": "文化程度"
+    },
+    {
+      "key": "registryStatus",
+      "aliases": [
+        "registryStatus",
+        "registry_status"
+      ],
+      "label": "户籍状态"
+    },
+    {
+      "key": "registryType",
+      "aliases": [
+        "registryType",
+        "registry_type"
+      ],
+      "label": "户籍类别",
+      "wide": true
+    },
+    {
+      "key": "idCard",
+      "aliases": [
+        "idCard",
+        "id_card",
+        "idCardNumber",
+        "id_number"
+      ],
+      "label": "身份证号",
+      "wide": true
+    },
+    {
+      "key": "phone",
+      "aliases": [
+        "phone",
+        "mobile"
+      ],
+      "label": "联系电话",
+      "wide": true
+    },
+    {
+      "key": "villageGroupName",
+      "aliases": [
+        "villageGroupName",
+        "village_group",
+        "groupName",
+        "group",
+        "villageGroup"
+      ],
+      "label": "原有分组（未分类）"
+    },
+    {
+      "key": "registeredGroup",
+      "aliases": [
+        "registeredGroup",
+        "registered_group"
+      ],
+      "label": "户籍所属组"
+    },
+    {
+      "key": "residentialCommunity",
+      "aliases": [
+        "residentialCommunity",
+        "residential_community"
+      ],
+      "label": "居住小区"
+    },
+    {
+      "key": "currentAddress",
+      "aliases": [
+        "currentAddress",
+        "address"
+      ],
+      "label": "现住址",
+      "wide": true
+    }
+  ],
+  "metadataAliases": {
+    "createdAt": [
+      "createdAt",
+      "created_at"
+    ],
+    "updatedAt": [
+      "updatedAt",
+      "updated_at"
+    ]
+  },
+  "phoneEmptyValues": [
+    "",
+    "无",
+    "暂无",
+    "未填写",
+    "未填",
+    "未留电话",
+    "未登记",
+    "无电话",
+    "无号码",
+    "无手机号",
+    "不详",
+    "未知",
+    "没有",
+    "-",
+    "—",
+    "--",
+    "null",
+    "undefined",
+    "n/a",
+    "na",
+    "0"
+  ],
+  "groupUsages": [
+    {
+      "key": "registered",
+      "label": "户籍所属组",
+      "field": "registeredGroup",
+      "aliases": [
+        "户籍所属组",
+        "户籍组",
+        "原村民组"
+      ]
+    },
+    {
+      "key": "residential",
+      "label": "居住小区",
+      "field": "residentialCommunity",
+      "aliases": [
+        "居住小区",
+        "现居小区",
+        "现住小区",
+        "安置小区"
+      ]
+    },
+    {
+      "key": "business",
+      "label": "本次业务归属",
+      "field": "businessGroupName",
+      "aliases": [
+        "本次业务归属",
+        "补贴归属",
+        "补贴组别",
+        "发放组别",
+        "承包费归属"
+      ]
+    }
+  ],
+  "presentationHiddenFields": [
+    "projectId",
+    "entryId",
+    "sheetId",
+    "fingerprint",
+    "fileRef",
+    "filePath",
+    "sourceFileRef",
+    "aggregationKey",
+    "sourceKey",
+    "rowId",
+    "headPersonId",
+    "recipientPersonId",
+    "householdSourceId"
+  ],
+  "displayEnums": {
+    "sourceType": {
+      "funds_workbook": "资金年度项目",
+      "disbursement": "资金发放"
+    },
+    "paymentStatus": {
+      "paid": "已发放",
+      "partial": "部分发放",
+      "pending": "待发放",
+      "failed": "发放失败",
+      "returned": "银行退回，待补发"
+    },
+    "status": {
+      "paid": "已发放",
+      "partial": "部分发放",
+      "pending": "待发放",
+      "failed": "发放失败",
+      "returned": "银行退回，待补发"
+    },
+    "relationshipRole": {
+      "self": "本人收款",
+      "beneficiary": "受益户",
+      "recipient": "代收"
+    }
+  }
+}

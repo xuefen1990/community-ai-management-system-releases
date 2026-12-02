@@ -15,13 +15,18 @@ const ALIASES = Object.freeze({
   category: ['科目', '财务科目', '收支科目', '分类', '类别', '项目类别'],
   summary: ['摘要', '收支摘要', '收支内容摘要', '收支内容', '内容摘要', '说明文字', '事由', '用途', '内容', '项目', '项目名称', '交易说明', '业务内容'],
   handler: ['经办人', '经手人', '负责人'],
-  counterparty: ['对方单位', '对方单位个人', '收款人', '付款人', '往来单位', '交易对方'],
+  counterparty: ['对方户名', '对方账户名称', '对方单位', '对方单位个人', '收款人', '付款人', '往来单位', '交易对方'],
+  counterpartyAccount: ['对方账号', '对方帐号', '对方账户', '收款账号', '付款账号'],
+  transactionInfo: ['交易信息', '交易附言', '交易用途', '附言'],
+  transactionTime: ['交易时间'],
+  bankTransactionNo: ['交易流水号', '银行流水号', '交易序号'],
   voucherNo: ['凭证号', '凭证编号', '单据号', '票据号', '编号'],
   attachmentNote: ['附件说明', '凭证说明', '票据说明'],
   remarks: ['备注', '说明', '附注'],
 });
 const REQUIRED_HINTS = ['date', 'summary', 'amount', 'income', 'expense'];
 const BUSINESS_FIELDS = new Set(['date','month','day','summary','amount','income','expense']);
+const { bankMetadataReason } = require('./finance-bank-statement');
 const clean = value => String(value ?? '').trim();
 const normalize = value => clean(value).normalize('NFKC').replace(/[\s（）()【】\[\]：:，,、。._\-\/]/gu, '').toLowerCase();
 
@@ -140,6 +145,7 @@ function resolvesNonBusinessRow(row, result, grid) {
   if (!skipped || row.recordDate && row.summary && row.amountCents > 0) return false;
   const cells = grid[row.sourceRowNumber-1] || row.raw || [];
   const mapping = skipped.fieldColumns || result.mapping;
+  if (skipped.reason.startsWith('银行报表')) return bankMetadataReason(cells, result.headers, row.sourceRowNumber < result.headerRowNumber) === skipped.reason;
   if (skipped.reason === '余额结转行') return balanceCarryRow(cells,mapping);
   if (skipped.reason === '无发生额行') return noTransactionAmount(cells,mapping);
   if (skipped.reason === '业务列空白行') return emptyBusinessRow(cells,skipped.fieldColumns || result.mapping);
@@ -268,7 +274,9 @@ function parseFinanceGrid(grid, { sheetName = '', fileName = '', year, dateConfi
     if (!(grid[index] || []).some(value=>clean(value))) continue;
     if (index >= headerIndex) { addSkipped(index,'表头'); continue; }
     const cells = grid[index] || [], nonempty = cells.filter(value=>clean(value));
-    if (metadataRow(cells,context)) addSkipped(index,'表头说明行');
+    const bankReason = bankMetadataReason(cells, firstHeader.headers, true);
+    if (bankReason) addSkipped(index, bankReason);
+    else if (metadataRow(cells,context)) addSkipped(index,'表头说明行');
     else if (emptyBusinessRow(cells,firstHeader.mapping)) addSkipped(index,'业务列空白行',{fieldColumns:{...firstHeader.mapping}});
     else if (nonempty.length <= 2 && !nonempty.some(value=>amountState(value)==='value' || parseDate(value,context) || /^(收[：:]|付[：:]|支付|支出|收入)/u.test(clean(value)))) addSkipped(index,'标题');
     else rows.push({sheetName,sourceRowNumber:index+1,raw:cells.map(clean),recordDate:'',recordType:'',amountCents:null,summary:cells.map(clean).join(' '),category:'',issues:['表头之前存在未确认内容'],sourceBalanceCents:null,fieldColumns:{},regionStart:1});
@@ -290,6 +298,8 @@ function parseFinanceGrid(grid, { sheetName = '', fileName = '', year, dateConfi
       for (let offset=0;offset<localHeader.size;offset++) addSkipped(index+offset,'重复表头');
       index += localHeader.size-1; continue;
     }
+    const bankReason = bankMetadataReason(cells, headers);
+    if (bankReason) {addSkipped(index, bankReason);continue;}
     if (metadataRow(cells,context)) {addSkipped(index,'表头说明行');continue;}
     if(signatureRow(cells,mapping,context)){addSkipped(index,'签字说明行',{fieldColumns:{...mapping}});continue;}
     const notice = businessNoticeRow(cells,mapping);
@@ -321,7 +331,8 @@ function parseFinanceGrid(grid, { sheetName = '', fileName = '', year, dateConfi
     const dateRecognitionSource = recordDate ? dayOnly ? context.source === 'confirmed' ? 'confirmed-period' : 'sheet-period' : 'original-date' : ''; 
     const summary = clean(fields.summary);
     const inferred = inferType({...fields,summary,category:clean(fields.category)}, categoryCatalog);
-    const issues = [];
+    const bankIdentifierIssues = ['counterpartyAccount','bankTransactionNo'].filter(field => typeof fields[field] === 'number' && !Number.isSafeInteger(fields[field])).map(field => ({field,value:clean(fields[field]),message:`${field === 'counterpartyAccount' ? '对方账号' : '交易流水号'}以数值保存且可能已丢失精度，请核对原始号码` }));
+    const issues = bankIdentifierIssues.map(item => item.message);
     if (!recordDate) issues.push('请填写完整交易日期');
     if (!summary) issues.push('请填写收支摘要');
     if (moneyStates.includes('invalid')) issues.push('金额格式无法识别');
@@ -331,9 +342,9 @@ function parseFinanceGrid(grid, { sheetName = '', fileName = '', year, dateConfi
     const { category, categorySource } = classifyCategory(inferred.type, clean(fields.category), summary, categoryCatalog);
     if (!category) issues.push('请选择现有财务分类');
     const transactionEvidence = { date:!!recordDate, summary:!!summary, amount:Number.isSafeInteger(inferred.amountCents) && inferred.amountCents > 0 && !moneyStates.includes('invalid'), balance:Number.isSafeInteger(parseAmount(fields.balance)) };
-    rows.push({sheetName,sourceRowNumber,raw:cells.map(clean),fieldColumns:{...mapping},transactionEvidence,regionStart,recordDate,recordType:inferred.type,
+    rows.push({sheetName,sourceRowNumber,raw:cells.map(clean),fieldColumns:{...mapping},transactionEvidence,bankIdentifierIssues,regionStart,recordDate,recordType:inferred.type,
       amountCents:moneyStates.includes('invalid')?null:inferred.amountCents ?? (moneyStates.includes('zero')?0:null),sourceBalanceCents:parseAmount(fields.balance),sourceBalanceText:clean(fields.balance),summary,category,categorySource,
-      dateContext:context,dateRecognitionSource,dateRecognitionReason,sourceDate:clean(sourceDate),sourceCategory:clean(fields.category),handler:clean(fields.handler),counterparty:clean(fields.counterparty),voucherNo:clean(fields.voucherNo),attachmentNote:clean(fields.attachmentNote),remarks:clean(fields.remarks),issues});
+      dateContext:context,dateRecognitionSource,dateRecognitionReason,sourceDate:clean(sourceDate),sourceCategory:clean(fields.category),handler:clean(fields.handler),counterparty:clean(fields.counterparty),counterpartyAccount:clean(fields.counterpartyAccount),transactionInfo:clean(fields.transactionInfo),transactionTime:clean(fields.transactionTime),bankTransactionNo:clean(fields.bankTransactionNo),voucherNo:clean(fields.voucherNo),attachmentNote:clean(fields.attachmentNote),remarks:clean(fields.remarks),issues});
   }
   for (const region of regions) resolveMonthRange(rows.filter(row=>row.regionStart===region.regionStart),region.context);
   refineBalanceColumn(rows,skipped,grid,headers,mapping);

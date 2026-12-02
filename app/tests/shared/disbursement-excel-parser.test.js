@@ -29,6 +29,28 @@ test('excludes signature and total rows in the name column with review metadata'
   assert.deepEqual(result.excludedRows[0].values, [2, '群众代表签字：', '']);
 });
 
+test('skips formatted summary and heading rows but retains named entries with invalid amounts for review', () => {
+  const grid = [
+    ['序号', '用工日期', '姓名', '用工事项', '工日', '单价', '金额', '银行账号'],
+    [1, '6.5', '测试甲', '清理', 2, 100, 200, '000123'],
+    ['  金 额（大写）：', '', '$8400元整', '', '', '', '¥8,400.00 '],
+    ['金额(小写):', '', '计款说明'],
+    ['本 页 小 计', '', '小计说明', '', '', '', 200],
+    ['村（居）：', '', '测试居委会', '', '单位：元'],
+    ['测试补贴发放表', '', '测试居委会', '附表'],
+    ['', '', '姓 名'],
+    ['制 单 人：测试审核', '', '测试签字'],
+    [2, '6.6', '测试乙', '清理', 1, 100, '待核实', '000124'],
+    ['合计', '', '', '', '', '', 200],
+  ];
+  const parsed = parseDisbursementExcelGrid(grid);
+  assert.deepEqual(parsed.rows.map(row => [row.sourceRowNumber, row.name, row.amount]),
+    [[2, '测试甲', '200'], [10, '测试乙', '待核实']]);
+  assert.deepEqual(parsed.excludedRows.map(row => row.sourceRowNumber), [3, 4, 5, 6, 7, 8, 9, 11]);
+  assert.equal(parsed.sections[0].controlTotal, '200');
+  assert.deepEqual(parsed.rawGrid[2], grid[2]);
+});
+
 test('retains custom and duplicate fields, normalizes only numeric quantities and preserves original text', () => {
   const result = parseDisbursementExcelGrid([
     ['姓名', '面积/人口', '单价', '金额', '银行卡号', '地块名称', '地块名称'],
@@ -68,4 +90,21 @@ test('recognizes repeated salary tables in one worksheet and uses the final amou
   assert.equal(parsed.sections[0].date, '2026-09-22');
   assert.equal(parsed.sections[1].controlTotal, '6600');
   assert.equal(parsed.sections[1].headerRowNumber, 9);
+});
+
+test('keeps headerless continuation details and skips printed 金额： subtotals between pages', () => {
+  const labels = ['序号', '用工日期', '姓 名', '用工事项', '工 日', '单 价', '金 额', '银行账号'];
+  const grid = [
+    labels, [1, '3.5', '测试甲', '清理', 2, 60, 120, '000012'],
+    ['  金 额：', '', '', '', '', '', '¥120.00'],
+    ['村级务工补贴发放表'], ['村（居）：测试居委会'],
+    [2, '3.6', '测试乙', '清理', 1, 60, 60, '000013'],
+    ['金额:', '', '', '', '', '', '¥60.00'],
+    labels, [3, '3.7', '测试丙', '清理', 1, 60, 60, '000014'],
+  ];
+  const parsed = parseDisbursementExcelGrid(grid);
+  assert.deepEqual(parsed.sections.map(section => section.headerRowNumber), [1, 8]);
+  assert.deepEqual(parsed.sections.map(section => section.rows.map(row => row.sourceRowNumber)), [[2, 6], [9]]);
+  assert.deepEqual(parsed.excludedRows.filter(row => row.reason === '合计、签字或说明行').map(row => row.sourceRowNumber), [3, 7]);
+  assert.equal(parsed.excludedRows.some(row => row.reason === '缺少姓名，待核对'), false);
 });

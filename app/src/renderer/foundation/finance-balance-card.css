@@ -5,3 +5,9 @@
 .community-overview-balance small{font-size:12px;color:#6b8381}
 .community-overview-balance button{font:inherit;padding:8px 13px;border:1px solid #cddedb;border-radius:8px;color:#31514c;background:#fff;cursor:pointer}
 @media(max-width:760px){.community-overview-balance.wb-stat-card{padding:16px}.community-overview-balance strong{font-size:22px}}
+.community-contract-reminders{grid-column:1/-1;border:1px solid var(--border-color,#d7e4dc);border-radius:10px;background:var(--bg-card,#fff);padding:16px 20px;display:grid;gap:10px}.community-contract-reminders header{display:flex;justify-content:space-between;gap:10px}.community-contract-reminders .contract-reminder-row{display:flex;gap:10px 24px;align-items:center;flex-wrap:wrap;text-align:left;border:0;border-top:1px solid var(--border-color,#d7e4dc);background:transparent;color:var(--text-primary,#294238);padding:12px 0;font:inherit}.contract-reminder-row small{width:100%;color:var(--text-secondary,#62766c)}
+.overview-work-queue { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.overview-work-queue__items { display: flex; flex-wrap: wrap; gap: 8px; }
+.overview-work-queue__items button { min-height: 32px; padding: 4px 10px; }
+.community-contract-reminders + .community-contract-reminders { margin-top: 8px; }
+.overview-work-queue__items button strong { margin-left: 4px; font-variant-numeric: tabular-nums; }

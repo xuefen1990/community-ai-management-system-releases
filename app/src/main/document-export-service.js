@@ -142,9 +142,10 @@ function inlineRuns(innerHtml) {
 function documentBlocks({ title, contentHtml, contentText }) {
   const html = sanitizeDocumentHtml(contentHtml || textToHtml(contentText));
   const blocks = [];
-  const matcher = /<(h[1-4]|p|li|blockquote)\b([^>]*)>([\s\S]*?)<\/\1>/giu;
+  const matcher = /<(table|h[1-4]|p|li|blockquote)\b([^>]*)>([\s\S]*?)<\/\1>/giu;
   let match;
   while ((match = matcher.exec(html))) {
+    if (match[1].toLowerCase() === 'table') { blocks.push({tag:'table',html:match[3]}); continue; }
     const role = attributeValue(match[2], 'data-doc-role');
     const align = attributeValue(match[2], 'data-doc-align');
     const runs = inlineRuns(match[3]);
@@ -185,12 +186,36 @@ function paragraphXml(block, layout) {
     ? `<w:spacing w:line="${titleLine}" w:lineRule="exact" w:after="${line}"/>`
     : `<w:spacing w:line="${line}" w:lineRule="exact" w:before="${role === 'signature' ? Math.round(line * layout.signatureGapLines) : 0}" w:after="0"/>`;
   const indent = shouldIndent ? `<w:ind w:firstLine="${Math.round(layout.bodySize * layout.firstLineChars * 20)}"/>` : '';
-  return `<w:p><w:pPr>${spacing}${indent}<w:jc w:val="${alignment}"/></w:pPr>${block.runs.map((run) => runXml(run, block, layout)).join('')}</w:p>`;
+  return `<w:p><w:pPr>${role === 'title' || /^h[1-4]$/.test(block.tag) ? '<w:keepNext/>' : ''}<w:widowControl/>${spacing}${indent}<w:jc w:val="${alignment}"/></w:pPr>${block.runs.map((run) => runXml(run, block, layout)).join('')}</w:p>`;
+}
+
+function tableXml(html, layout) {
+  const rows=[...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/giu)];
+  const grid=[];let maximum=0;
+  for (let r=0;r<rows.length;r++) {
+    grid[r] ||= [];let column=0;
+    for (const cell of rows[r][1].matchAll(/<(td|th)\b([^>]*)>([\s\S]*?)<\/\1>/giu)) {
+      while(grid[r][column])column++;
+      const span=Math.min(32,Math.max(1,Number(attributeValue(cell[2],'colspan'))||1));
+      const down=Math.min(32,Math.max(1,Number(attributeValue(cell[2],'rowspan'))||1));
+      grid[r][column]={html:cell[3],span,header:cell[1].toLowerCase()==='th',merge:down>1?'restart':''};
+      for(let y=0;y<down;y++){grid[r+y] ||= [];if(y)grid[r+y][column]={html:'',span,merge:'continue'};for(let x=1;x<span;x++)grid[r+y][column+x]={covered:true};}
+      column+=span;maximum=Math.max(maximum,column);
+    }
+  }
+  const available=Math.round((210-layout.margins.left-layout.margins.right)*56.692913),width=Math.floor(available/Math.max(1,maximum));
+  const output=grid.map(row=>'<w:tr><w:trPr>'+((row.filter(c=>c&&!c.covered).every(c=>c.header))?'<w:tblHeader/>':'')+'<w:cantSplit/></w:trPr>'+row.map(cell=>{
+    if(!cell||cell.covered)return '';
+    const runs=inlineRuns(cell.html.replace(/<\/p>/giu,'<br>')).map(run=>({...run,bold:run.bold||cell.header}));
+    const p=paragraphXml({role:'table-cell',tag:'p',runs,text:runs.map(r=>r.text).join('')},layout);
+    return '<w:tc><w:tcPr><w:tcW w:w="'+(width*cell.span)+'" w:type="dxa"/>'+(cell.span>1?'<w:gridSpan w:val="'+cell.span+'"/>':'')+(cell.merge?'<w:vMerge w:val="'+cell.merge+'"/>':'')+'</w:tcPr>'+p+'</w:tc>';
+  }).join('')+'</w:tr>').join('');
+  return '<w:tbl><w:tblPr><w:tblW w:w="'+available+'" w:type="dxa"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(edge=>'<w:'+edge+' w:val="single" w:sz="4" w:color="333333"/>').join('')+'</w:tblBorders></w:tblPr><w:tblGrid>'+Array.from({length:maximum},()=>'<w:gridCol w:w="'+width+'"/>').join('')+'</w:tblGrid>'+output+'</w:tbl>';
 }
 
 function createDocxBuffer({ title, contentHtml = '', contentText = '', layout = null }) {
   const normalizedLayout = normalizeDocumentLayout(layout);
-  const body = documentBlocks({ title, contentHtml, contentText }).map((block) => paragraphXml(block, normalizedLayout)).join('');
+  const body = documentBlocks({ title, contentHtml, contentText }).map((block) => block.tag === 'table' ? tableXml(block.html, normalizedLayout) : paragraphXml(block, normalizedLayout)).join('');
   const twips = (millimeters) => Math.round(millimeters * 56.692913);
   const margins = normalizedLayout.margins;
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="${twips(margins.top)}" w:right="${twips(margins.right)}" w:bottom="${twips(margins.bottom)}" w:left="${twips(margins.left)}"/></w:sectPr></w:body></w:document>`;
@@ -221,7 +246,7 @@ function printableHtml({ title, contentHtml, contentText, layout }) {
   if (!/<h1\b[^>]*data-doc-role="title"/iu.test(body) && comparableText(plain) !== comparableText(title)) body = `<h1 data-doc-role="title">${xmlEscape(title)}</h1>${body}`;
   const margins = normalizedLayout.margins;
   const fontRules = Object.keys(FONT_NAMES).map((key) => `[data-doc-font="${key}"]{font-family:${fontCss(key)}}`).join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm}body{margin:0;color:#111;font-family:${fontCss(normalizedLayout.bodyFont)};font-size:${normalizedLayout.bodySize}pt;line-height:${normalizedLayout.lineSpacing}pt}h1[data-doc-role="title"]{margin:0 0 ${normalizedLayout.lineSpacing}pt;text-align:center;font-family:${fontCss(normalizedLayout.titleFont)};font-size:${normalizedLayout.titleSize}pt;line-height:${Math.max(normalizedLayout.lineSpacing, normalizedLayout.titleSize * 1.2)}pt;font-weight:${normalizedLayout.titleBold ? 700 : 400}}p{margin:0;text-indent:${normalizedLayout.firstLineChars}em}p[data-doc-role="addressee"],p[data-doc-role="signature"],p[data-doc-role="date"]{text-indent:0}p[data-doc-role="signature"]{margin-top:${normalizedLayout.lineSpacing * normalizedLayout.signatureGapLines}pt;text-align:right}p[data-doc-role="date"]{text-align:right}[data-doc-align="left"]{text-align:left}[data-doc-align="center"]{text-align:center}[data-doc-align="right"]{text-align:right}[data-doc-align="justify"]{text-align:justify}${fontRules}[data-doc-size]{line-height:inherit}${[9,10.5,12,14,15,16,18,22,24,26,28,36,42].map((size) => `[data-doc-size="${size}"]{font-size:${size}pt}`).join('')}ul,ol{margin:0;padding-left:2em}</style></head><body>${body}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4;margin:${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm}body{margin:0;color:#111;font-family:${fontCss(normalizedLayout.bodyFont)};font-size:${normalizedLayout.bodySize}pt;line-height:${normalizedLayout.lineSpacing}pt}h1[data-doc-role="title"]{margin:0 0 ${normalizedLayout.lineSpacing}pt;text-align:center;font-family:${fontCss(normalizedLayout.titleFont)};font-size:${normalizedLayout.titleSize}pt;line-height:${Math.max(normalizedLayout.lineSpacing, normalizedLayout.titleSize * 1.2)}pt;font-weight:${normalizedLayout.titleBold ? 700 : 400}}p{margin:0;text-indent:${normalizedLayout.firstLineChars}em}p[data-doc-role="addressee"],p[data-doc-role="signature"],p[data-doc-role="date"]{text-indent:0}p[data-doc-role="signature"]{margin-top:${normalizedLayout.lineSpacing * normalizedLayout.signatureGapLines}pt;text-align:right}p[data-doc-role="date"]{text-align:right}[data-doc-align="left"]{text-align:left}[data-doc-align="center"]{text-align:center}[data-doc-align="right"]{text-align:right}[data-doc-align="justify"]{text-align:justify}${fontRules}[data-doc-size]{line-height:inherit}${[9,10.5,12,14,15,16,18,22,24,26,28,36,42].map((size) => `[data-doc-size="${size}"]{font-size:${size}pt}`).join('')}h1,h2,h3,h4{break-after:avoid}p{orphans:2;widows:2;overflow-wrap:break-word}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:inherit;text-indent:0;margin:8pt 0}th,td{border:1px solid #333;padding:5pt;vertical-align:top;overflow-wrap:anywhere}th p,td p{text-indent:0}thead{display:table-header-group}tr{break-inside:avoid}ul,ol{margin:0;padding-left:2em}</style></head><body>${body}</body></html>`;
 }
 
 class DocumentExportService {
@@ -272,10 +297,39 @@ class DocumentExportService {
   async createPdfBuffer({ document, version }) {
     const window = await this.createPrintWindow({ document, version });
     try {
+      await window.webContents.executeJavaScript?.('document.fonts.ready.then(() => true)');
       return await window.webContents.printToPDF({ printBackground: true, pageSize: 'A4', preferCSSPageSize: true });
     } finally {
       window.destroy();
     }
+  }
+
+  async selectReference() {
+    const selection=await this.dialog.showOpenDialog({title:'选择公文参考资料',properties:['openFile'],filters:[{name:'Word 或文本资料',extensions:['docx','txt','md']}]});
+    if(selection.canceled||!selection.filePaths?.length)return {ok:true,canceled:true};
+    const file=selection.filePaths[0],stat=await fs.stat(file);
+    if(!stat.isFile()||stat.size>20*1024*1024)throw new Error('请选择 20 MB 以内的 Word 或文本文件');
+    const extension=path.extname(file).toLowerCase();if(!['.docx','.txt','.md'].includes(extension))throw new Error('请选择 Word（.docx）或文本文件');
+    let content;
+    if(path.extname(file).toLowerCase()==='.docx'){
+      const zip=new (require('pizzip'))(await fs.readFile(file));
+      const entry=zip.file('word/document.xml');if(entry?._data?.uncompressedSize>5*1024*1024)throw new Error('Word 正文过大，请先精简参考材料');
+      const xml=entry?.asText();if(!xml)throw new Error('Word 文件中没有可读取的正文');
+      content=decodeHtml(xml.replace(/<w:tab\b[^>]*\/>/gu,'\t').replace(/<w:br\b[^>]*\/>/gu,'\n').replace(/<\/w:p>/gu,'\n').replace(/<[^>]*>/gu,''));
+    }else content=await fs.readFile(file,'utf8');
+    if(!String(content).trim())throw new Error('文件中没有可读取文字');
+    return {ok:true,name:path.basename(file),text:String(content).trim().slice(0,30000),truncated:content.length>30000};
+  }
+
+  async preview(value = {}) {
+    let document = { title: String(value.title || '未命名公文'), layout: normalizeDocumentLayout(value.layout) };
+    if (value.documentId) document = { ...(await this.documentDraftingService.getDocument(value.documentId)).document, ...document };
+    const contentHtml = sanitizeDocumentHtml(String(value.contentHtml || '').slice(0, 500000));
+    const version = { contentHtml, contentText: documentTextFromHtml(contentHtml), layoutSnapshot: document.layout };
+    const buffer = await this.createPdfBuffer({document,version});
+    const { PDFDocument } = require('pdf-lib');
+    const pdf = await PDFDocument.load(buffer);
+    return {ok:true,pdfBase64:buffer.toString('base64'),pageCount:pdf.getPageCount()};
   }
 
   async print(value) {

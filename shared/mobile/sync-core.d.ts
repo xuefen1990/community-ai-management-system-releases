@@ -1,0 +1,15 @@
+export function copy<T>(v:T):T;
+export function same(a:any,b:any):boolean;
+export function getPath(v:any,key:string):any;
+export function setPath(v:any,key:string,item:any):void;
+export function mergeChanges(base:any,current:any,changes:any,groups?:string[][]):{changes:any;conflicts:string[]};
+export function allowed(snapshot:any,entity:string,action:string):boolean;
+export function clampAccess(snapshot:any,user:any,ownerId:string,policy:any):any;
+export function valuesOf(record:any,fields:any[]):any;
+export function editFields(snapshot:any,policy:any,entity:string,id?:string,context?:any):any[];
+export function validateChanges(fields:any[],changes:any):void;
+export function makeOperation(snapshot:any,policy:any,entity:string,recordId:string,input:any,operationId:string,previous?:any[]):any;
+export function activeEdits(snapshot:any,edits:any[]):any[];
+export function overlay(snapshot:any,edits:any[],policy:any):any;
+export function inputValue(field:any,value:any):any;
+export function identityFor(value:string):{idCard:string;birthDate:string;gender:string};

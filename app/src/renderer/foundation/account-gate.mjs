@@ -140,14 +140,14 @@ export function installCommunityAccountGate() {
         h('div', { class: 'login-intro-section' }, [h('div', { class: 'intro-content' }, [
           h('div', { class: 'intro-brand' }, [h('img', { src: 'foundation/vendor/community-logo.png', class: 'intro-logo', alt: '' }), h('span', null, "村居AI管理系统")]),
           h('h2', null, "让村居档案与日常工作，更清晰、更省心"),
-          h('p', { class: 'intro-desc' }, '居民档案、土地、资金发放和电子材料集中管理，让查询、协作与办事都有据可查。'),
+          h('p', { class: 'intro-desc' }, (globalThis.CommunityWorkModeUi?.text("居民档案、土地、资金发放和电子材料集中管理，让查询、协作与办事都有据可查。")??"居民档案、土地、资金发放和电子材料集中管理，让查询、协作与办事都有据可查。")),
           h('div', { class: 'intro-features' }, [
             ['户', '居民一户一档', '户籍、家庭关系与居民资料统一归集，快速检索。'], ['田', '土地与资金管理', '地块、承包关系和发放记录清楚可查。'], ['档', '电子档案与 AI 助理', '材料分类归档，辅助查询、拟写和办理。'],
           ].map(([icon, title, text]) => h('div', { class: 'intro-feature-item', key: title }, [h('div', { class: 'feature-icon-wrapper' }, icon), h('div', { class: 'feature-text' }, [h('h4', null, title), h('p', null, text)])]))),
         ])]),
         h('div', { class: `login-form-section is-${mode.value}` }, [h('div', { class: 'login-card' }, [
-          mode.value === 'server' ? h('section', { class: 'auth-panel' }, [heading(runtimeMode.value === 'standalone' ? '连接主电脑' : '服务地址设置', runtimeMode.value === 'standalone' ? '在主电脑的系统设置 → 手机互联中复制完整配对码，粘贴到这里。密码将通过加密通道验证。' : '连接您的村居账号服务器'),
-            input(runtimeMode.value === 'standalone' ? '主电脑完整配对码' : '服务器地址', serverUrl, 'community-login-server', runtimeMode.value === 'standalone' ? 'text' : 'url', 'off', runtimeMode.value === 'standalone' ? '粘贴完整配对码' : '例如 https://example.com'),
+          mode.value === 'server' ? h('section', { class: 'auth-panel' }, [heading(runtimeMode.value === 'standalone' ? '连接主电脑' : '服务地址设置', runtimeMode.value === 'standalone' ? '请在主电脑的「系统设置 → 局域网共享与账号授权」生成电脑配对码。' : '连接您的村居账号服务器'),
+            input(runtimeMode.value === 'standalone' ? '电脑配对码' : '服务器地址', serverUrl, 'community-login-server', runtimeMode.value === 'standalone' ? 'text' : 'url', 'off', runtimeMode.value === 'standalone' ? '粘贴 22 位电脑配对码' : '例如 https://example.com'),
             error.value ? h('p', { role: 'alert' }, error.value) : null,
             h('button', { class: 'login-btn btn btn-primary', disabled: busy.value, onClick: saveServer }, busy.value ? '正在检查…' : '检查连接并保存'),
             runtimeMode.value === 'standalone' ? button('使用本电脑的主账号', async () => { await window.api.setRemoteServerConfig({ useThisComputer: true }); switchMode('login'); }) : null,

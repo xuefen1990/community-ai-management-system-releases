@@ -47,6 +47,8 @@ const REPORT_SECTIONS = ['标题', '基本情况', '主要工作与成效', '存
 const CONTRACT_SECTIONS = ['合同主体', '合同标的', '价款与支付', '履行与验收', '权利义务', '违约责任', '争议解决', '签署'];
 
 const TEMPLATES = Object.freeze([
+  template('report-free', 'report', '自由拟写报告', COMMON_REPORT_FIELDS.map(field => ({...field, required: false})), []),
+  template('contract-free', 'contract', '自由拟写合同', COMMON_CONTRACT_FIELDS.map(field => ({...field, required: false})), []),
   template('report-work', 'report', '工作报告', COMMON_REPORT_FIELDS, REPORT_SECTIONS),
   template('report-work-summary', 'report', '工作总结', COMMON_REPORT_FIELDS, REPORT_SECTIONS),
   template('report-situation', 'report', '情况报告', COMMON_REPORT_FIELDS, ['标题', '事项概况', '具体情况', '处置结果', '下一步安排', '落款']),

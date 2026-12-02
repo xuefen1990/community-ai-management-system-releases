@@ -115,7 +115,9 @@ export function installSidebarFooter({ document, router, shell }) {
     }
     update();
   };
-  const observer = new view.MutationObserver(() => {
+  const observer = new view.MutationObserver(records => {
+    // Changes inside a business panel cannot change the sidebar controls.
+    if (records.length && records.every(record => record.target.closest?.('.app-main'))) return;
     if (scheduled || disposed) return;
     scheduled = true;
     queueMicrotask(() => { scheduled = false; if (!disposed) decorate(); });

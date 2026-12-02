@@ -47,6 +47,91 @@
   function metadataFields(visual = {}) {
     return Array.isArray(visual.metadataFields) ? copy(visual.metadataFields) : copy(defaultMetadataFields);
   }
+  const metadataPlacements = [
+    ['header', '首页顶部'], ['everyHeader', '每页顶部'],
+    ['lastFooter', '末页底部'], ['everyFooter', '每页底部'], ['hidden', '仅填写，不打印'],
+  ];
+  function metadataPlacement(field) {
+    return metadataPlacements.some(([key]) => key === field.placement) ? field.placement
+      : ['approver', 'maker', 'handler'].includes(field.key) ? 'everyFooter' : field.key === 'notes' ? 'hidden' : 'header';
+  }
+  function pageMetadata(visual, region, pageIndex, pageCount) {
+    return metadataFields(visual).filter((field) => {
+      if (field.key === 'period' && visual.showPeriod === false) return false;
+      const place = metadataPlacement(field);
+      return region === 'header' ? place === 'everyHeader' || place === 'header' && (pageIndex === 0 || visual.headingMode === 'every')
+        : place === 'everyFooter' || place === 'lastFooter' && pageIndex === pageCount - 1;
+    });
+  }
+  // Only retain the approved calculation basis, never a live resident population
+  // or a second copy of household identities/cards.
+  function allocationSnapshot(source) {
+    if (!source?.groups?.length) return null;
+    return { projectName: text(source.projectName || source.parcelName), groups: source.groups.map(group => ({
+      id: text(group.id), groupName: text(group.groupName), allocationType: group.allocationType,
+      basisFieldId: group.basisFieldId, basisLabel: group.basisLabel || group.fieldDefinitions?.find(f => f.id === group.basisFieldId)?.label,
+      expectedBasisTotal: group.expectedBasisTotal ?? null, basisTotal: group.basisTotal ?? group.actualBasisTotal ?? null,
+      allocatedAmountCents: group.allocatedAmountCents, referenceUnitPriceCents: group.referenceUnitPriceCents,
+      hasManualAmounts: Boolean(group.hasManualAmounts || group.items?.some(item => item.active !== false && item.manualAmount)),
+      tailDifferenceCents: group.tailDifferenceCents || 0,
+    })) };
+  }
+  function allocationScheme(source, rows = []) {
+    if (!source?.groups?.length) return '';
+    const money = value => (Number(value || 0) / 100).toFixed(2);
+    const quantity = value => Number(value || 0).toFixed(2).replace(/\.00$/u, '');
+    return source.groups.map(group => {
+      const selected = rows.filter(row => text(row.groupName || row.businessGroupName) === text(group.groupName));
+      const project = text(source.projectName || source.parcelName);
+      const feeName = project ? `“${project}”${/承包费|租金/u.test(project) ? '' : '承包费'}` : '承包费';
+      const prefix = `${text(group.groupName)}${feeName}共计${money(group.allocatedAmountCents)}元，`;
+      const basis = group.expectedBasisTotal ?? group.basisTotal;
+      const basisId = group.basisFieldId || group.allocationType;
+      const population = group.allocationType === 'population' && basisId === 'population';
+      const acreage = group.allocationType === 'acreage' && basisId === 'acreage';
+      const manual = group.hasManualAmounts || selected.some(row => row.manualAmount);
+      let line;
+      if (group.allocationType === 'fixed') line = prefix + '按本次核定的逐户金额分配。';
+      else if (!(Number(basis) > 0) || !Number.isFinite(Number(group.referenceUnitPriceCents))) line = prefix + '按本次核定明细分配，计发依据或标准尚待核对。';
+      else if (population || acreage) {
+        const description = population ? `计发人口${quantity(basis)}口人` : `计发面积${quantity(basis)}亩`;
+        line = prefix + `按照全组核定${description}${manual ? '分配' : '平均分配'}，${manual ? '参考标准' : ''}每${population ? '口人' : '亩'}${money(group.referenceUnitPriceCents)}元。`;
+      } else line = prefix + `按照核定${text(group.basisLabel) || '计发依据'}${quantity(basis)}分配，参考单价${money(group.referenceUnitPriceCents)}元。`;
+      if (manual) line += '存在逐户单独调整，以本表明细金额为准。';
+      if (group.tailDifferenceCents) line += `尾差${money(group.tailDifferenceCents)}元按核定明细处理。`;
+      if (selected.length) {
+        const total = selected.reduce((sum,row) => sum + Math.round(Number(row.finalAmount || 0) * 100), 0);
+        if (Number.isFinite(total) && total !== Number(group.allocatedAmountCents)) line += `本表明细合计${money(total)}元，与本组核定总额不同，请核对。`;
+        const actualBasis = selected.reduce((sum,row) => sum + Number(row.quantity || 0), 0);
+        if ((population || acreage) && Number.isFinite(actualBasis) && Math.abs(actualBasis - Number(basis)) > .000001) line += `本表计发依据合计${quantity(actualBasis)}${population ? '口人' : '亩'}，与核定依据不同，请核对。`;
+      }
+      return line;
+    }).join('\n');
+  }
+  function ensureAllocationScheme(draft, source) {
+    const snapshot = allocationSnapshot(source || draft.contractFeeAllocationSnapshot);
+    if (!snapshot) return;
+    draft.contractFeeAllocationSnapshot = snapshot;
+    draft.visualLayout ||= {};
+    if(draft.visualLayout.allocationSchemeEnabled === false)return;
+    const fields = draft.visualLayout.metadataFields ||= metadataFields(draft.visualLayout);
+    draft.metadataValues ||= {};
+    let field = fields.find(f => ['contractFeeAllocation','manual'].includes(f.generator) || text(f.label) === '分配方案');
+    if (!field) {
+      field = {key:'custom:contract-fee-allocation-scheme',label:'分配方案',placement:'lastFooter',multiline:true,generator:'contractFeeAllocation'};
+      fields.push(field);
+    } else if (!text(field.key.startsWith('custom:') ? draft.metadataValues[field.key.slice(7)] : draft[field.key]) && field.generator !== 'manual') {
+      field.generator = 'contractFeeAllocation'; field.multiline = true;
+    }
+    refreshAllocationScheme(draft);
+  }
+  function refreshAllocationScheme(draft) {
+    for (const field of draft.visualLayout?.metadataFields || []) if (field.generator === 'contractFeeAllocation') {
+      const content = allocationScheme(draft.contractFeeAllocationSnapshot,draft.rows);
+      if (field.key.startsWith('custom:')) (draft.metadataValues ||= {})[field.key.slice(7)] = content;
+      else draft[field.key] = content;
+    }
+  }
   function totalLabels(pageCount, pageIndex) {
     return pageCount <= 1 ? ['合计'] : pageIndex === pageCount - 1 ? ['本页小计', '总合计'] : ['本页小计'];
   }
@@ -83,10 +168,10 @@
     row.manualAmount = Boolean(item.manualAmount || item.adjustmentReason);
     return row;
   }
-  function residentValue(person, key, model) {
+  function residentValue(person, key, model, business) {
     if (['name', '姓名'].includes(key)) return model.personName(person);
     if (['group', 'groupName', '组别', "居民组", '村民组'].includes(key)) return model.personGroup(person);
-    if (['bankCard', 'cardNumber', '银行卡', '银行卡号'].includes(key)) return model.defaultBankCard(person);
+    if (['bankCard', 'cardNumber', '银行卡', '银行卡号'].includes(key)) return model.defaultBankCard(person,business);
     if (['idCard', 'id_card', '身份证', '身份证号'].includes(key)) return text(person.id_card || person.idCard);
     if (['phone', 'mobile', '手机号', '联系电话'].includes(key)) return text(person.phone || person.mobile || person.contact_phone).replace(/^undefined$/u, '');
     return typeof person[key] === 'object' ? '' : text(person[key]);
@@ -98,8 +183,10 @@
     return { matches: matches.slice(0, limit), exact, total: matches.length };
   }
   function link(row, person, template, model) {
-    const result = { ...copy(row), personId: model.personId(person), name: model.personName(person), groupName: model.personGroup(person), idCard: residentValue(person, 'idCard', model), phone: residentValue(person, 'phone', model), bankCard: model.normalizeBankCard(row.bankCard) || model.defaultBankCard(person), bankName: text(row.bankName || person.bankName || person.bank), customData: { ...row.customData } };
-    for (const c of template.columns || []) if (c.source === 'resident') result.customData[c.label] = residentValue(person, c.residentField || c.key, model);
+    const business={...template,templateKey:template.workbenchKind||template.key};
+    const account=model.paymentAccountPolicy?.select(person,business);
+    const result = { ...copy(row), personId: model.personId(person), name: model.personName(person), groupName: text(row.groupName)||model.personGroup(person), idCard: residentValue(person, 'idCard', model), phone: residentValue(person, 'phone', model), bankCard: model.normalizeBankCard(row.bankCard) || model.defaultBankCard(person,business), bankName: text(row.bankName || account?.account?.bankName), customData: { ...row.customData } };
+    for (const c of template.columns || []) if (c.source === 'resident') result.customData[c.label] = residentValue(person, c.residentField || c.key, model,business);
     return result;
   }
   function unlink(row, template) {
@@ -155,7 +242,9 @@
       return row;
     });
   }
+  const residentIndexes=new WeakMap();
   function matchResident(row, people, model) {
+    if(model.residentIdentityPolicy){if(!residentIndexes.has(people))residentIndexes.set(people,model.residentIdentityPolicy.resolver(people,model.personId));return residentIndexes.get(people).match(row).person||null;}
     const sameName = people.filter((person) => model.personName(person) === text(row.name));
     if (!sameName.length) return null;
     const idCard = text(row.idCard || row.id_card).toUpperCase();
@@ -175,6 +264,8 @@
     const card = text(row.bankCard) ? model.normalizeBankCard(row.bankCard) : '';
     const idCard = text(row.idCard || row.id_card).toUpperCase();
     if (!name || (!card && !idCard)) return null;
+    const accountOwners = idCard || !card ? [] : people.filter(person => model.personName(person) === name
+      && model.bankAccounts(person).some(account => model.normalizeBankCard(account.cardNumber) === card));
     const matches = new Map();
     for (const batch of history || []) {
       if (batch.isTest || batch.recycleInfo || text(batch.id) === text(excludeBatchId) || text(batch.templateKey) !== text(templateKey)) continue;
@@ -188,13 +279,15 @@
         if (text(row.groupName) && model.personGroup(person) && text(row.groupName) !== model.personGroup(person)) continue;
         if (idCard) {
           if (text(person.id_card || person.idCard).toUpperCase() !== idCard) continue;
-        } else if (model.normalizeBankCard(item.bankCard) !== card) continue;
+        } else if (model.normalizeBankCard(item.bankCard) !== card || accountOwners.length && !accountOwners.includes(person)) continue;
+        if (model.residentIdentityPolicy && !matchResident({ ...row, personId: model.personId(person) }, people, model)) continue;
         matches.set(model.personId(person), person);
       }
     }
     return matches.size === 1 ? [...matches.values()][0] : null;
   }
   function build(draft, previous, template, people, model, { strict = false } = {}) {
+    draft = copy(draft); refreshAllocationScheme(draft);
     const key = template.workbenchKind || draft.templateKey;
     const rule = draft.visualLayout?.calculation;
     const rows = draft.rows.map((r) => rule ? recalculate(r, key, model, rule) : r).filter((r) => ['name','personId','bankCard','finalAmount','quantity','unitPrice','workItem','remark'].some((k) => text(r[k])) || Object.values(r.customData || {}).some((v) => text(v)));
@@ -208,11 +301,20 @@
       const next = model.createTemplateDisbursementBatch({ ...draft, templateKey: configured ? 'configured_workbench' : key, templateId: draft.templateId || template.id || (configured ? key : ''), templateSnapshot: template, items }, { personnel: people, id: draft.id });
       // Preserve explicit blank cards and stable row ids; the legacy normalizer otherwise restores a default card.
       next.items.forEach((r, i) => { r.bankCard = model.normalizeBankCard(rows[i].bankCard); r.id = rows[i].id || r.id; r.originalAmount = rows[i].originalAmount; r.groupName = text(rows[i].groupName); if (configured) r.deductionsCents = model.amountToCents(rows[i].deductions || 0); });
-      return { ...previous, ...next, templateKey: draft.templateKey, createdAt: previous?.createdAt || next.createdAt, visualLayout: layout(draft.visualLayout), metadataValues: copy(draft.metadataValues || {}), workbenchDraft: { ...copy(draft), ready: true }, residentSyncDecisions: {} };
+      return { ...previous, ...next, templateKey: draft.templateKey, createdAt: previous?.createdAt || next.createdAt, visualLayout: layout(draft.visualLayout), metadataValues: copy(draft.metadataValues || {}), ...(draft.contractFeeAllocationSnapshot ? {contractFeeAllocationSnapshot:copy(draft.contractFeeAllocationSnapshot)} : {}), workbenchDraft: { ...copy(draft), ready: true }, residentSyncDecisions: {} };
     } catch (error) {
       if (strict) throw error;
       return { ...previous, ...copy(draft), items: [], status: 'draft', templateSnapshot: copy(template), visualLayout: layout(draft.visualLayout), workbenchDraft: { ...copy(draft), ready: false, error: error.message }, createdAt: previous?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(), signers: { approver: draft.approver, maker: draft.maker, handler: draft.handler } };
     }
+  }
+  // Apply authoritative association fields only to rows whose identity has not
+  // been edited while a save was in flight. Never replace newer user input.
+  function acceptSavedRows(rows, captured, saved){
+    return rows.map(row=>{
+      const before=captured.find(r=>r.id===row.id),actual=saved.find(r=>r.id===row.id);
+      if(!before||!actual||['personId','name','householderName','householdId','groupName','idCard','bankCard'].some(k=>text(before[k])!==text(row[k])))return row;
+      const next={...row};for(const key of ['personId','recipientKind','residentSnapshot','paymentAttempts'])if(actual[key]!==undefined)next[key]=copy(actual[key]);return next;
+    });
   }
   function paginate(heights, available, limit = 50) {
     const pages = []; let current = [], used = 0;
@@ -224,5 +326,5 @@
     if (current.length || !pages.length) pages.push(current);
     return pages;
   }
-  return Object.freeze({ copy, text, clamp, fonts, esc, style, layout, cssStyle, columns, printColumns, metadataFields, totalLabels, totalCells, value, assign, bulk, rawItem, candidates, residentValue, link, unlink, matchResident, matchConfirmedResident, recalculate, reuse, build, paginate });
+  return Object.freeze({ copy, text, clamp, fonts, esc, style, layout, cssStyle, columns, printColumns, metadataFields, metadataPlacements, metadataPlacement, pageMetadata, allocationSnapshot, allocationScheme, ensureAllocationScheme, refreshAllocationScheme, totalLabels, totalCells, value, assign, bulk, rawItem, candidates, residentValue, link, unlink, matchResident, matchConfirmedResident, recalculate, reuse, build, acceptSavedRows, paginate });
 });

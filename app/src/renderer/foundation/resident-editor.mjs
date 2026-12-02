@@ -3,16 +3,51 @@ import { toIpcData } from './ipc-data.mjs';
 
 const tabs = [['accounts','收款账户'],['custom','扩展资料'],['payments','费用发放记录'],['operations','操作记录'],['sources','来源与更正记录']];
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+let profileAssets;
+let loadProfileAssets;
+export function loadResidentProfileAssets(){return loadProfileAssets?.()||Promise.reject(new Error('居民资料组件尚未就绪'));}
 export function installResidentEditor(loadScript) {
+  loadProfileAssets=()=>profileAssets||=loadScript('../shared/chinese-identity-card.js').then(()=>loadScript('../shared/resident-policy.generated.js')).then(()=>loadScript('../shared/resident-location.js')).then(()=>loadScript('../shared/contract-fee-model.js')).then(()=>loadScript('../shared/resident-record-presentation.js')).then(()=>loadScript('js/resident-subsidy-profile.js')).catch(error=>{profileAssets=null;throw error;});
   window.communityCreateResidentEditor = options => {
     const { person, form, active, scroll, navigate, emit } = options;
     const saving = ref(false), identityEditing = ref(false), dialogs = useDialogStore();
     let initialPerson, initialDefinitions;
     let draft, snapshot, originalForm = JSON.stringify(form), touched = false, mounted = false, disposed = false;
-    let root, sidebar, errorBox, pendingClose = false, saved = false;
+    let root, sidebar, errorBox, pendingClose = false, saved = false, sectionMode = false;
+    let locationRoot; const locationTouched = new Set();
+    async function installLocationFields() {
+      await loadResidentProfileAssets();
+      for(let attempt=0;attempt<80&&!document.getElementById('sec_basic');attempt++)await new Promise(resolve=>setTimeout(resolve,20));
+      if(disposed||!document.getElementById('sec_basic'))return;
+      locationRoot=document.createElement('section');locationRoot.className='resident-location-fields';
+      const title=document.createElement('h4');title.className='section-title';title.textContent='户籍与居住归属';locationRoot.appendChild(title);
+      const initial=initialPerson||person||{};
+      for(const [key,label] of [['registeredGroup','户籍所属组'],['residentialCommunity','居住小区']]){
+        const holder=document.createElement('label');holder.textContent=label;
+        const input=document.createElement('input');input.dataset.residentLocationField=key;input.setAttribute('aria-label',label);input.value=String(initial[key]||initial[key==='registeredGroup'?'registered_group':'residential_community']||'');input.placeholder=key==='registeredGroup'?'例如：东一组':'例如：运河雅居';
+        input.addEventListener('input',()=>{touched=true;locationTouched.add(key);});holder.appendChild(input);locationRoot.appendChild(holder);
+      }
+      const legacy=String(initial.village_group||initial.villageGroupName||'').trim();
+      const hint=document.createElement('p');hint.className='text-secondary';hint.textContent=legacy?`原有分组“${legacy}”保留，${window.ResidentLocation.suggestion(legacy)}。确认后可填写上方字段；补贴、承包费的办理归属单独保存在业务台账。`:'户籍组与居住小区分别登记；本次补贴或承包费归属保存在业务台账。';locationRoot.appendChild(hint);
+      document.getElementById('sec_basic').appendChild(locationRoot);
+    }
+    function selectSection(id='sec_basic') {
+      if(!scroll.value||!root)return;
+      active.value=id;
+      const extra=tabs.some(([key])=>id===`sec_${key}`);
+      for(const section of scroll.value.children) {
+        const visible=section===errorBox|| (section===root?extra:section.id===id||(id==='sec_tags'&&section.id.startsWith('subform_')));
+        section.classList.toggle('community-editor-section-hidden',!visible);
+      }
+      for(const section of root.querySelectorAll(':scope > .form-section-block'))section.classList.toggle('community-editor-section-hidden',section.id!==(id==='sec_custom'?'sec_accounts':id));
+      const accountHost=root.querySelector('[data-editor-content="accounts"]');
+      for(const [index,section] of [...(accountHost?.querySelectorAll(':scope > .resident-profile-section')||[])].entries())section.classList.toggle('community-editor-section-hidden',index!==(id==='sec_custom'?1:0));
+      scroll.value.dataset.editorSection=id;
+      scroll.value.scrollTop=0;syncNav();
+    }
     const ready = person ? Promise.all([
       window.api.businessRequest({path:`/api/v3/people/editor?id=${encodeURIComponent(person.id)}`}).then(result=>{if(!result.ok)throw new Error(result.error.message);return result.data;}),
-      loadScript('../shared/chinese-identity-card.js').then(()=>loadScript('../shared/contract-fee-model.js')).then(()=>loadScript('../shared/resident-record-presentation.js')).then(()=>loadScript('js/resident-subsidy-profile.js')),
+      loadResidentProfileAssets(),
     ]).then(([data])=>{snapshot=data; initialPerson=structuredClone(data.person);initialDefinitions=structuredClone(data.customFields); if(data.version!==person.version)throw new Error('居民资料已更新，请关闭窗口并刷新后编辑');return data;}) : Promise.resolve();
     ready.catch(()=>{});
     function showError(error) { if(errorBox){errorBox.hidden=false;errorBox.textContent=error.message||String(error);} else dialogs.notify({type:'error',message:error.message||String(error)}); }
@@ -52,6 +87,7 @@ export function installResidentEditor(loadScript) {
         host.querySelectorAll('[data-resident-save-account-edit]').forEach(button=>button.textContent='完成账户编辑');
       }
       host.querySelectorAll('.resident-profile-section > .cf-section-head h4').forEach(heading=>heading.classList.add('section-title'));
+      if(sectionMode)selectSection(active.value);
     }
     const handleInput = event => {
       touched = true;
@@ -63,14 +99,15 @@ export function installResidentEditor(loadScript) {
     const syncNav = () => { sidebar?.querySelectorAll('[data-editor-nav]').forEach(button=>button.classList.toggle('active',button.dataset.editorNav===active.value)); };
     onMounted(async()=>{
       mounted=true;
-      if(!person)return;
+      if(!person){await installLocationFields().catch(showError);return;}
       await ready.catch(error=>{showError(error);});
+      await installLocationFields().catch(showError);
       for(let attempt=0;attempt<100&&!document.querySelector('#foundation-resident-extra-root');attempt++)await new Promise(resolve=>setTimeout(resolve,20));
       if(disposed)return;
       sidebar=document.querySelector('[data-testid="person-form-sidebar"]');
       root=document.querySelector('#foundation-resident-extra-root');
       if(!root||!scroll.value){showError(new Error('编辑窗口未就绪，请重新打开'));return;}
-      errorBox=document.createElement('div');errorBox.className='resident-editor-error';errorBox.hidden=true;root.appendChild(errorBox);
+      errorBox=document.createElement('div');errorBox.className='resident-editor-error';errorBox.hidden=true;scroll.value.prepend(errorBox);
       scroll.value.appendChild(root);
       try {
         await ready;if(disposed)return;
@@ -85,14 +122,15 @@ export function installResidentEditor(loadScript) {
           const section=document.createElement('section');section.id=`sec_${key}`;section.className='form-section-block';
           const heading=document.createElement('h4');heading.className='section-title';heading.textContent=label;
           const content=document.createElement('div');content.dataset.editorContent=key;content.className='resident-profile-body';
-          if(key!=='accounts')section.appendChild(heading);section.appendChild(content);root.appendChild(section);render(key);
+          if(['operations','sources'].includes(key))section.appendChild(heading);section.appendChild(content);root.appendChild(section);render(key);
         }
-        root.addEventListener('input',handleInput);root.addEventListener('change',handleInput);scroll.value.addEventListener('scroll',syncNav);
+        root.addEventListener('input',handleInput);root.addEventListener('change',handleInput);
+        sectionMode=true;root.closest('.person-form-el-dialog')?.classList.add('community-editor-tabs');selectSection('sec_basic');
         if(window.communityResidentInitialSection?.id===person.id){const section=window.communityResidentInitialSection.section;window.communityResidentInitialSection=null;requestAnimationFrame(()=>{navigate(section);syncNav();});}
       }catch(error){showError(error);}
     });
-    onBeforeUnmount(()=>{disposed=true;draft?.dispose();scroll.value?.removeEventListener('scroll',syncNav);root?.remove();sidebar?.querySelectorAll('[data-editor-nav]').forEach(button=>button.remove());if(person)window.dispatchEvent(new CustomEvent('community-resident-editor-closed',{detail:{id:person.id,saved}}));});
-    return { saving, identityEditing, beginIdentityCorrection, async handle(event,payload) {
+    onBeforeUnmount(()=>{disposed=true;locationRoot?.remove();draft?.dispose();scroll.value?.removeEventListener('scroll',syncNav);root?.remove();sidebar?.querySelectorAll('[data-editor-nav]').forEach(button=>button.remove());if(person)window.dispatchEvent(new CustomEvent('community-resident-editor-closed',{detail:{id:person.id,saved}}));});
+    return { saving, identityEditing, beginIdentityCorrection, get sectionMode(){return sectionMode;},selectSection, async handle(event,payload) {
       if(event==='close') {
         if(saving.value||pendingClose)return;
         pendingClose=true;
@@ -103,6 +141,7 @@ export function installResidentEditor(loadScript) {
         }finally{pendingClose=false;}
         return;
       }
+      if(event==='save'&&locationTouched.size){payload ||= {};payload.fields ||= {};for(const input of locationRoot?.querySelectorAll('[data-resident-location-field]')||[])if(locationTouched.has(input.dataset.residentLocationField))payload.fields[input.dataset.residentLocationField]=input.value.trim();}
       if(event!=='save'||!person){emit(event,payload);return;}
       if(saving.value)return;saving.value=true;
       try {
@@ -126,7 +165,7 @@ export function installResidentEditor(loadScript) {
         const response=await window.api.businessRequest({method:'PATCH',path:'/api/v3/people/editor',body});
         if(!response.ok)throw new Error(response.error.message);
         saved=true;
-        emit('close');dialogs.notify({type:'success',message:identityChanged?'身份证号已更正，居民关联资料保持不变':'居民资料与收款账户已保存'});
+        emit('close');dialogs.notify({type:'success',message:identityChanged?(globalThis.CommunityWorkModeUi?.text("身份证号已更正，居民关联资料保持不变")??"身份证号已更正，居民关联资料保持不变"):(globalThis.CommunityWorkModeUi?.text("居民资料与收款账户已保存")??"居民资料与收款账户已保存")});
         await usePersonnelStore().load({force:true});
       }catch(error){showError(error);}finally{saving.value=false;}
     } };

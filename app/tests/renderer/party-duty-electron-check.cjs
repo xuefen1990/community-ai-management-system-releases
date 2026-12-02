@@ -29,7 +29,7 @@ app.whenReady().then(async () => {
     ipcMain.handle('get-ai-assistant-conversation', async () => ({ messages: [] }));
     window = new BrowserWindow({ show: false, width: 1600, height: 1000, webPreferences: { backgroundThrottling: false, sandbox: false, contextIsolation: true, preload: path.resolve(__dirname, '../../src/preload/index.js') } });
     const rendererErrors = [];
-    window.webContents.on('console-message', (_event, level, message) => { if (level >= 3) rendererErrors.push(message); });
+    window.webContents.on('console-message', (_event, level, message) => { if (level >= 3) { rendererErrors.push(message); console.error('RENDERER', message); } });
     const downloads = [];
     window.webContents.session.on('will-download', (_event, item) => { const target = path.join(root, item.getFilename()); item.setSavePath(target); item.once('done', (_event, state) => { if (state === 'completed') downloads.push(target); }); });
     await window.loadFile(path.resolve(__dirname, '../../src/renderer/foundation/index.html'));
@@ -45,8 +45,21 @@ app.whenReady().then(async () => {
       const {foundation}=await import(new URL('./bootstrap.mjs',location.href).href);await foundation.router.push('/party');
       await qa.wait(()=>document.querySelector('[data-testid="party-member-table"]')?.textContent.includes('合成党员'),'党员');
       for(const title of ['党员队伍全貌','入党后备力量','年度组织生活','当年党费收缴率'])if(!document.querySelector('main').textContent.includes(title))throw Error('缺少统计 '+title);
+      qa.input('[data-testid="search-party-input"]','不存在的合成人员');await qa.pause(80);
+      if(document.querySelector('[data-testid="party-member-table"]').textContent.includes('合成党员'))throw Error('名册搜索未生效');
+      qa.input('[data-testid="search-party-input"]','合成党员');await qa.wait(()=>document.querySelector('[data-testid="party-member-table"]').textContent.includes('合成党员'),'搜索恢复');
+      qa.input('[data-testid="search-party-input"]','');qa.click('[data-testid="party-action-menu-trigger"]');await qa.wait(()=>document.querySelector('[data-testid="action-manage-branches"]'),'操作菜单');qa.click('[data-testid="action-manage-branches"]');
+      await qa.wait(()=>document.querySelector('[data-testid="party-branch-manager-modal"]'),'支部管理');
+      qa.input('input[placeholder^="输入党支部名称"]','合成第二支部');
+      document.querySelector('[data-testid="party-branch-manager-modal"] .el-button--primary').click();
+      await qa.wait(()=>document.querySelector('[data-testid="party-branch-manager-modal"]').textContent.includes('合成第二支部'),'新增支部');
+      if(!(await qa.api('/party/branches')).items.some(row=>row.name==='合成第二支部'))throw Error('支部未保存');
+      qa.button('关闭',document.querySelector('[data-testid="party-branch-manager-modal"]'));await qa.pause(100);
+      qa.click('[data-testid="edit-party-member-member1"]');await qa.wait(()=>document.querySelector('.person-form-el-dialog'),'沿用居民编辑');qa.button('取消',document.querySelector('.person-form-el-dialog'));await qa.pause(50);
       qa.click('[data-testid="subtab-party-dues"]');await qa.wait(()=>document.querySelector('[data-testid="party-dues-table"]'),'党费台账');
-      return {buttons:[...document.querySelectorAll('main button')].map(b=>b.textContent.trim())};
+      await qa.pause(100);
+      const nav=[...document.querySelectorAll('[data-testid="party-sub-tab-nav"] button')].map(b=>({text:b.textContent,cls:b.className,color:getComputedStyle(b).color,bg:getComputedStyle(b).backgroundColor}));
+      return {branchCreate:true,search:true,nav,buttons:[...document.querySelectorAll('main button')].map(b=>b.textContent.trim())};
     })()`);
     console.log('PARTY-DUES', JSON.stringify(party));
     await fs.writeFile(path.join(root, 'party.png'), (await window.webContents.capturePage()).toPNG());
@@ -77,6 +90,12 @@ app.whenReady().then(async () => {
       qa.input('[data-testid="meeting-title-input"]','合成会议签到');qa.click('[data-testid="meeting-save-btn"]');
       await qa.wait(()=>!document.querySelector('[data-testid="party-meeting-modal"]'),'保存会议');
       const rows=await qa.api('/party/meetings');if(rows.items[0]?.title!=='合成会议签到'||rows.items[0]?.attendees.length!==1)throw Error('签到未保存');
+      const meetingId=rows.items[0].id;qa.click('[data-testid="btn-edit-meeting-'+meetingId+'"]');await qa.wait(()=>document.querySelector('[data-testid="party-meeting-modal"]'),'编辑考勤');
+      qa.click('[data-testid="remove-attendee-0"]');qa.click('[data-testid="meeting-save-btn"]');await qa.wait(()=>!document.querySelector('[data-testid="party-meeting-modal"]'),'请假保存');await qa.pause(100);
+      const changed=(await qa.api('/party/meetings')).items[0];if(changed.attendees[0]?.partyMemberId!=='member1'||changed.attendees[0]?.attendanceStatus!=='请假')throw Error('历史党员ID或请假状态丢失');
+      qa.click('[data-testid="btn-edit-meeting-'+meetingId+'"]');await qa.wait(()=>document.querySelector('[data-testid="party-meeting-modal"]'),'二次编辑考勤');
+      if(!document.querySelector('[data-testid="party-meeting-modal"]').textContent.includes('合成党员'))throw Error('再次打开丢失考勤人员');
+      qa.click('[data-testid="btn-mark-all-attended"]');qa.click('[data-testid="meeting-save-btn"]');await qa.wait(()=>!document.querySelector('[data-testid="party-meeting-modal"]'),'恢复到会');
       qa.click('[data-testid="btn-header-add-external"]');await qa.wait(()=>document.querySelector('[data-testid="party-external-member-modal"]'),'流动党员');qa.input('input[placeholder="输入党员姓名"]','合成流动党员');qa.button('保存党员信息');await qa.wait(()=>!document.querySelector('[data-testid="party-external-member-modal"]'),'保存流动党员');
       if(!(await qa.api('/party/members')).items.some(row=>row.name==='合成流动党员'))throw Error('新增流动党员未保存');
       qa.click('[data-testid="subtab-party-dev"]');await qa.pause(100);qa.click('[data-testid="btn-add-activist"]');await qa.wait(()=>document.querySelector('[data-testid="party-activist-modal"]'),'积极分子');
@@ -87,6 +106,35 @@ app.whenReady().then(async () => {
       return {meeting:true,peopleButtons:[...document.querySelectorAll('main button')].map(b=>b.textContent.trim())};
     })()`);
     console.log('MEETING-SAVE', JSON.stringify(meetings));
+    failNextWrite = true;
+    await window.webContents.executeJavaScript(`(async()=>{
+      const {foundation}=await import(new URL('./bootstrap.mjs',location.href).href);await foundation.router.push('/party');
+      await qa.wait(()=>document.querySelector('[data-testid="party-member-table"]')?.textContent.includes('合成党员'),'返回名册');
+      qa.click('[data-testid="subtab-party-dev"]');await qa.wait(()=>document.querySelector('[data-testid^="advance-activist-"]'),'发展阶段');
+      qa.click('[data-testid^="advance-activist-"]');await qa.wait(()=>document.body.textContent.includes('合成保存失败'),'阶段失败提示');
+      if((await qa.api('/party/members')).items.find(r=>r.name==='合成后备人员').stage!=='积极分子')throw Error('阶段失败仍修改');
+    })()`);
+    await window.webContents.executeJavaScript(`(async()=>{
+      qa.click('[data-testid^="advance-activist-"]');
+      await qa.wait(()=>document.querySelector('[data-testid^="activist-card-"]')?.textContent.includes('发展对象'),'阶段更新');
+      const member=(await qa.api('/party/members')).items.find(r=>r.name==='合成后备人员');if(member.stage!=='发展对象')throw Error('发展阶段未保存');
+      const person=(await qa.api('/party/context/people')).items.find(r=>r.name==='合成后备人员');if(person.party_info?.stage!=='发展对象')throw Error('居民党内资料未同步');
+    })()`);
+    await fs.writeFile(path.join(root,'development.png'),(await window.webContents.capturePage()).toPNG());
+    await window.webContents.executeJavaScript(`(async()=>{
+      qa.click('[data-testid="subtab-party-list"]');await qa.pause(100);qa.click('[data-testid="stats-expand-toggle"]');await qa.pause(100);
+    })()`);
+    await window.webContents.executeJavaScript(`document.querySelectorAll('.el-message').forEach(message=>message.remove());`);
+    await fs.writeFile(path.join(root,'roster.png'),(await window.webContents.capturePage()).toPNG());
+    window.setSize(1000,800);await new Promise(resolve=>setTimeout(resolve,150));
+    console.log('PARTY-SMALL',await window.webContents.executeJavaScript(`JSON.stringify([...document.querySelectorAll('.header-top-row[data-v-cc5d17c0] > *')].map(e=>({class:e.className,rect:e.getBoundingClientRect().toJSON(),style:{position:getComputedStyle(e).position,width:getComputedStyle(e).width,flex:getComputedStyle(e).flex}})))`));
+    await window.webContents.executeJavaScript(`{const title=document.querySelector('.header-info[data-v-cc5d17c0]').getBoundingClientRect(),actions=document.querySelector('.header-actions[data-v-cc5d17c0]').getBoundingClientRect();if(title.bottom>actions.top)throw Error('窄窗口标题与按钮重叠');}`);
+    await fs.writeFile(path.join(root,'roster-small.png'),(await window.webContents.capturePage()).toPNG());
+    window.setSize(1600,1000);
+    await window.webContents.executeJavaScript(`(async()=>{
+      const {foundation}=await import(new URL('./bootstrap.mjs',location.href).href);await foundation.router.push('/village-duty');
+      await qa.wait(()=>document.querySelector('[data-testid="btn-bulk-schedule"]'),'回到值班');await qa.pause(200);
+    })()`);
     const duty = await window.webContents.executeJavaScript(`(async()=>{
       qa.button('合成值班员');await qa.wait(()=>document.querySelector('main').textContent.includes('已安排值班')&&document.querySelector('main').textContent.includes('移除'),'点击排班');
       const first=await qa.api('/duty/plans');if(!first.items.some(plan=>plan.days.some(day=>day.assignments.some(row=>row.nameSnapshot==='合成值班员'))))throw Error('点击排班未保存');
@@ -116,7 +164,7 @@ app.whenReady().then(async () => {
     assert.deepEqual(rendererErrors, [], 'Renderer errors');
     const database = await store.read();
     assert.equal(database.partyDues.length, 12); assert.equal(database.partyMeetings.length, 1);
-    const result = { ok: true, saveFailureRetained: failure, memberCreate: true, activistCreate: true, workRecord: true, taskCreate: true, staffCreate: true, batchDues: true, dues: dues.months, meetings: 1, ...duty, exports: downloads.map(file => path.basename(file)), screenshots: root };
+    const result = { ok: true, branchCreate: party.branchCreate, rosterSearch: party.search, residentEditor: true, developmentFailureRetained: true, developmentAdvance: true, meetingRoundTrip: true, narrowHeader: true, saveFailureRetained: failure, memberCreate: true, activistCreate: true, workRecord: true, taskCreate: true, staffCreate: true, batchDues: true, dues: dues.months, meetings: 1, ...duty, exports: downloads.map(file => path.basename(file)), screenshots: root };
     await fs.writeFile(path.join(root, 'result.json'), JSON.stringify(result, null, 2)); console.log(JSON.stringify(result));
     clearTimeout(timer); window.destroy(); app.exit(0);
   } catch (error) {

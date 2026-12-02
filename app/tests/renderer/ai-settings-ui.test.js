@@ -124,7 +124,7 @@ test('AI 悬浮窗分隔顶部、滚动消息区和紧凑输入区', async () =>
   assert.match(floating, /ai-assistant-title-row/u);
   assert.match(floating, /ai-assistant-header-actions/u);
   assert.match(floating, /ai-assistant-shortcuts/u);
-  assert.match(floating, /await tokenStatus\?\.refresh\(\)/u, 'AI 助理首次打开时读取账户共享余量');
+  assert.match(floating, /then\(\(\)=>tokenStatus\?\.refresh\(\)\)/u, '共享余量在后台读取，不阻塞 AI 助理入口');
   assert.match(floating, /data-ai-token-status/u);
   assert.match(styles, /\.foundation-floating-assistant \.ai-drawer-header[^}]*height:auto/u);
   assert.match(styles, /\.foundation-floating-assistant \.foundation-assistant-chat[^}]*min-height:0/u);

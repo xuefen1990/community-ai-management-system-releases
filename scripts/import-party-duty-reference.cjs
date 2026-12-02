@@ -28,7 +28,7 @@ const useReferenceRoute = () => router.currentRoute.value;
 const { ${Object.entries(manifest.bindings).filter(([, value]) => !local.has(value)).map(([name, value]) => `${value}: ${name}`).join(', ')} } = bindings;
 ${Object.entries(manifest.bindings).filter(([, value]) => local.has(value)).map(([name, value]) => `const ${name} = ${value};`).join('\n')}
 ${manifest.nodes.map(node => (node.type === 'VariableDeclarator' ? `${node.kind || 'const'} ` : '') + adaptNode(node.name, source.slice(node.start, node.end)) + ';').join('\n')}
-export { gst as PartyView286, W0t as DutyView286 };
+export { gst as PartyView286, W0t as DutyView286, bo, H0 };
 `;
 fs.writeFileSync(path.join(vendor, 'party-duty-286.mjs'), renameCodeLiterals(moduleSource));
 console.log('已生成党员管理和村务值班模块；保留已核对的作用域样式。');

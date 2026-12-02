@@ -1,0 +1,32 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { LanWorkspaceService } = require('../../src/main/lan-workspace-service');
+const M = require('../../src/shared/funds-finance-links');
+const ref = { collection: 'disbursementBatches', batchId: 'batch' };
+test('局域网主机提交同样阻止超额关联，子账号看不到或写不入财务关联', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'community-funds-finance-lan-'));
+  const profiles = { owner: { id: 'owner', mainAccountId: 'owner', role: 'main_account', isActive: true }, member: { id: 'member', mainAccountId: 'owner', role: 'member', isActive: true, permissions: { funds: ['view', 'update'], finance: ['view', 'update'] } } };
+  const service = new LanWorkspaceService({ userDataPath: directory, port: 0, host: '127.0.0.1', discovery: false, fetchImpl: async (url, options) => ({ ok: true, status: 200, json: async () => url.endsWith('/api/auth/entitlement') ? { valid: true, plan: 'permanent' } : { user: profiles[options.headers.Authorization.replace('Bearer ', '')] } }) });
+  t.after(async () => { await service.stop(); await fs.rm(directory, { recursive: true, force: true }); });
+  await service.initialize({ ownerId: 'owner', cloudBaseUrl: 'https://account.example.com', data: { settings: {}, personnel: [], disbursementBatches: [{ id: 'batch', status: 'completed', items: [{ id: 'a', amountCents: 10000 }] }], finances: [{ id: 'one', type: 'expense', amount: 100 }, { id: 'two', type: 'expense', amount: 100 }] } });
+  const send = (method = 'GET', token = 'owner', value) => new Promise((resolve, reject) => {
+    const request = http.request({ hostname: '127.0.0.1', port: service.info().port, method, path: '/api/unit/workspace/data', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } }, response => { let body = ''; response.setEncoding('utf8'); response.on('data', chunk => { body += chunk; }); response.on('end', () => resolve({ status: response.statusCode, data: JSON.parse(body) })); });
+    request.on('error', reject); request.end(value ? JSON.stringify(value) : undefined);
+  });
+  const read = (await send()).data, a = structuredClone(read.data), b = structuredClone(read.data);
+  M.setLink(a, ref, 'one', 8000, '已核对第一笔'); M.setLink(b, ref, 'two', 5000, '另一页面核对');
+  assert.equal((await send('PUT', 'owner', { version: read.version, data: a })).status, 200);
+  const latest = (await send()).data; latest.data.finances[1] = b.finances[1];
+  const invalid = await send('PUT', 'owner', { version: latest.version, data: latest.data });
+  assert.equal(invalid.status, 409); assert.match(invalid.data.error, /其他流水分配/);
+  const member = (await send('GET', 'member')).data;
+  assert.equal(member.data.finances, undefined); assert.equal(member.data.disbursementBatches[0].id, 'batch');
+  const forged = structuredClone(a.finances); forged[0].fundsReconciliation.links[0].amountCents = 9000;
+  assert.equal((await send('PUT', 'member', { version: member.version, data: { finances: forged } })).status, 403);
+  assert.equal(M.summary((await service.readWorkspace()).data, ref).allocatedCents, 8000);
+});

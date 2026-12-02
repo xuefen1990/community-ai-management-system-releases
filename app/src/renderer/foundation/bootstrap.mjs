@@ -1,7 +1,11 @@
+import {installPageHeaders} from './page-headers.mjs';
+import {installReference300} from './reference300.mjs';
+import {useReferencePeopleStore} from './vendor/reference300.mjs';
 import { installSidebarFooter } from './sidebar-footer.mjs';
 import {installResidentBulkDelete} from './resident-bulk-delete.mjs';
 import {installResidentImportReview} from './resident-import-review.mjs';
-import { app, router, useAppStore, usePersonnelStore, useOverviewStore } from './vendor/assets/foundation-runtime.mjs';
+import { app, router, useAppStore, useAuthStore, usePersonnelStore, useOverviewStore } from './vendor/assets/foundation-runtime.mjs';
+import { reloadWorkMode, resetWorkMode } from './work-mode-ui.mjs';
 import { installExtensions, loadScript } from './extensions.mjs';
 import { installStatisticsFinanceChart } from './statistics-finance-chart.mjs';
 import { installMapStatisticsReference } from './map-statistics-reference.mjs';
@@ -23,6 +27,17 @@ if (typeof window.api?.bootstrapProductAuth !== 'function' || typeof window.api?
 }
 
 const shell = useAppStore();
+globalThis.CommunityWorkModeUi.sectionVisible = key => shell.allowedMenus.some(menu => menu.key === key);
+const auth = useAuthStore();
+const refreshMode = () => reloadWorkMode({ reloadOnChange: true }).catch(() => {});
+auth.$onAction(({ name, after }) => {
+  if (name === 'login' || name === 'refresh') after(refreshMode);
+  if (name === 'logout') after(resetWorkMode);
+}, true);
+void router.isReady().then(refreshMode);
+window.addEventListener('focus', () => {
+  if (router.currentRoute.value.path === '/overview') void refreshMode();
+});
 window.communityMayLoadBusiness = async () => !await needsLanSetup(window.api);
 installCommunityAccountGate();
 installStatisticsFinanceChart();
@@ -31,17 +46,19 @@ installMapStatisticsReference();
 shell.villageName = "村居名称";
 shell.villageSubtitle = "村居AI管理系统";
 installExtensions({ router, shell });
+installReference300();
 initializeMenuConfiguration(shell);
 installCommunitySettings();
 installSettingsReferenceSync();
 installResidentEditor(loadScript);
-installSpecialCategoryDisplay(usePersonnelStore());
-installResidentBulkDelete(usePersonnelStore());
-installResidentImportReview();
+installSpecialCategoryDisplay(useReferencePeopleStore());
+installResidentBulkDelete(useReferencePeopleStore());
+installResidentImportReview(useReferencePeopleStore());
 installHouseholdMemberRegistration(loadScript);
 app.mount('#app');
+installPageHeaders(document,router);
 installSidebarFooter({ document, router, shell });
 // Subscribe before the native startup update check can emit its result.
 loadScript('js/update-ui.js').catch(error => window.showToast(error.message, 'error'));
 
-export const foundation = { app, router, shell, personnel: usePersonnelStore(), overview: useOverviewStore() };
+export const foundation = { app, router, shell, personnel: useReferencePeopleStore(), overview: useOverviewStore() };

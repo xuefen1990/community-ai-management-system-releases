@@ -1317,6 +1317,25 @@ test('AI 证明起草只发送模板结构并返回可核对的结构化草稿',
   assert.equal(received.options.maxTokens, 2400);
 });
 
+test('AI 证明在发往模型前替换人员档案和对话中的敏感值，在本机还原结果', async () => {
+  const name = '合成甲', secondName = '合成乙', idCard = '32130219800101009X', phone = '13900000000', address = '合成社区归档地址一号';
+  const assistant = service({}, { aiRouter: { onlineChat: async messages => {
+    const wire = JSON.stringify(messages);
+    for (const value of [name, secondName, idCard, phone, address]) assert.ok(!wire.includes(value));
+    const fields = messages[0].content.match(/"name":"(\[\[LOCAL_\w+\]\])","idCard":"(\[\[LOCAL_\w+\]\])"/u);
+    const second = messages[1].content.match(/及(\[\[LOCAL_\w+\]\])/u)[1];
+    return { content: JSON.stringify({ title: '测试证明', content: `兹证明${fields[1]}与${second}的相关情况。`,
+      residentNames: [fields[1], second], residents: [{ subjectKey: 'person1', name: fields[1], idCard: fields[2] }] }) };
+  } } });
+  const result = await assistant.draftCertificateWithAi({
+    messages: [{ role: 'user', content: `给${name}及${secondName}开一份证明，身份证号：${idCard}，联系电话：${phone}，住址：${address}。` }],
+    context: { subjects: { person1: { name, idCard, phone, address } } },
+  });
+  assert.deepEqual(result.residentNames, [name, secondName]);
+  assert.equal(result.residents[0].idCard, idCard);
+  assert.match(result.content, /合成甲与合成乙/u);
+});
+
 test('AI 证明起草拒绝不存在的模板编号并保留临时草稿', async () => {
   const assistant = service({}, { aiRouter: { onlineChat: async () => ({ content: JSON.stringify({
     reply: '没有匹配模板，已生成临时草稿。', needsMoreInfo: false, residentNames: ['王五'], recommendedTemplateId: 'fake-template',

@@ -4,14 +4,13 @@ export function installFloatingAssistant({ auth, loadScript, loadStyle }) {
   let mounted=false, assistantHost=null, assistantAllowed=true;
   async function mount() {
     if(!auth.canEnterApp)return;
-    const tokenStatus=installAiTokenStatus();
-    await tokenStatus?.refresh();
     const account=(await window.api.getLocalAuthStatus()).account;
     const allowed=account?.role!=='member'||account.aiAccessEnabled!==false;
     assistantAllowed=allowed;
     if(assistantHost)assistantHost.hidden=!allowed;
     if(!allowed||mounted)return;
     mounted=true;
+    const tokenStatus=installAiTokenStatus();
     loadStyle('foundation/assistant-extension.css');
     window.communityFoundationFloating=true;
     const host=document.createElement('div');host.className='foundation-floating-assistant foundation-assistant';
@@ -21,6 +20,8 @@ export function installFloatingAssistant({ auth, loadScript, loadStyle }) {
       <div id="aiDesktopChatContainer" class="foundation-assistant-chat" aria-live="polite"></div>
       <footer class="ai-drawer-footer"><div class="ai-assistant-shortcuts" aria-label="常用功能"></div><div class="foundation-assistant-composer"><textarea id="aiDesktopInputText" aria-label="发送给 AI 助理" rows="1"></textarea><button id="aiDesktopSendBtn" class="btn btn-primary">发送</button></div><div class="ai-composer-meta"><small>Enter 发送 · Shift + Enter 换行</small><span class="ai-token-status-line" data-ai-token-status aria-live="polite"><span data-ai-token-used>本次消耗 — Token</span><span aria-hidden="true">·</span><span data-ai-token-remaining>余量读取中</span></span></div></footer></section>`;
     document.body.appendChild(host);assistantHost=host;tokenStatus?.sync();
+    // Quota is informational: a slow network must not delay the launcher.
+    void Promise.resolve().then(()=>tokenStatus?.refresh()).catch(()=>{});
     const button=host.querySelector('#aiCopilotToggleBtn'),panel=host.querySelector('#aiCopilotDrawer'),expandButton=host.querySelector('#aiCopilotExpandBtn'),backdrop=host.querySelector('.foundation-assistant-backdrop');
     let open=false,expanded=false,position=null,panelPosition=null,suppressClick=false;
     const clamp=(v,min,max)=>Math.max(min,Math.min(Math.max(min,max),v));

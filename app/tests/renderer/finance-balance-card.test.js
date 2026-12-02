@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function fixture(role = 'main_account', permissions = {}) {
+function fixture(role = 'main_account', permissions = {}, memberWorkbench) {
   let mount, unmount, route, amountCents = 123456, requests = 0;
   const events = new Map(), original = { name: 'OriginalOverview' };
   const router = { getRoutes: () => [{ name: 'overview', path: '/overview', meta: { requiresAuth: true }, components: { default: original } }], addRoute: value => { route = value; }, push() {} };
@@ -15,7 +15,7 @@ function fixture(role = 'main_account', permissions = {}) {
       businessRequest: async input => { requests++; assert.equal(input.path, '/api/v3/finance-account-balance'); return { ok: true, data: { status: 'ready', amountCents, asOfDate: '2026-10-04' } }; },
     } } };
   const source = fs.readFileSync(require.resolve('../../src/renderer/foundation/finance-balance-card.mjs'), 'utf8').replace(/^import[^\n]+\n/, '').replace('export function installOverviewBalance', 'function installOverviewBalance');
-  vm.runInNewContext(source + '\ninstallOverviewBalance({router});', vm.createContext({ ...context, router }));
+  vm.runInNewContext(source + '\ninstallOverviewBalance({router, memberWorkbench});', vm.createContext({ ...context, router, memberWorkbench }));
   const render = context.window.communityOverviewBalanceCard.setup();
   const flush = () => new Promise(resolve => setImmediate(resolve));
   return { render, original, events, requests: () => requests, update: value => { amountCents = value; }, mount: async () => { mount(); await flush(); }, unmount: () => unmount(), flush };
@@ -37,4 +37,17 @@ test('overview only requests financial data for authorized accounts', async () =
   assert.equal(legacy.requests(), 0); assert.equal(legacy.render(), null);
   const allowed = fixture('main_account'); await allowed.mount();
   assert.equal(allowed.requests(), 1); assert.match(JSON.stringify(allowed.render()), /账户余额/);
+});
+
+test('the shared workbench renders the member monthly summary in the finance card without an entry to the ledger', async () => {
+  const summary = { finance: { incomeCents: 250000, expenseCents: 20000, balanceCents: 230000 } };
+  const ui = fixture('member', {}, { current: { member: true, summary } });
+  await ui.mount();
+  const card = ui.render();
+  assert.match(card.props.class, /wb-stat-card card-blue/);
+  assert.match(JSON.stringify(card), /2,300\.00.*2,500\.00.*200\.00/);
+  assert.equal(card.props.onClick, undefined);
+  assert.equal(card.children.some(child => child.tag === 'button'), false);
+  assert.equal(ui.requests(), 0);
+  ui.unmount();
 });

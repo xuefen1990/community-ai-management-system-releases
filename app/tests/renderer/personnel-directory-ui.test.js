@@ -7,12 +7,13 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const appRoot = path.resolve(__dirname, '..', '..');
+const legacyRoot = path.join(appRoot, 'tests', 'fixtures', 'legacy-local-auth');
 
 test('legacy resident directory keeps the confirmed name and sort options', async () => {
   const [adapter, foundationAdapter, script] = await Promise.all([
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'local-auth-ui.js'), 'utf8'),
     fs.readFile(path.join(appRoot, '..', 'scripts', 'foundation-adaptations.cjs'), 'utf8'),
-    fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'personnel-directory-ui.js'), 'utf8'),
+    fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'personnel-directory-ui.js'), 'utf8'),
   ]);
   assert.match(adapter, /personnel-directory-ui\.js/u);
   assert.match(foundationAdapter, /replaceAll\("年"/u);
@@ -45,7 +46,7 @@ test('legacy resident directory keeps the confirmed name and sort options', asyn
 });
 
 test('resident directory uses natural group order and defaults to group then name', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'personnel-directory-ui.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'personnel-directory-ui.js'), 'utf8');
   const document = { readyState: 'loading', addEventListener() {} };
   const window = { document, setTimeout() {}, requestAnimationFrame() {}, dbState: { villageGroups: ['西二组', '东一组'] } };
   vm.runInNewContext(source, { window, document, Intl, Object, String, Array, Number, RegExp, NodeFilter: { SHOW_TEXT: 4 } });
@@ -62,7 +63,7 @@ test('resident directory uses natural group order and defaults to group then nam
 });
 
 test('resident directory localizes common legacy fields and validates Chinese identity cards', async () => {
-  const source = await fs.readFile(path.join(appRoot, 'src', 'renderer', 'js', 'personnel-directory-ui.js'), 'utf8');
+  const source = await fs.readFile(path.join(legacyRoot, 'src', 'renderer', 'js', 'personnel-directory-ui.js'), 'utf8');
   const document = { readyState: 'loading', addEventListener() {} };
   const window = { document, setTimeout() {}, requestAnimationFrame() {} };
   vm.runInNewContext(source, { window, document, Intl, Object, String, Array, Number, RegExp, Date, NodeFilter: { SHOW_TEXT: 4 } });

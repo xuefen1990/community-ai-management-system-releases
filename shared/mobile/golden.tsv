@@ -1,0 +1,19 @@
+# kind\targuments\texpected; synthetic cases only
+amount	1	1	1.005	1.01
+amount	1	1	10.075	10.07
+amount	2	3	80.15	480.90
+amount	1	2	100.05	200.10
+main	owner	main_account	owner	true
+main	owner	unit_admin	owner	true
+main	other	main_account	owner	false
+main	owner	admin	owner	false
+main	member	member	owner	false
+search	测试张明	cszm	true
+search	测试张明	ceshizhangming	true
+search	测试张明	lihua	false
+search	吕明	lvming	true
+search	单华	shan	true
+unit	人员	人
+unit	机械	台
+unit	材料	吨
+unit	车辆	辆

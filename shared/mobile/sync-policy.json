@@ -1,0 +1,424 @@
+{
+  "protocolVersion": 2,
+  "sessionMinutes": 30,
+  "maxBatch": 40,
+  "offlineMode": "until-revoked",
+  "scheduling": {
+    "mode": "manual",
+    "expiryCheckMillis": 30000
+  },
+  "outbox": {
+    "uploadStates": ["pending", "sending"],
+    "retryStates": ["blocked", "sending"]
+  },
+  "closedWorkStatuses": ["已归档", "已完成", "archived", "completed"],
+  "states": {
+    "pending": "待同步",
+    "sending": "同步中",
+    "saved": "已同步",
+    "conflict": "待电脑处理",
+    "blocked": "无法提交"
+  },
+  "entities": {
+    "resident": {
+      "label": "居民资料",
+      "module": "personnel",
+      "collection": "personnel",
+      "fields": [
+        {
+          "key": "name",
+          "label": "姓名",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "idCard",
+          "label": "身份证号",
+          "type": "text"
+        },
+        {
+          "key": "gender",
+          "label": "性别",
+          "type": "select",
+          "options": [
+            "男",
+            "女",
+            "未知"
+          ]
+        },
+        {
+          "key": "birthDate",
+          "label": "出生日期",
+          "type": "date"
+        },
+        {
+          "key": "phone",
+          "label": "联系电话",
+          "type": "text"
+        },
+        {
+          "key": "relationToHead",
+          "label": "与户主关系",
+          "type": "text"
+        },
+        {
+          "key": "householdNo",
+          "label": "户号",
+          "type": "text"
+        },
+        {
+          "key": "villageGroupName",
+          "label": "原有分组（未分类）",
+          "type": "text"
+        },
+        {
+          "key": "registeredGroup",
+          "label": "户籍所属组",
+          "type": "text"
+        },
+        {
+          "key": "residentialCommunity",
+          "label": "居住小区",
+          "type": "text"
+        },
+        {
+          "key": "address",
+          "label": "现住址",
+          "type": "textarea"
+        },
+        {
+          "key": "ethnicity",
+          "label": "民族",
+          "type": "text"
+        },
+        {
+          "key": "educationLevel",
+          "label": "文化程度",
+          "type": "text"
+        },
+        {
+          "key": "registryType",
+          "label": "户籍类别",
+          "type": "text"
+        },
+        {
+          "key": "registryStatus",
+          "label": "户籍状态",
+          "type": "text"
+        },
+        {
+          "key": "countInPopulation",
+          "label": "计入人口统计",
+          "type": "boolean"
+        }
+      ],
+      "groups": [
+        [
+          "idCard",
+          "gender",
+          "birthDate"
+        ],
+        [
+          "householdNo",
+          "relationToHead"
+        ]
+      ]
+    },
+    "household": {
+      "label": "家庭资料",
+      "module": "personnel",
+      "collection": "households",
+      "fields": [
+        {
+          "key": "householdNo",
+          "label": "户号",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "address",
+          "label": "家庭地址",
+          "type": "textarea"
+        }
+      ],
+      "groups": [
+        [
+          "householdNo"
+        ]
+      ]
+    },
+    "special": {
+      "label": "专项资料",
+      "module": "personnel",
+      "collection": "specialPersonnelProfiles",
+      "fields": [
+        {
+          "key": "personnelId",
+          "label": "居民编号",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "categoryId",
+          "label": "专项类别",
+          "type": "text",
+          "required": true
+        }
+      ],
+      "groups": []
+    },
+    "work": {
+      "label": "工作事项",
+      "module": "work",
+      "collection": "workItems",
+      "fields": [
+        {
+          "key": "name",
+          "label": "工作名称",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "type",
+          "label": "工作类型",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "location",
+          "label": "地点",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "startDate",
+          "label": "开始日期",
+          "type": "date",
+          "required": true
+        },
+        {
+          "key": "plannedEndDate",
+          "label": "计划完成日期",
+          "type": "date"
+        },
+        {
+          "key": "responsiblePerson",
+          "label": "责任人",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "description",
+          "label": "事项说明",
+          "type": "textarea"
+        }
+      ],
+      "groups": [
+        [
+          "startDate",
+          "plannedEndDate"
+        ]
+      ]
+    },
+    "progress": {
+      "label": "工作进展",
+      "module": "work",
+      "collection": "workProgressRecords",
+      "fields": [
+        {
+          "key": "workId",
+          "label": "工作事项",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "date",
+          "label": "记录日期",
+          "type": "date",
+          "required": true
+        },
+        {
+          "key": "content",
+          "label": "进展内容",
+          "type": "textarea",
+          "required": true
+        }
+      ],
+      "groups": []
+    },
+    "resource": {
+      "label": "工作投入",
+      "module": "work",
+      "collection": "workResourceEntries",
+      "fields": [
+        {
+          "key": "workId",
+          "label": "工作事项",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "category",
+          "label": "投入类别",
+          "type": "select",
+          "options": [
+            "人员",
+            "机械",
+            "材料",
+            "车辆"
+          ],
+          "required": true
+        },
+        {
+          "key": "name",
+          "label": "投入名称",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "usage",
+          "label": "实际用途",
+          "type": "textarea",
+          "required": true
+        },
+        {
+          "key": "date",
+          "label": "投入日期",
+          "type": "date",
+          "required": true
+        },
+        {
+          "key": "quantity",
+          "label": "数量",
+          "type": "decimal",
+          "required": true
+        },
+        {
+          "key": "duration",
+          "label": "时长或次数",
+          "type": "decimal",
+          "required": true
+        },
+        {
+          "key": "unitPrice",
+          "label": "单价（元）",
+          "type": "decimal",
+          "required": true
+        },
+        {
+          "key": "unit",
+          "label": "单位",
+          "type": "text"
+        },
+        {
+          "key": "description",
+          "label": "补充说明",
+          "type": "textarea"
+        }
+      ],
+      "groups": [
+        [
+          "quantity",
+          "duration",
+          "unitPrice"
+        ],
+        [
+          "workId",
+          "category"
+        ]
+      ]
+    },
+    "finance": {
+      "label": "财务明细",
+      "module": "finance",
+      "collection": "financeRecords",
+      "fields": [
+        {
+          "key": "recordType",
+          "label": "收支方向",
+          "type": "select",
+          "options": [
+            "income",
+            "expense"
+          ],
+          "optionLabels": [
+            "收入",
+            "支出"
+          ],
+          "required": true
+        },
+        {
+          "key": "recordDate",
+          "label": "收支日期",
+          "type": "date",
+          "required": true
+        },
+        {
+          "key": "summary",
+          "label": "摘要",
+          "type": "textarea",
+          "required": true
+        },
+        {
+          "key": "category",
+          "label": "财务科目",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "amountCents",
+          "label": "金额（元）",
+          "type": "money",
+          "required": true
+        },
+        {
+          "key": "voucherNo",
+          "label": "凭证号",
+          "type": "text"
+        },
+        {
+          "key": "handler",
+          "label": "经办人",
+          "type": "text"
+        },
+        {
+          "key": "counterparty",
+          "label": "对方户名",
+          "type": "text"
+        },
+        {
+          "key": "counterpartyAccount",
+          "label": "对方账号",
+          "type": "text"
+        },
+        {
+          "key": "transactionInfo",
+          "label": "交易信息",
+          "type": "textarea"
+        },
+        {
+          "key": "transactionTime",
+          "label": "交易时间",
+          "type": "text"
+        },
+        {
+          "key": "bankTransactionNo",
+          "label": "交易流水号",
+          "type": "text"
+        },
+        {
+          "key": "remarks",
+          "label": "备注",
+          "type": "textarea"
+        }
+      ],
+      "groups": [
+        [
+          "recordType",
+          "recordDate",
+          "amountCents"
+        ]
+      ]
+    }
+  }
+}

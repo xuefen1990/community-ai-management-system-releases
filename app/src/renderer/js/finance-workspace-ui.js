@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const api = window.api;
+  const presentation = window.CommunityFinancePresentation;
   const reviewModel = window.CommunityFinanceImportReview;
   const chartGroups = window.CommunityFinanceChartGroups;
   const defaultPeriod = window.CommunityFinanceDefaultPeriod;
@@ -10,12 +11,26 @@
   const money = cents => (Number(cents || 0) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const today = () => new Date().toLocaleDateString('sv-SE');
   const dateShift = (year, month, day) => new Date(year, month, day).toLocaleDateString('sv-SE');
-  const state = { host: null, mode: 'ledger', records: [], report: null, allReport: null, periodMode: 'recent', latestDate: '', loadError: '', startDate: '', endDate: '', search: '', type: '',
+  const state = { host: null, mode: 'ledger', records: [], report: null, allReport: null, periodMode: 'all', loadError: '', startDate: '', endDate: '', search: '', type: '',
     chartMode: 'auto', chartSelection: null, chartMonth: '', chartCategory: '', categoryType: '', refinement: null, refinementError: '', refinementBusy: false, canRefine: false, accountBalance: null, balanceError: '', balanceCutoff: '', canSetBalance: false, openingForm: null, openingError: '', ledgerPage: 0, pageSize: 20, chartType: 'expense', selectedIds: new Set(), form: null, formError: '', workbook: null, sheets: [], selectedSheets: new Set(), rows: [], selectedRows: new Set(),
     totalAcknowledgements: {}, importIntegrity: null, importPending: 0, importUncertain: 0, importError: '', importBusy: false, importStatus: '', importPage: 0, detailsOpen: false, editingKey: '', importBatchId: '', narrative: '', deepNarrative: '', narrativeRevision: '', deepRevision: '', narrativeError: '', narrativeBusy: false, narrativeBusyMode: '', busy: false, message: '' };
   let messageTimer, composing = false, pendingRender = false;
   let charts = [], resizeObserver, loadSequence = 0, narrativeGeneration = 0;
   state.datesDirty = false; state.balanceReview = null; state.reviewPage = 0; state.reviewReturn = false; state.orderRows = [];
+  Object.assign(state, {tab:'ledger',categoryFilter:'',counterpartyFilter:'',amountMin:'',amountMax:'',balanceFilter:'',batchFilter:'',preferences:presentation.preferences(),preferenceKey:'',columnSettings:false,columnDraft:null,detailId:'',batches:[],batchError:'',batchBusy:false,batchLoaded:false,batchPage:0,batchId:'',auditPage:0});
+  let batchSequence=0;
+  function rememberPreferences(){state.preferences=presentation.preferences({...state.preferences,pageSize:state.pageSize});try{window.localStorage?.setItem(state.preferenceKey,JSON.stringify(state.preferences));}catch{}}
+  function resetExtraFilters(){state.categoryFilter='';state.counterpartyFilter='';state.amountMin='';state.amountMax='';state.balanceFilter='';state.batchFilter='';}
+  function extraResult(rows){return presentation.filterRecords(rows,{category:state.categoryFilter,counterparty:state.counterpartyFilter,minimum:state.amountMin,maximum:state.amountMax,balanceStatus:state.balanceFilter,batchId:state.batchFilter});}
+  function navigation(){return `<nav class="fin-nav" aria-label="财务功能">${[['ledger','收支明细'],['analysis','统计分析'],['batches','导入记录'],['balance','余额核对']].map(([key,label])=>`<button data-fin-tab="${key}" class="${state.tab===key?'active':''}" aria-pressed="${state.tab===key}">${label}${key==='balance'&&state.balanceReview?.pendingCount?` <span>${state.balanceReview.pendingCount}</span>`:''}</button>`).join('')}</nav>`;}
+  async function loadBatches(){const generation=++batchSequence,identity=state.preferenceKey;state.batchBusy=true;state.batchError='';render();try{if(!api.readFoundationWorkspace)throw new Error('当前连接未提供导入记录，请重新连接主电脑');const result=await api.readFoundationWorkspace();if(generation!==batchSequence||identity!==state.preferenceKey)return;if(result?.ok===false||!result?.database)throw new Error(result?.error?.message||'无法读取当前账号的导入记录');state.batches=(result.database.financeImportBatches||[]).slice().sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));state.batchLoaded=true;}catch(error){if(generation===batchSequence&&identity===state.preferenceKey)state.batchError=error.message;}finally{if(generation===batchSequence&&identity===state.preferenceKey){state.batchBusy=false;if(state.mode==='ledger'&&(state.tab==='batches'||state.detailId)){render();if(state.detailId)state.host.querySelector?.('[data-action="close-detail"]')?.focus?.();}}}}
+  function selectTab(tab){if(!['ledger','analysis','batches','balance'].includes(tab))return;state.mode='ledger';state.tab=tab;state.detailId='';render();if(tab==='batches'&&!state.batchLoaded&&!state.batchBusy)void loadBatches();}
+  function clearDetail(){state.detailId='';render();state.host.querySelector?.(`[data-detail-id="${CSS.escape(state.lastDetailId||'')}"]`)?.focus?.();}
+  function openDetail(id){state.detailId=String(id);state.lastDetailId=String(id);render();if(!state.batchLoaded&&!state.batchBusy&&state.records.find(r=>String(r.id)===String(id))?.importBatchId)void loadBatches();state.host.querySelector?.('[data-action="close-detail"]')?.focus?.();}
+  function readonlyDetail(){const row=state.records.find(r=>String(r.id)===state.detailId);if(!row)return '';const batch=state.batches.find(b=>String(b.id)===String(row.importBatchId));const evidence=batch?.sourceAudit?.balanceRows?.find(r=>(r.sheetName||r.sourceSheetName)===row.sourceSheetName&&Number(r.sourceRowNumber)===Number(row.sourceRowNumber));const sameCategory=evidence?.category===row.category&&evidence?.categorySource===row.categorySource;const cls=presentation.classification(sameCategory?{...evidence,...row}:row);const text=(label,value)=>`<div class="fin-detail-field"><dt>${label}</dt><dd>${esc(value??'—')||'—'}</dd></div>`;const currency=value=>Number.isSafeInteger(value)?'¥ '+money(value):'未提供';return `<div class="fin-detail-backdrop" data-action="close-detail"></div><aside class="fin-detail-panel" role="dialog" aria-modal="true" aria-label="收支记录详情" tabindex="-1"><header><div><small>只读查看 · 收支档案</small><h2>${esc(row.summary||'收支详情')}</h2></div><button data-action="close-detail" aria-label="关闭收支详情">×</button></header><div class="fin-detail-content"><div class="fin-detail-amount ${(row.recordType||row.type)==='income'?'fin-income-amount':'fin-expense-amount'}">${(row.recordType||row.type)==='income'?'+':'−'} ¥ ${money(row.amountCents??Math.round(Number(row.amount||0)*100))}<span>${esc(row.recordDate||row.date)} · ${(row.recordType||row.type)==='income'?'收入':'支出'}</span></div><h3>交易信息</h3><dl>${text('科目',row.category)}${text('对方户名',row.counterparty)}${text('对方账号',row.counterpartyAccount)}${text('交易信息',row.transactionInfo)}${text('交易时间',row.transactionTime)}${text('交易流水号',row.bankTransactionNo)}${text('经办人',row.handler)}${text('凭证号',row.voucherNo||row.voucherNumber)}${text('附件说明',row.attachmentNote)}${text('备注',row.remarks)}</dl>${window.FundsFinanceUI?.recordHtml(row) || ''}<h3>余额核对</h3><dl>${text('账面计算余额',currency(row.calculatedBalanceCents))}${text('银行原表余额',currency(row.sourceBalanceCents))}${text('导入时原始余额',currency(row.originalSourceBalanceCents??row.sourceBalanceCents))}${text('差额（计算 − 原表）',currency(row.balanceDifferenceCents))}${text('核对状态',balanceLabels[row.balanceStatus]||'未核对')}${row.balanceReason?text('说明',row.balanceReason):''}</dl><h3>分类依据</h3><span class="fin-category-source" data-tone="${esc(cls.tone)}">${esc(cls.label)}</span><p>${esc(cls.description)}</p><h3>原表来源</h3><dl>${text('来源',row.importBatchId||row.source==='excel'?'Excel 导入':'手工或历史登记')}${text('文件',row.sourceFileName)}${text('工作表',row.sourceSheetName)}${text('原表行',row.sourceRowNumber)}${text('登记时间',row.createdAt||row.created_at)}${text('修改时间',row.updatedAt||row.updated_at)}</dl>${Array.isArray(row.sourceRaw)&&row.sourceRaw.length?`<details><summary>查看保留的原始行</summary><p>${esc(row.sourceRaw.map(v=>v??'').join(' ｜ '))}</p></details>`:'<p class="fin-hint">此记录未保留原始行内容。</p>'}</div><footer><button data-action="close-detail">关闭</button>${state.canRefine?`<button class="primary" data-detail-edit="${esc(row.id)}">编辑这条记录</button>`:''}</footer></aside>`;}
+  function columnSettings(){if(!state.columnSettings)return '';const pref=state.columnDraft||state.preferences;return `<section class="fin-column-settings"><div class="fin-panel-title"><h3>列显示与宽度</h3><button data-action="close-columns">收起</button></div><p class="fin-hint">基本字段保留；其他列按需显示。宽度和每页条数保存在当前账号的本机偏好中，导出仍保留完整字段。</p><div class="fin-column-grid">${presentation.columns.map(c=>`<label><span><input type="checkbox" data-column-visible="${c.key}" ${pref.visible.includes(c.key)?'checked':''} ${c.required?'disabled':''}>${c.label}</span><span>宽度 <input type="number" aria-label="${c.label}列宽" data-column-width="${c.key}" min="80" max="480" value="${pref.widths[c.key]}" ${c.key==='date'?'disabled':''}> px</span></label>`).join('')}</div><div class="fin-inline"><button data-action="reset-columns">恢复默认列</button><button class="primary" data-action="apply-columns">应用设置</button></div></section>`;}
+  function batchesView(){const pages=Math.max(1,Math.ceil(state.batches.length/20));state.batchPage=Math.min(state.batchPage,pages-1);const selected=state.batches.find(b=>String(b.id)===state.batchId);const audit=selected?presentation.batchAudit(selected):[],auditPages=Math.max(1,Math.ceil(audit.length/20));state.auditPage=Math.min(state.auditPage,auditPages-1);return `<section class="fin-panel"><div class="fin-panel-title"><div><h2>导入记录</h2><p class="fin-hint">查看整批导入结果与保留的核对依据，覆盖全部历史日期。</p></div><button data-action="reload-batches" ${state.batchBusy?'disabled':''}>刷新记录</button></div>${state.batchBusy?'<p role="status">正在读取导入记录…</p>':state.batchError?`<p class="fin-error" role="alert">${esc(state.batchError)}</p>`:`<div class="fin-table-wrap"><table><thead><tr><th>文件 / 时间</th><th>导入时笔数</th><th>当前保留</th><th>收入（元）</th><th>支出（元）</th><th>已入账跳过</th><th>操作</th></tr></thead><tbody>${state.batches.slice(state.batchPage*20,(state.batchPage+1)*20).map(b=>`<tr><td>${esc(b.fileName||'历史导入')}<small>${esc(b.createdAt||'时间未记录')}</small></td><td>${Number.isSafeInteger(b.count)?b.count:'—'}</td><td>${state.records.filter(r=>String(r.importBatchId)===String(b.id)).length}</td><td>${Number.isSafeInteger(b.incomeCents)?money(b.incomeCents):'—'}</td><td>${Number.isSafeInteger(b.expenseCents)?money(b.expenseCents):'—'}</td><td>${Number.isSafeInteger(b.alreadyImportedCount)?b.alreadyImportedCount:'—'}</td><td><button data-batch-records="${esc(b.id)}">查看本批明细</button><button data-batch-audit="${esc(b.id)}">核对依据</button></td></tr>`).join('')||'<tr><td colspan="7" class="fin-empty">暂无导入批次记录；手工和未记录批次的历史收支仍可在明细查看。</td></tr>'}</tbody></table></div><div class="fin-pages"><span>共 ${state.batches.length} 批 · 第 ${state.batchPage+1} / ${pages} 页</span><button data-action="previous-batch-page" ${state.batchPage===0?'disabled':''}>上一页</button><button data-action="next-batch-page" ${state.batchPage>=pages-1?'disabled':''}>下一页</button></div>`}</section>${selected?`<section class="fin-panel"><div class="fin-panel-title"><h2>${esc(selected.fileName||'历史批次')} · 核对依据</h2><button data-action="close-batch-audit">关闭核对依据</button></div><p class="fin-hint">以下为导入时保存的处理决定，不会重新写入或修改账本。</p><div class="fin-table-wrap"><table><thead><tr><th>原表位置</th><th>处理决定</th><th>保留的说明</th></tr></thead><tbody>${audit.slice(state.auditPage*20,(state.auditPage+1)*20).map(a=>`<tr><td>${esc(a.position)}</td><td>${esc(a.status)}</td><td>${esc(a.reason)}</td></tr>`).join('')||'<tr><td colspan="3" class="fin-empty">此历史批次没有保留逐行核对说明。</td></tr>'}</tbody></table></div><div class="fin-pages"><span>共 ${audit.length} 行 · ${state.auditPage+1} / ${auditPages} 页</span><button data-action="previous-audit-page" ${!state.auditPage?'disabled':''}>上一页</button><button data-action="next-audit-page" ${state.auditPage>=auditPages-1?'disabled':''}>下一页</button></div></section>`:''}`;}
+
   function clearNarratives() { narrativeGeneration++; state.narrative = ''; state.deepNarrative = ''; state.narrativeRevision = ''; state.deepRevision = ''; state.narrativeError = ''; state.narrativeBusy = false; state.narrativeBusyMode = ''; }
   function clearNarrativeDisplay() { clearNarratives(); const panel = state.host?.querySelector?.('[data-narrative-panel]'); if (panel) { for (const node of panel.querySelectorAll('[data-narrative-content]')) node.innerHTML = ''; } }
   function notify(message, type = 'success') {
@@ -38,6 +53,16 @@
     state.chartMonth = ''; state.chartCategory = ''; state.chartSelection = null; state.categoryType = '';
     state.ledgerPage = 0; state.selectedIds.clear();
   }
+  async function readCompleteLedger() {
+    const first = await request('GET', '/finance-records?limit=100000');
+    let items = [...(first.items || [])];
+    while (items.length < first.total) {
+      const next = await request('GET', `/finance-records?limit=100000&offset=${items.length}`);
+      if (!next.items?.length || next.total !== first.total || next.revision !== first.revision) throw new Error('台账读取期间已变化，请刷新后重试');
+      items = items.concat(next.items);
+    }
+    return items;
+  }
   async function load() {
     const sequence = ++loadSequence;
     const previousPeriod = `${state.report?.startDate}/${state.report?.endDate}`;
@@ -47,16 +72,14 @@
     }
     state.busy = true; render();
     try {
-      const [ledger, catalog, balanceReview] = await Promise.all([
-        request('GET', '/finance-records?limit=100000'), request('GET', '/finance-categories'), request('GET', '/finance-balance-review'),
+      const [catalog, balanceReview] = await Promise.all([
+        request('GET', '/finance-categories'), request('GET', '/finance-balance-review'),
       ]);
+      const ledger = balanceReview?.includesFullLedger && Array.isArray(balanceReview.items) ? balanceReview.items : await readCompleteLedger();
       if (sequence !== loadSequence) return;
-      state.records = ledger.items || []; state.balanceReview = balanceReview;
-      const recent = defaultPeriod.latestMonth(state.records, today());
-      state.latestDate = recent?.latestDate || '';
-      if (state.periodMode === 'recent') {
-        if (recent) { state.startDate = recent.startDate; state.endDate = recent.endDate; }
-        else { setPreset('month'); state.endDate = today(); }
+      state.records = ledger; state.balanceReview = balanceReview;
+      if (state.periodMode === 'all') {
+        Object.assign(state, defaultPeriod.allHistory(state.records, today()));
         state.balanceCutoff = today();
       }
       if (catalog?.categories) { categories.income = catalog.categories.income; categories.expense = catalog.categories.expense; }
@@ -73,18 +96,18 @@
     } catch (error) { if (sequence === loadSequence) state.loadError = error.message; }
     finally { if (sequence === loadSequence) { state.busy = false; render(); } }
   }
-  const visible = () => (state.report?.records || []).filter(row => {
+  const visible = () => extraResult((state.report?.records || []).filter(row => {
     const type = row.recordType || row.type;
-    const word = `${row.summary || ''} ${row.category || ''} ${row.voucherNo || ''}`.toLowerCase();
+    const word = `${row.summary || ''} ${row.category || ''} ${row.voucherNo || ''} ${row.counterparty || ''} ${row.counterpartyAccount || ''} ${row.transactionInfo || ''} ${row.bankTransactionNo || ''}`.toLowerCase();
     const query = state.search.normalize('NFKC').trim().toLowerCase();
     const amountQuery = query.replace(/[,，\s￥¥]/gu, '').replace(/元$/u, '');
     const cents = row.amountCents ?? Math.round(Number(row.amount || 0) * 100);
     const amountMatches = /^\d+(?:\.\d{1,2})?$/u.test(amountQuery) && Number.isSafeInteger(cents)
       && [String(cents / 100), (cents / 100).toFixed(2)].some(value => value.includes(amountQuery));
     return (!state.chartMonth || String(row.recordDate || row.date).startsWith(state.chartMonth)) && (!state.chartCategory || (state.chartSelection?.grouped ? chartGroups.groupFor(type, row.category, row.summary) === state.chartCategory : state.chartSelection?.categories?.includes(row.category) || row.category === state.chartCategory)) && (!state.type || state.type === type) && (!query || word.includes(query) || amountMatches);
-  });
+  })).rows;
   const options = (type, selected) => (categories[type] || []).map(value => `<option value="${esc(value)}" ${selected === value ? 'selected' : ''}>${esc(value)}</option>`).join('');
-  const toolbar = () => `<div class="fin-head"><div><h1>财务收支</h1><p>按日期查看收支、核对台账和导入 Excel 表格</p></div><div class="fin-head-actions"><button data-action="reload">刷新</button><button data-action="export">导出 Excel</button><button class="primary" data-action="import">导入 Excel</button><button class="primary" data-action="add">新增收支</button></div></div>`;
+  const toolbar = () => `<div class="fin-head"><div><h1>财务收支</h1><p>按日期查看收支、核对台账和导入 Excel 表格</p></div><div class="fin-head-actions"><button data-action="reload">刷新</button><button data-action="export">导出 Excel</button><button data-action="import">导入 Excel</button><button class="primary" data-action="add">新增收支</button></div></div>`;
   function pageRows() {
     const rows = visible(), pages = Math.max(1, Math.ceil(rows.length / state.pageSize));
     state.ledgerPage = Math.max(0, Math.min(state.ledgerPage, pages - 1));
@@ -97,22 +120,41 @@
   }
   function ledgerResults() {
     const { rows, pages, items } = pageRows();
-    return `<div class="fin-table-wrap"><table><thead><tr><th><input aria-label="选择本页记录" type="checkbox" data-action="select-all-records" ${items.length && items.every(row => state.selectedIds.has(String(row.id))) ? 'checked' : ''}></th><th>日期</th><th>类型</th><th>科目</th><th>摘要</th><th>金额（元）</th><th>余额（元）</th><th>来源</th><th>操作</th></tr></thead><tbody>${items.map(row => `<tr data-ledger-row="${esc(row.id)}"><td><input aria-label="选择记录" type="checkbox" data-record-id="${esc(row.id)}" ${state.selectedIds.has(String(row.id)) ? 'checked' : ''}></td><td>${esc(row.recordDate || row.date)}</td><td><span class="fin-tag ${esc(row.recordType || row.type)}">${(row.recordType || row.type) === 'income' ? '收入' : '支出'}</span></td><td>${esc(row.category)}</td><td class="fin-summary-cell">${esc(row.summary)}</td><td class="fin-amount">${money(row.amountCents ?? Math.round(Number(row.amount || 0) * 100))}</td><td class="fin-balance-cell">${balanceCell(row)}</td><td>${row.importBatchId ? 'Excel' : '手工'}</td><td><button data-edit-id="${esc(row.id)}">编辑</button><button data-delete-id="${esc(row.id)}">删除</button></td></tr>`).join('') || `<tr><td colspan="9" class="fin-empty">${state.search || state.type ? '没有符合搜索条件的记录' : '当前日期范围暂无记录'}</td></tr>`}</tbody></table></div>
-      <div class="fin-ledger-pagination"><span>共 ${rows.length} 笔${rows.length ? ` · 显示 ${state.ledgerPage * state.pageSize + 1}–${state.ledgerPage * state.pageSize + items.length} 笔` : ''}</span><label>每页 <select data-field="pageSize" aria-label="每页显示条数">${[20, 50, 100].map(size => `<option value="${size}" ${state.pageSize === size ? 'selected' : ''}>${size} 条</option>`).join('')}</select></label><div class="fin-pages"><button data-action="first-ledger-page" ${state.ledgerPage === 0 ? 'disabled' : ''}>首页</button><button data-action="previous-ledger-page" ${state.ledgerPage === 0 ? 'disabled' : ''}>上一页</button>${pageNumbers(pages)}<button data-action="next-ledger-page" ${state.ledgerPage >= pages - 1 ? 'disabled' : ''}>下一页</button><button data-action="last-ledger-page" ${state.ledgerPage >= pages - 1 ? 'disabled' : ''}>尾页</button></div><div class="fin-page-jump"><label>跳至 <input type="number" min="1" max="${pages}" step="1" value="${state.ledgerPage + 1}" data-page-jump aria-label="跳转页码"> 页</label><button data-action="jump-ledger-page">跳转</button><span data-page-error role="status"></span></div></div>`;
+    const totals = { income: 0, expense: 0 };
+    for (const row of rows) {
+      const type = row.recordType || row.type;
+      const amount = Number.isSafeInteger(row.amountCents) ? row.amountCents : Math.round(Number(row.amount || 0) * 100);
+      if (['income', 'expense'].includes(type) && Number.isSafeInteger(amount) && amount >= 0) totals[type] += amount;
+    }
+    if(extraResult([]).error)return `<p role="alert" class="fin-error">${esc(extraResult([]).error)}</p>` + ledgerTable(rows,pages,items);
+    const scope = state.search || state.type || state.chartMonth || state.chartCategory || state.categoryFilter || state.counterpartyFilter || state.amountMin || state.amountMax || state.balanceFilter || state.batchFilter ? '当前筛选合计' : state.periodMode === 'all' ? '全部收支合计' : '当前日期范围合计';
+    return `<div class="fin-filter-totals" data-filter-totals role="status"><strong>${scope}</strong><span>${rows.length} 笔 · 覆盖全部 ${pages} 页</span><span>收入 <b class="fin-income-amount">¥ ${money(totals.income)}</b></span><span>支出 <b class="fin-expense-amount">¥ ${money(totals.expense)}</b></span><span>收支结余 <b>¥ ${money(totals.income - totals.expense)}</b></span></div>` + ledgerTable(rows, pages, items);
+  }
+  function ledgerTable(rows, pages, items) {
+    const columns=presentation.columns.filter(c=>state.preferences.visible.includes(c.key));
+    const width=c=>`style="width:${state.preferences.widths[c.key]}px;min-width:${state.preferences.widths[c.key]}px;max-width:${state.preferences.widths[c.key]}px"`;
+    const cell=(row,c)=>{const size=state.preferences.widths[c.key],text=value=>`<span class="fin-cell-text" style="max-width:${size-20}px" title="${esc(value??'')}">${esc(value??'—')||'—'}</span>`;const type=row.recordType||row.type;const value={date:row.recordDate||row.date,category:row.category,counterparty:row.counterparty,account:row.counterpartyAccount,info:row.transactionInfo,time:row.transactionTime,serial:row.bankTransactionNo,source:row.importBatchId?'Excel':'手工'}[c.key];const content=c.key==='summary'?`<button class="fin-summary-link" data-detail-id="${esc(row.id)}" title="查看完整收支详情">${text(row.summary)}</button>`:c.key==='type'?`<span class="fin-tag ${esc(type)}">${type==='income'?'收入':'支出'}</span>`:c.key==='amount'?money(row.amountCents??Math.round(Number(row.amount||0)*100)):c.key==='balance'?balanceCell(row):c.key==='category'?`<span class="fin-category-chip">${text(value)}</span>`:text(value);const cls={date:'fin-sticky-date',summary:'fin-sticky-summary fin-summary-cell',amount:`fin-amount ${type==='income'?'fin-income-amount':'fin-expense-amount'}`,balance:'fin-balance-cell',counterparty:'fin-counterparty-cell',account:'fin-account-cell',info:'fin-info-cell',serial:'fin-serial-cell'}[c.key]||'';return `<td class="${cls}" ${width(c)}>${content}</td>`;};
+    return `<div class="fin-table-wrap fin-ledger-scroll" tabindex="0" role="region" aria-label="收支明细，可左右滚动查看更多字段"><table class="fin-ledger-table"><thead><tr><th class="fin-sticky-select"><input aria-label="选择本页记录" type="checkbox" data-action="select-all-records" ${items.length&&items.every(r=>state.selectedIds.has(String(r.id)))?'checked':''}></th>${columns.map(c=>`<th class="${c.key==='date'?'fin-sticky-date':c.key==='summary'?'fin-sticky-summary':''} ${['amount','balance'].includes(c.key)?'fin-number':''}" ${width(c)}>${c.label}</th>`).join('')}<th class="fin-sticky-actions">操作</th></tr></thead><tbody>${items.map(row=>`<tr data-ledger-row="${esc(row.id)}"><td class="fin-sticky-select"><input aria-label="选择记录" type="checkbox" data-record-id="${esc(row.id)}" ${state.selectedIds.has(String(row.id))?'checked':''}></td>${columns.map(c=>cell(row,c)).join('')}<td class="fin-sticky-actions"><button data-detail-id="${esc(row.id)}">查看</button>${state.canRefine?`<button data-edit-id="${esc(row.id)}">编辑</button><button data-delete-id="${esc(row.id)}">删除</button>`:''}</td></tr>`).join('')||`<tr><td colspan="${columns.length+2}" class="fin-empty">没有符合当前筛选条件的记录</td></tr>`}</tbody></table></div><p class="fin-scroll-hint">点击摘要或“查看”打开完整详情；左右滚动查看更多字段。</p>
+      <div class="fin-ledger-pagination"><span>共 ${rows.length} 笔${rows.length?` · 显示 ${state.ledgerPage*state.pageSize+1}–${state.ledgerPage*state.pageSize+items.length} 笔`:''}</span><span class="fin-page-position">第 ${state.ledgerPage+1} / ${pages} 页</span><label>每页 <select data-field="pageSize" aria-label="每页显示条数">${[10,20,50,100].map(size=>`<option value="${size}" ${state.pageSize===size?'selected':''}>${size} 条</option>`).join('')}</select></label><div class="fin-pages"><button data-action="first-ledger-page" ${!state.ledgerPage?'disabled':''}>首页</button><button data-action="previous-ledger-page" ${!state.ledgerPage?'disabled':''}>上一页</button>${pageNumbers(pages)}<button data-action="next-ledger-page" ${state.ledgerPage>=pages-1?'disabled':''}>下一页</button><button data-action="last-ledger-page" ${state.ledgerPage>=pages-1?'disabled':''}>尾页</button></div><div class="fin-page-jump"><label>跳至 <input type="number" min="1" max="${pages}" step="1" value="${state.ledgerPage+1}" data-page-jump aria-label="跳转页码"> 页</label><button data-action="jump-ledger-page">跳转</button><span data-page-error role="status"></span></div></div>`;
   }
   const balanceLabels = { matched: '核对一致', mismatch: '余额不一致 · 待审核', 'order-review': '交易顺序待审核', 'invalid-source': '原表余额格式异常', 'no-source': '无原表余额', unavailable: '暂无法核对' };
   function balanceCell(row) {
     const amount = Number.isSafeInteger(row.calculatedBalanceCents) ? money(row.calculatedBalanceCents) : '—';
-    return `<strong>${amount}</strong><small class="${['mismatch','order-review','invalid-source'].includes(row.balanceStatus) ? 'fin-warn' : 'fin-hint'}" title="${esc(row.balanceReason || '')}">${balanceLabels[row.balanceStatus] || '无原表余额'}</small>`;
+    const status=row.balanceStatus||'no-source', label=balanceLabels[status]||'未核对';
+    const warning=['mismatch','order-review','invalid-source'].includes(status);
+    const hint=`${label}；银行原表余额：${Number.isSafeInteger(row.sourceBalanceCents)?money(row.sourceBalanceCents)+' 元':'未提供'}${Number.isSafeInteger(row.balanceDifferenceCents)?'；差额：'+money(row.balanceDifferenceCents)+' 元':''}${row.balanceReason?'；'+row.balanceReason:''}`;
+    return `<span class="fin-balance-line"><strong title="账面计算余额">${amount}</strong><button class="fin-balance-status ${warning?'is-warning':status==='matched'?'is-matched':'is-neutral'}" data-detail-id="${esc(row.id)}" title="${esc(hint)}" aria-label="查看余额详情：${esc(hint)}">${({matched:'✓',mismatch:'待核','order-review':'顺序','invalid-source':'异常','no-source':'—',unavailable:'待查'})[status]||'待查'}</button></span>`;
   }
   function balanceReviewBanner() {
     const review = state.balanceReview || {}, candidate = review.openingCandidate;
-    return `<div class="fin-balance-review-banner"><span>${review.pendingCount ? `完整台账中 ${review.pendingCount} 笔余额待审核。请先核对最早差异，后续差异可能由前面的记录引起。` : '余额依据完整历史台账逐笔计算。'}${review.unavailableCount ? ` ${review.unavailableCount} 笔暂无法核对。` : ''}</span><button data-action="balance-review">查看余额核对</button>${candidate && state.canSetBalance ? '<button data-action="candidate-opening">确认候选期初余额</button>' : ''}</div>`;
+    if(!review.pendingCount&&!review.unavailableCount&&!candidate)return '';
+    const first=(review.items||[]).find(r=>String(r.id)===String(review.firstPendingId));
+    return `<div class="fin-balance-review-banner ${review.pendingCount?'has-warning':'is-quiet'}"><span>${review.pendingCount ? `完整台账 ${review.pendingCount} 笔余额待审核，优先核对最早差异。${first?` 最早：${esc(first.recordDate||first.date)} · ${esc(first.summary)}${Number.isSafeInteger(first.balanceDifferenceCents)?` · 差额 ¥ ${money(first.balanceDifferenceCents)}`:''}`:''}` : '账面余额按完整历史台账计算，银行原表余额在明细中单独保留。'}${review.unavailableCount ? ` ${review.unavailableCount} 笔暂无法核对。` : ''}</span><button data-action="balance-review">查看余额核对</button>${candidate && state.canSetBalance ? '<button data-action="candidate-opening">确认候选期初余额</button>' : ''}</div>`;
   }
   function reviewRows() { return (state.balanceReview?.items || []).filter(row => ['mismatch','order-review','invalid-source'].includes(row.balanceStatus) || row.balanceStatus === 'unavailable' && Number.isSafeInteger(row.sourceBalanceCents)).sort((a,b) => String(a.recordDate || a.date).localeCompare(String(b.recordDate || b.date)) || (a.dayPosition || 0) - (b.dayPosition || 0)); }
   function balanceReviewView() {
     const rows = reviewRows(), pages = Math.max(1, Math.ceil(rows.length / 20)); state.reviewPage = Math.min(state.reviewPage, pages - 1);
-    return `<div class="fin-subhead"><button data-action="cancel-balance-review">← 返回台账</button><h1>余额核对与人工审核</h1></div><section class="fin-panel">${balanceReviewBanner()}<p class="fin-hint">按日期从早到晚审核。不自动修改金额或原表余额；调整后会重新计算后续余额。</p><div class="fin-table-wrap"><table><thead><tr><th>日期 / 原表位置</th><th>摘要</th><th>计算余额</th><th>原表余额</th><th>差额（计算 − 原表）</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows.slice(state.reviewPage*20,(state.reviewPage+1)*20).map(row => `<tr><td>${esc(row.recordDate || row.date)}<small>${esc(row.sourceFileName || '手工录入')} ${esc(row.sourceSheetName || '')} ${row.sourceRowNumber ? `第 ${row.sourceRowNumber} 行` : ''}</small></td><td class="fin-summary-cell">${esc(row.summary)}</td><td>${Number.isSafeInteger(row.calculatedBalanceCents) ? money(row.calculatedBalanceCents) : '—'}</td><td>${Number.isSafeInteger(row.sourceBalanceCents) ? money(row.sourceBalanceCents) : '—'}</td><td>${Number.isSafeInteger(row.balanceDifferenceCents) ? money(row.balanceDifferenceCents) : '—'}</td><td>${esc(balanceLabels[row.balanceStatus])}<small>${esc(row.balanceReason || '')}</small></td><td><button data-locate-id="${esc(row.id)}">定位数据</button>${state.canRefine ? `<button data-review-edit="${esc(row.id)}">修改数据</button>${row.dayCount > 1 ? `<button data-order-date="${esc(row.recordDate || row.date)}">调整同日顺序</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="fin-empty">暂无需要人工审核的余额差异。没有原表余额的记录仅展示计算余额。</td></tr>'}</tbody></table></div><div class="fin-pages"><button data-action="previous-review-page" ${!state.reviewPage ? 'disabled' : ''}>上一页</button><span>${state.reviewPage+1} / ${pages} 页 · ${rows.length} 笔</span><button data-action="next-review-page" ${state.reviewPage>=pages-1 ? 'disabled' : ''}>下一页</button></div></section>`;
+    return `<div class="fin-panel-title fin-review-heading"><h2>余额核对与人工审核</h2><button data-action="cancel-balance-review">返回收支明细</button></div><section class="fin-panel">${balanceReviewBanner()}<p class="fin-hint">按日期从早到晚审核，先处理第一笔差异，后续可能受前笔影响。账面计算值与银行原表值分别保留；人工调整后重新计算后续余额。</p><div class="fin-table-wrap"><table><thead><tr><th>日期 / 原表位置</th><th>摘要</th><th>账面计算余额</th><th>银行原表余额</th><th>差额（计算 − 原表）</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows.slice(state.reviewPage*20,(state.reviewPage+1)*20).map(row => `<tr class="${String(row.id)===String(state.balanceReview?.firstPendingId)?'fin-first-difference':''}"><td>${esc(row.recordDate || row.date)}<small>${esc(row.sourceFileName || '手工录入')} ${esc(row.sourceSheetName || '')} ${row.sourceRowNumber ? `第 ${row.sourceRowNumber} 行` : ''}</small></td><td class="fin-summary-cell">${esc(row.summary)}</td><td>${Number.isSafeInteger(row.calculatedBalanceCents) ? money(row.calculatedBalanceCents) : '—'}</td><td>${Number.isSafeInteger(row.sourceBalanceCents) ? money(row.sourceBalanceCents) : '—'}</td><td>${Number.isSafeInteger(row.balanceDifferenceCents) ? money(row.balanceDifferenceCents) : '—'}</td><td>${esc(balanceLabels[row.balanceStatus])}<small>${esc(row.balanceReason || '')}</small></td><td><button data-locate-id="${esc(row.id)}">定位数据</button>${state.canRefine ? `<button data-review-edit="${esc(row.id)}">修改数据</button>${row.dayCount > 1 ? `<button data-order-date="${esc(row.recordDate || row.date)}">调整同日顺序</button>` : ''}` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="fin-empty">暂无需要人工审核的余额差异。没有原表余额的记录仅展示计算余额。</td></tr>'}</tbody></table></div><div class="fin-pages"><button data-action="previous-review-page" ${!state.reviewPage ? 'disabled' : ''}>上一页</button><span>${state.reviewPage+1} / ${pages} 页 · ${rows.length} 笔</span><button data-action="next-review-page" ${state.reviewPage>=pages-1 ? 'disabled' : ''}>下一页</button></div></section>`;
   }
   function orderView() {
     return `<div class="fin-subhead"><button data-action="cancel-order">← 返回余额审核</button><h1>调整 ${esc(state.orderDate)} 的交易顺序</h1></div><section class="fin-panel"><p class="fin-hint">从上到下为当天实际发生顺序。先发生的交易放在前面，保存后逐笔重新计算。</p><div class="fin-table-wrap"><table><thead><tr><th>顺序</th><th>摘要</th><th>金额</th><th>来源</th><th>调整</th></tr></thead><tbody>${state.orderRows.map((row,i) => `<tr><td>${i+1}</td><td>${esc(row.summary)}</td><td>${(row.recordType || row.type)==='income'?'收入':'支出'} ${money(row.amountCents)}</td><td>${esc(row.sourceSheetName || '手工')} ${row.sourceRowNumber ? `第 ${row.sourceRowNumber} 行` : ''}</td><td><button data-order-move="${i}" data-direction="-1" ${i===0?'disabled':''}>上移</button><button data-order-move="${i}" data-direction="1" ${i===state.orderRows.length-1?'disabled':''}>下移</button></td></tr>`).join('')}</tbody></table></div>${state.orderError ? `<p role="alert" class="fin-error">${esc(state.orderError)}</p>` : ''}</section><div class="fin-sticky"><button data-action="cancel-order" ${state.busy?'disabled':''}>取消</button><button class="primary" data-action="save-order" ${state.busy?'disabled':''}>确认交易顺序</button></div>`;
@@ -120,25 +162,28 @@
   function refreshLedger() {
     const results = state.host.querySelector?.('[data-ledger-results]');
     if (!results) return render();
+    const scrollLeft = results.querySelector?.('.fin-ledger-scroll')?.scrollLeft || 0;
     results.innerHTML = ledgerResults();
+    const scroll = results.querySelector?.('.fin-ledger-scroll'); if (scroll) scroll.scrollLeft = scrollLeft;
     const chips = state.host.querySelector('[data-chart-filters]'); if (chips) chips.innerHTML = filterChips();
     const typeInput = state.host.querySelector('[data-field="type"]'); if (typeInput) typeInput.value = state.type;
     const clear = state.host.querySelector('[data-action="clear-search"]'); if (clear) clear.hidden = !state.search;
     const count = state.host.querySelector('[data-ledger-count]');
     if (count) count.textContent = `${visible().length} 笔`;
     const button = state.host.querySelector('[data-action="batch-delete"]');
-    if (button) { button.disabled = !state.selectedIds.size; button.textContent = `删除所选 (${state.selectedIds.size})`; }
+    if (button) { button.hidden=!state.selectedIds.size;button.disabled = !state.selectedIds.size; button.textContent = `删除所选 (${state.selectedIds.size})`; }
   }
   function filterChips() {
-    if (!state.chartMonth && !state.chartCategory) return '<small class="fin-hint">点击图表可筛选下方台账</small>';
-    return `<span>图表筛选：</span>${state.chartMonth ? `<strong>${esc(state.chartMonth)}</strong>` : ''}${state.chartCategory ? `<strong>${esc(state.chartCategory)}</strong>` : ''}<strong>${state.type === 'income' ? '收入' : '支出'}</strong><button data-action="clear-chart-filters">清除图表筛选</button>`;
+    const extra=[state.categoryFilter&&('科目：'+state.categoryFilter),state.counterpartyFilter&&('户名：'+state.counterpartyFilter),(state.amountMin||state.amountMax)&&('金额：'+(state.amountMin||'0')+' 至 '+(state.amountMax||'不限')+' 元'),state.balanceFilter&&('核对状态：'+({pending:'待审核',matched:'核对一致','no-source':'无原表余额',unavailable:'暂无法核对'}[state.balanceFilter]||state.balanceFilter)),state.batchFilter&&'所选导入批次'].filter(Boolean);
+    if(!state.chartMonth&&!state.chartCategory)return extra.length?`<span>当前筛选：</span>${extra.map(v=>`<strong>${esc(v)}</strong>`).join('')}`:'';
+    return `<span>图表筛选：</span>${state.chartMonth ? `<strong>${esc(state.chartMonth)}</strong>` : ''}${state.chartCategory ? `<strong>${esc(state.chartCategory)}</strong>` : ''}<strong>${state.type === 'income' ? '收入' : '支出'}</strong>${extra.map(v=>`<strong>${esc(v)}</strong>`).join('')}<button data-action="clear-chart-filters">清除图表筛选</button>`;
   }
   function drillDown({ month, category, selection, type }) {
     if (state.type !== type && state.categoryType !== type) { state.chartCategory = ''; state.chartSelection = null; }
     state.type = type;
     if (month) state.chartMonth = month;
     if (category) { state.chartCategory = category; state.chartSelection = selection || { categories: [category] }; state.categoryType = type; }
-    state.ledgerPage = 0; state.selectedIds.clear(); refreshLedger();
+    state.ledgerPage = 0; state.selectedIds.clear();state.tab='ledger';render(); refreshLedger();
     state.host.querySelector?.('[data-ledger-panel]')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }
   function shareView(result) {
@@ -185,24 +230,30 @@
     const paragraphs = text.replace(/\*\*([^*]+)\*\*/g, '$1').split(/\n+/).filter(Boolean);
     return `${stale}<div class="fin-analysis-summary">${paragraphs.slice(0, 3).map(line => `<p>${esc(line.replace(/^#+\s*/, ''))}</p>`).join('')}</div>${paragraphs.length > 3 ? `<details class="fin-analysis-details"><summary>展开完整分析</summary>${paragraphs.slice(3).map(line => `<p>${esc(line.replace(/^#+\s*/, ''))}</p>`).join('')}</details>` : ''}`;
   }
-  function ledgerView() {
-    const totals = state.report?.totals || {};
-    const datebar = `<section class="fin-datebar"><strong>日期范围</strong><button data-action="recent-data" ${state.busy ? 'disabled' : ''} class="${state.periodMode==='recent'?'active':''}">最近数据</button><button data-preset="month" ${state.busy ? 'disabled' : ''}>本月</button><button data-preset="last" ${state.busy ? 'disabled' : ''}>上月</button><button data-preset="year" ${state.busy ? 'disabled' : ''}>今年</button><label>从 <input type="date" data-field="startDate" value="${state.startDate}"></label><label>至 <input type="date" data-field="endDate" value="${state.endDate}"></label><button class="primary" data-action="apply-dates" ${state.busy ? 'disabled' : ''}>${state.busy ? '加载中…' : '查看分析'}</button></section>${state.periodMode === 'recent' && state.latestDate ? `<p class="fin-recent-hint">最新记录为 ${esc(state.latestDate)}，当前展示 ${Number(state.startDate.slice(0,4))} 年 ${Number(state.startDate.slice(5,7))} 月数据。</p>` : ''}`;
-    if (state.busy && !state.report) return `${toolbar()}<section class="fin-panel" role="status">正在读取收支台账并定位最近数据…</section>`;
-    if (state.loadError) return `${toolbar()}${datebar}<section class="fin-panel fin-error" role="alert"><p>读取财务数据失败：${esc(state.loadError)}</p><div class="fin-inline"><button data-action="reload">重试</button><button data-action="recent-data">恢复最近数据</button><button data-action="return-overview">← 返回工作台</button></div></section>`;
-    if (!state.busy && (state.periodMode === 'recent' && !state.latestDate || !state.report?.recordCount)) return `${toolbar()}${datebar}${balanceCard()}<section class="fin-panel fin-no-records"><h2>${state.periodMode === 'recent' ? '暂无收支数据' : '所选日期范围暂无收支记录'}</h2><p class="fin-hint">${state.periodMode === 'recent' ? '可新增收支或导入 Excel 表格；仅有未来或无效记录时，不计入最近数据。' : '可以调整日期，或查看最近有记录的月份。'}</p><div class="fin-inline">${state.periodMode !== 'recent' ? '<button data-action="recent-data">查看最近数据</button>' : ''}<button data-action="add">新增收支</button><button class="primary" data-action="import">导入 Excel</button></div></section>`;
-    return `${toolbar()}${datebar}
-      <div class="fin-stats"><article><span>总收入</span><strong>¥ ${money(totals.incomeCents)}</strong><small>${totals.incomeCount || 0} 笔收入</small></article><article><span>总支出</span><strong>¥ ${money(totals.expenseCents)}</strong><small>${totals.expenseCount || 0} 笔支出</small></article><article class="${totals.balanceCents < 0 ? 'fin-negative' : ''}"><span>期间收支结余</span><strong>¥ ${money(totals.balanceCents)}</strong><small>${totals.balanceCents < 0 ? '支出高于收入' : '收入减去支出'}</small></article><article><span>收支记录</span><strong>${state.report?.recordCount || 0} 笔</strong><small>${esc(state.report?.startDate || state.startDate)} 至 ${esc(state.report?.endDate || state.endDate)}</small></article></div>
+  function analysisView(totals) { return `<div class="fin-stats"><article><span>总收入</span><strong>¥ ${money(totals.incomeCents)}</strong><small>${totals.incomeCount || 0} 笔收入</small></article><article><span>总支出</span><strong>¥ ${money(totals.expenseCents)}</strong><small>${totals.expenseCount || 0} 笔支出</small></article><article class="${totals.balanceCents < 0 ? 'fin-negative' : ''}"><span>期间收支结余</span><strong>¥ ${money(totals.balanceCents)}</strong><small>${totals.balanceCents < 0 ? '支出高于收入' : '收入减去支出'}</small></article><article><span>收支记录</span><strong>${state.report?.recordCount || 0} 笔</strong><small>${esc(state.report?.startDate || state.startDate)} 至 ${esc(state.report?.endDate || state.endDate)}</small></article></div>
       ${balanceCard()}<div class="fin-chart-grid"><section class="fin-panel"><div class="fin-panel-title"><h2>月度收支趋势</h2><span>单位：元</span></div><div class="fin-chart" data-fin-chart="monthly" role="img" aria-label="月度收入和支出柱状图"></div></section>
       <section class="fin-panel"><div class="fin-panel-title"><h2>科目占比</h2>${state.canRefine ? `<button data-action="refine-categories" ${state.busy || !state.report?.recordCount ? 'disabled' : ''}>智能整理收支科目</button>` : ''}<div class="fin-chart-switch"><button data-chart-type="expense" class="${state.chartType === 'expense' ? 'active' : ''}">支出</button><button data-chart-type="income" class="${state.chartType === 'income' ? 'active' : ''}">收入</button></div></div><div class="fin-chart-grouping"><label>展示方式 <select data-field="chartMode" aria-label="科目展示方式">${[['auto','自动'],['summary','汇总大类'],['detail','具体科目']].map(([value,label])=>`<option value="${value}" ${state.chartMode===value?'selected':''}>${label}</option>`).join('')}</select></label><small>${chartGroups.chartCategories(state.report || {}, {type:state.chartType,mode:state.chartMode}).mode==='summary'?'已按用途汇总，点击大类查看包含的台账':'展示具体科目，点击科目筛选台账'}</small></div><div class="fin-chart" data-fin-chart="category" role="img" aria-label="科目金额占比环形图"></div></section></div>
-      ${narrativePanel()}
-      <section class="fin-panel" data-ledger-panel><div class="fin-panel-title"><h2>收支台账</h2><span data-ledger-count>${visible().length} 笔</span></div><div class="fin-list-tools"><div class="fin-search-box"><input data-field="search" aria-label="搜索收支台账" placeholder="搜索摘要、科目、金额或凭证号" value="${esc(state.search)}"><button data-action="clear-search" aria-label="清空搜索" title="清空搜索" ${state.search ? '' : 'hidden'}>×</button></div><select data-field="type"><option value="">全部类型</option><option value="income" ${state.type === 'income' ? 'selected' : ''}>收入</option><option value="expense" ${state.type === 'expense' ? 'selected' : ''}>支出</option></select><button data-action="batch-delete" ${state.selectedIds.size ? '' : 'disabled'}>删除所选 (${state.selectedIds.size})</button></div><div class="fin-chart-filters" data-chart-filters>${filterChips()}</div>${balanceReviewBanner()}<div data-ledger-results>${ledgerResults()}</div></section>`;
+      ${narrativePanel()}`; }
+  function ledgerView() {
+    const totals=state.report?.totals||{};
+    const datebar=`<section class="fin-datebar"><strong>日期范围</strong><button data-action="all-data" ${state.busy?'disabled':''} class="${state.periodMode==='all'?'active':''}">全部</button><button data-preset="month" ${state.busy?'disabled':''}>本月</button><button data-preset="last" ${state.busy?'disabled':''}>上月</button><button data-preset="year" ${state.busy?'disabled':''}>今年</button><label>从 <input type="date" data-field="startDate" value="${state.startDate}"></label><label>至 <input type="date" data-field="endDate" value="${state.endDate}"></label><button class="primary" data-action="apply-dates" ${state.busy?'disabled':''}>${state.busy?'加载中…':'查询'}</button></section><p class="fin-recent-hint">${state.periodMode==='all'?`当前显示全部收支，跨年度查询 · ${esc(state.startDate)} 至 ${esc(state.endDate)}`:`当前日期范围：${esc(state.startDate)} 至 ${esc(state.endDate)}`} · 合计覆盖全部筛选页。</p>`;
+    const chrome=toolbar()+navigation();
+    if(state.busy)return `${chrome}<section class="fin-panel" role="status">正在读取收支台账，请稍候…</section>`;
+    if(state.loadError)return `${chrome}${datebar}<section class="fin-panel fin-error" role="alert"><p>读取财务数据失败：${esc(state.loadError)}</p><div class="fin-inline"><button data-action="reload">重试</button><button data-action="all-data">恢复全部收支</button><button data-action="return-overview">← 返回工作台</button></div></section>`;
+    if(state.tab==='batches')return chrome+batchesView();
+    if(state.tab==='balance')return chrome+balanceReviewView();
+    if(!state.report?.recordCount)return `${chrome}${datebar}${balanceCard()}<section class="fin-panel fin-no-records"><h2>${state.periodMode==='all'?'暂无收支数据':'所选日期范围暂无收支记录'}</h2><p class="fin-hint">${state.periodMode==='all'?'可新增收支或导入 Excel 表格；无有效交易日期的记录不计入日期统计。':'可以调整日期，或查看全部收支。'}</p><div class="fin-inline"><button data-action="all-data">查看全部收支</button><button data-action="add">新增收支</button><button class="primary" data-action="import">导入 Excel</button></div></section>`;
+    if(state.tab==='analysis')return chrome+datebar+analysisView(totals);
+    const categoryOptions=[...new Set((state.report?.records||[]).map(r=>r.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+    return `${chrome}${datebar}<div class="fin-ledger-balance">${balanceCard()}</div><section class="fin-panel" data-ledger-panel><div class="fin-ledger-controls"><div class="fin-list-toolbar"><div class="fin-panel-title"><h2>收支台账</h2><span data-ledger-count>${visible().length} 笔</span></div><div class="fin-list-tools"><div class="fin-search-box"><input data-field="search" aria-label="搜索收支台账" placeholder="摘要 / 户名 / 账号 / 流水号 / 金额" value="${esc(state.search)}"><button data-action="clear-search" aria-label="清空搜索" ${state.search?'':'hidden'}>×</button></div><select data-field="type" aria-label="收支类型"><option value="">全部类型</option><option value="income" ${state.type==='income'?'selected':''}>收入</option><option value="expense" ${state.type==='expense'?'selected':''}>支出</option></select><select data-extra-filter="categoryFilter" aria-label="科目筛选"><option value="">全部科目</option>${categoryOptions.map(c=>`<option value="${esc(c)}" ${state.categoryFilter===c?'selected':''}>${esc(c)}</option>`).join('')}</select><button data-action="toggle-more-filters" aria-expanded="${!!state.moreFilters}">更多筛选 ${state.moreFilters?'⌃':'⌄'}</button><button data-action="open-columns">列设置</button><button data-action="clear-ledger-filters">清除筛选</button>${state.canRefine?`<button data-action="batch-delete" ${state.selectedIds.size?'':'hidden disabled'}>删除所选 (${state.selectedIds.size})</button>`:''}</div></div><div class="fin-more-filters" ${state.moreFilters?'':'hidden'}><label>对方户名<input data-extra-filter="counterpartyFilter" aria-label="对方户名筛选" placeholder="对方户名" value="${esc(state.counterpartyFilter)}"></label><label>最低金额<input type="text" inputmode="decimal" data-extra-filter="amountMin" value="${esc(state.amountMin)}" placeholder="元"></label><label>最高金额<input type="text" inputmode="decimal" data-extra-filter="amountMax" value="${esc(state.amountMax)}" placeholder="元"></label><label>余额状态<select data-extra-filter="balanceFilter" aria-label="余额核对筛选">${[['','全部状态'],['matched','核对一致'],['pending','待审核'],['no-source','无原表余额'],['unavailable','暂无法核对']].map(([v,label])=>`<option value="${v}" ${state.balanceFilter===v?'selected':''}>${label}</option>`).join('')}</select></label></div>${state.batchFilter?'<p class="fin-batch-scope">当前仅查看所选导入批次；点击“清除筛选”恢复当前日期全部记录。</p>':''}${columnSettings()}<div class="fin-chart-filters" data-chart-filters>${filterChips()}</div></div><div data-ledger-results>${ledgerResults()}</div></section>`;
   }
   function balanceCard() {
     const balance = state.accountBalance;
     const text = state.balanceError ? '暂无法读取' : balance?.status === 'ready' ? `¥ ${money(balance.amountCents)}` : balance?.status === 'before-opening' ? '无法计算' : '待设置';
-    const hint = state.balanceError || (balance?.status === 'before-opening' ? '早于期初日期，无法计算' : balance?.status === 'ready' ? `截至 ${balance.asOfDate} · 期初余额加累计收支` : '设置期初日期与余额后，自动计算账户余额');
-    return `<section class="fin-account-balance"><div><span>账户余额</span><strong class="${balance?.amountCents < 0 ? 'negative' : ''}">${esc(text)}</strong><small>${esc(hint)}</small></div>${state.canSetBalance ? '<button data-action="set-opening-balance">设置期初余额</button>' : ''}</section>`;
+    const hint = state.balanceError || (balance?.status === 'before-opening' ? '早于期初日期，无法计算' : balance?.status === 'ready' ? `截至 ${balance.asOfDate} · 期初余额加累计收支 · 银行原表余额见明细` : '设置期初日期与余额后，自动计算账户余额');
+    const visibleHint=state.tab==='ledger'&&balance?.status==='ready'?`截至 ${balance.asOfDate} · 期初加累计收支`:hint;
+    const review=state.balanceReview||{}, pending=review.pendingCount||0;
+    return `<section class="fin-account-balance"><div><span>账面计算余额</span><strong class="${balance?.amountCents < 0 ? 'negative' : ''}">${esc(text)}</strong><small title="${esc(hint)}">${esc(visibleHint)}</small></div><div class="fin-balance-actions">${state.tab==='ledger'&&(pending||review.unavailableCount||review.openingCandidate)?`<button class="fin-review-shortcut" data-action="balance-review">${pending?`${pending} 笔待审核`:'查看余额核对'} ›</button>`:''}${state.canSetBalance ? '<button data-action="set-opening-balance">设置期初余额</button>' : ''}</div></section>`;
   }
   function openingView() {
     const form = state.openingForm || {};
@@ -222,7 +273,7 @@
   }
   function disposeCharts() { charts.forEach(chart => chart.dispose()); charts = []; resizeObserver?.disconnect(); }
   function mountCharts() {
-    if (state.mode !== 'ledger') return;
+    if (state.mode !== 'ledger' || state.tab !== 'analysis') return;
     const months = state.report?.months || [];
     const parts = chartGroups.chartCategories(state.report || {}, { type: state.chartType, mode: state.chartMode }).parts;
     const nodes = state.host.querySelectorAll?.('[data-fin-chart]') || [];
@@ -257,10 +308,10 @@
   }
   function formView() {
     const form = state.form || {}; const original = state.records.find(row => row.id === form.id);
-    return `<div class="fin-subhead"><button data-action="cancel-form">← 返回台账</button><h1>${form.id ? '编辑收支' : '新增收支'}</h1></div><section class="fin-panel fin-form">${original ? `<div class="fin-balance-review-banner"><span>计算余额：${Number.isSafeInteger(original.calculatedBalanceCents) ? money(original.calculatedBalanceCents) : '暂无法计算'} 元 · 原表余额：${Number.isSafeInteger(original.sourceBalanceCents) ? money(original.sourceBalanceCents) : '无'} · ${esc(balanceLabels[original.balanceStatus] || '')}</span>${state.canRefine && original.dayCount > 1 ? `<button data-order-date="${esc(original.recordDate || original.date)}">调整同日顺序</button>` : ''}</div>` : ''}<div class="fin-form-grid"><label>日期<input type="date" data-form="recordDate" value="${esc(form.recordDate)}"></label><label>类型<select data-form="recordType"><option value="income" ${form.recordType === 'income' ? 'selected' : ''}>收入</option><option value="expense" ${form.recordType === 'expense' ? 'selected' : ''}>支出</option></select></label><label>科目<select data-form="category">${options(form.recordType || 'income', form.category)}</select></label><label>金额（元）<input type="number" step="0.01" min="0.01" data-form="amount" value="${esc(form.amount)}"></label><label class="span2">摘要<input data-form="summary" value="${esc(form.summary)}" placeholder="写明这笔收支的用途或来源"></label><label>经办人<input data-form="handler" value="${esc(form.handler)}"></label><label>对方单位 / 个人<input data-form="counterparty" value="${esc(form.counterparty)}"></label><label>凭证号<input data-form="voucherNo" value="${esc(form.voucherNo)}"></label><label>备注<input data-form="remarks" value="${esc(form.remarks)}"></label></div>${state.formError ? `<p class="fin-error">${esc(state.formError)}</p>` : ''}</section><div class="fin-sticky"><button data-action="cancel-form">取消</button><button class="primary" data-action="save-form" ${state.busy ? 'disabled' : ''}>${form.id ? '保存修改' : '保存收支'}</button></div>`;
+    return `<div class="fin-subhead"><button data-action="cancel-form">← 返回台账</button><h1>${form.id ? '编辑收支' : '新增收支'}</h1></div><section class="fin-panel fin-form">${original ? `<div class="fin-balance-review-banner"><span>计算余额：${Number.isSafeInteger(original.calculatedBalanceCents) ? money(original.calculatedBalanceCents) : '暂无法计算'} 元 · 原表余额：${Number.isSafeInteger(original.sourceBalanceCents) ? money(original.sourceBalanceCents) : '无'} · ${esc(balanceLabels[original.balanceStatus] || '')}</span>${state.canRefine && original.dayCount > 1 ? `<button data-order-date="${esc(original.recordDate || original.date)}">调整同日顺序</button>` : ''}</div>` : ''}<div class="fin-form-grid"><label>日期<input type="date" data-form="recordDate" value="${esc(form.recordDate)}"></label><label>类型<select data-form="recordType"><option value="income" ${form.recordType === 'income' ? 'selected' : ''}>收入</option><option value="expense" ${form.recordType === 'expense' ? 'selected' : ''}>支出</option></select></label><label>科目<select data-form="category">${options(form.recordType || 'income', form.category)}</select></label><label>金额（元）<input type="number" step="0.01" min="0.01" data-form="amount" value="${esc(form.amount)}"></label><label class="span2">摘要<input data-form="summary" value="${esc(form.summary)}" placeholder="写明这笔收支的用途或来源"></label><label>经办人<input data-form="handler" value="${esc(form.handler)}"></label><label>对方户名<input data-form="counterparty" value="${esc(form.counterparty)}" placeholder="单位或个人账户名称"></label><label>对方账号<input type="text" data-form="counterpartyAccount" value="${esc(form.counterpartyAccount)}" autocomplete="off"></label><label>交易时间<input type="text" data-form="transactionTime" value="${esc(form.transactionTime)}" placeholder="如 16:18"></label><label>交易流水号<input type="text" data-form="bankTransactionNo" value="${esc(form.bankTransactionNo)}"></label><label class="span2">交易信息<textarea data-form="transactionInfo" rows="2">${esc(form.transactionInfo)}</textarea></label><label>凭证号<input data-form="voucherNo" value="${esc(form.voucherNo)}"></label><label>备注<input data-form="remarks" value="${esc(form.remarks)}"></label></div>${state.formError ? `<p class="fin-error">${esc(state.formError)}</p>` : ''}</section><div class="fin-sticky"><button data-action="cancel-form">取消</button><button class="primary" data-action="save-form" ${state.busy ? 'disabled' : ''}>${form.id ? '保存修改' : '保存收支'}</button></div>`;
   }
   function importMappingView(sheet) {
-    const names = { date: '日期', month: '月', day: '日', summary: '摘要', amount: '单笔金额', income: '收入金额', expense: '支出金额', balance: '原表余额', type: '类型', category: '科目', remarks: '备注' };
+    const names = { date: '日期', month: '月', day: '日', summary: '摘要', amount: '单笔金额', income: '收入金额', expense: '支出金额', balance: '原表余额', type: '类型', category: '科目', remarks: '备注', counterparty:'对方户名', counterpartyAccount:'对方账号', transactionInfo:'交易信息', transactionTime:'交易时间', bankTransactionNo:'交易流水号' };
     return `<details class="fin-panel fin-mapping"><summary>高级：调整“${esc(sheet.sheetName)}”的识别方式</summary>
       <div class="fin-map-heading"><label>表头行号 <input type="number" min="1" data-header-row="${esc(sheet.sheetName)}" value="${sheet.headerRowNumber || 1}"></label>
       <label>数据年份 <input type="number" min="1900" max="2199" data-map-year="${esc(sheet.sheetName)}" value="${sheet.context?.year || ''}" placeholder="原表未注明时填写"></label></div>
@@ -279,8 +330,8 @@
     const sourceCheck=row.sourceBalanceCheck;
     const problem = row.reviewStatus==='existing' ? '已入账，不重复导入' : row.reviewStatus==='non-business' ? `人工排除：${row.excludeReason}` : row.issues?.join('、') || (row.reviewStatus==='pending' && row.duplicateKind==='suspect' ? '其他来源相似，待确认' : row.balanceConfirmation ? '已人工确认，保留待审核' : '自动校验通过');
     return `<tr data-import-row="${esc(row.key)}" class="${included ? '' : 'suspect'}"><td>${esc(row.sheetName)} / ${row.sourceRowNumber}</td><td>${esc(row.recordDate || row.sourceDate || '未识别')}</td>
-      <td>${row.recordType === 'income' ? '收入' : row.recordType === 'expense' ? '支出' : '未识别'}</td><td>${esc(row.category || '未识别')}${row.categorySource === 'ai' ? '<small class="fin-source">AI</small>' : ''}</td>
-      <td>${esc(row.summary || '未识别')}</td><td>${Number.isSafeInteger(row.amountCents) ? `¥ ${money(row.amountCents)}` : '金额待识别'}${Number.isSafeInteger(row.sourceBalanceCents) ? `<small>原表余额 ${money(row.sourceBalanceCents)}</small><small>${esc(balanceLabels[row.balanceStatus] || '待核对')}${Number.isSafeInteger(row.calculatedBalanceCents) ? ` · 计算 ${money(row.calculatedBalanceCents)}` : ''}${Number.isSafeInteger(row.balanceDifferenceCents) && row.balanceDifferenceCents !== 0 ? ` · 差额 ${money(row.balanceDifferenceCents)}` : ''}</small>` : ''}${sourceCheck ? `<small>前笔余额 ${Number.isSafeInteger(sourceCheck.previousCents)?money(sourceCheck.previousCents):'无可靠起点'} · 预计余额 ${Number.isSafeInteger(sourceCheck.expectedCents)?money(sourceCheck.expectedCents):'无法计算'}</small><small>${esc(sourceCheck.reason)}${Number.isSafeInteger(sourceCheck.differenceCents)?` · 差额 ${money(sourceCheck.differenceCents)} 元`:''}${row.balanceConfirmation?' · 已人工确认，保留审核记录':''}</small>${sourceCheck.firstProblemRow&&sourceCheck.status!=='matched'?`<small>本区域最早问题在原表第 ${sourceCheck.firstProblemRow} 行，后续可能受前笔影响</small>`:''}` : ''}</td><td><span class="${included ? 'fin-ready' : 'fin-warn'}">${esc(problem)}</span></td>
+      <td>${row.recordType === 'income' ? '收入' : row.recordType === 'expense' ? '支出' : '未识别'}</td><td>${esc(row.category || '未识别')} <span class="fin-category-source" data-tone="${esc(presentation.classification(row).tone)}" title="${esc(presentation.classification(row).description)}">${esc(presentation.classification(row).label)}</span></td>
+      <td>${esc(row.summary || '未提供摘要 · 待核实')}<small>${esc(row.transactionInfo || '')}</small><small>${esc(row.counterparty || '')}${row.counterpartyAccount ? ' · '+esc(row.counterpartyAccount) : ''}</small></td><td>${Number.isSafeInteger(row.amountCents) ? `¥ ${money(row.amountCents)}` : '金额待识别'}${Number.isSafeInteger(row.sourceBalanceCents) ? `<small>原表余额 ${money(row.sourceBalanceCents)}</small><small>${esc(balanceLabels[row.balanceStatus] || '待核对')}${Number.isSafeInteger(row.calculatedBalanceCents) ? ` · 计算 ${money(row.calculatedBalanceCents)}` : ''}${Number.isSafeInteger(row.balanceDifferenceCents) && row.balanceDifferenceCents !== 0 ? ` · 差额 ${money(row.balanceDifferenceCents)}` : ''}</small>` : ''}${sourceCheck ? `<small>前笔余额 ${Number.isSafeInteger(sourceCheck.previousCents)?money(sourceCheck.previousCents):'无可靠起点'} · 预计余额 ${Number.isSafeInteger(sourceCheck.expectedCents)?money(sourceCheck.expectedCents):'无法计算'}</small><small>${esc(sourceCheck.reason)}${Number.isSafeInteger(sourceCheck.differenceCents)?` · 差额 ${money(sourceCheck.differenceCents)} 元`:''}${row.balanceConfirmation?' · 已人工确认，保留审核记录':''}</small>${sourceCheck.firstProblemRow&&sourceCheck.status!=='matched'?`<small>本区域最早问题在原表第 ${sourceCheck.firstProblemRow} 行，后续可能受前笔影响</small>`:''}` : ''}</td><td><span class="${included ? 'fin-ready' : 'fin-warn'}">${esc(problem)}</span></td>
       <td><button data-edit-import="${esc(row.key)}">${state.editingKey === row.key ? '收起' : '调整'}</button></td></tr>
       ${state.editingKey === row.key ? `<tr class="fin-import-edit"><td colspan="8"><div class="fin-edit-grid">
       <label>日期<input type="date" data-row-key="${esc(row.key)}" data-row-field="recordDate" value="${esc(row.recordDate)}"></label>
@@ -290,6 +341,7 @@
       <label>原表余额识别值（元）<input type="text" inputmode="decimal" data-row-key="${esc(row.key)}" data-row-field="sourceBalanceCents" value="${Number.isSafeInteger(row.sourceBalanceCents)?row.sourceBalanceCents/100:''}" placeholder="允许零和负余额"></label><label>本区域交易顺序<input type="number" step="1" data-row-key="${esc(row.key)}" data-row-field="sourceOrder" value="${row.manualFields?.includes('sourceOrder')?row.sourceOrder:row.sourceRowNumber}"></label>
       ${sourceCheck&&sourceCheck.status!=='matched'?`<label class="span2">人工确认依据<input data-balance-reason="${esc(row.key)}" value="${esc(row.balanceConfirmation?.reason||row.balanceReviewReason||'')}" placeholder="先核对原单元格，再填写确认真实交易的依据"></label><button data-confirm-balance="${esc(row.key)}">确认真实交易，保留待审核</button>`:''}
       <label class="span2">摘要<input data-row-key="${esc(row.key)}" data-row-field="summary" value="${esc(row.summary)}"></label>
+      ${[['counterparty','对方户名'],['counterpartyAccount','对方账号'],['transactionInfo','交易信息'],['transactionTime','交易时间'],['bankTransactionNo','交易流水号']].map(([field,label])=>`<label>${label}<input type="text" data-row-key="${esc(row.key)}" data-row-field="${field}" value="${esc(row[field])}"></label>`).join('')}
       <label><input type="checkbox" data-import-key="${esc(row.key)}" ${row.excludedByUser ? '' : 'checked'}> 包含此记录</label><label>非业务行排除原因<input data-exclude-reason="${esc(row.key)}" value="${esc(row.excludeReason)}" placeholder="排除此行时必须填写"></label><details class="span2"><summary>原始单元格内容</summary><p>${esc((row.raw || []).map((value,index)=>`${index+1}列：${value}`).join('；'))}</p></details>
       ${row.duplicateKind === 'suspect' ? `<label>相似记录确认<select data-duplicate-decision="${esc(row.key)}"><option value="">待确认</option><option value="independent" ${row.duplicateDecision==='independent'?'selected':''}>独立交易，正常导入</option><option value="existing" ${row.duplicateDecision==='existing'?'selected':''}>已入账，不重复导入</option></select></label>` : ''}</div></td></tr>` : ''}`;
   }
@@ -326,8 +378,12 @@
   function render() {
     if (!state.host) return;
     if (composing) { pendingRender = true; return; }
+    const ledgerScroll = state.host.querySelector?.('.fin-ledger-scroll');
+    const position = ledgerScroll && {left:ledgerScroll.scrollLeft,top:ledgerScroll.scrollTop};
     disposeCharts();
-    state.host.innerHTML = `<main class="fin-workspace">${state.message ? `<div class="fin-notice ${state.messageType === 'error' ? 'is-error' : ''}" role="status"><span>${esc(state.message)}</span><button data-action="dismiss-message" aria-label="关闭提醒">×</button></div>` : ''}${state.mode === 'balance-review' ? balanceReviewView() : state.mode === 'order' ? orderView() : state.mode === 'refine' ? refinementView() : state.mode === 'import' ? importView() : state.mode === 'form' ? formView() : state.mode === 'opening' ? openingView() : ledgerView()}</main>`;
+    state.host.innerHTML = `<main class="fin-workspace${state.mode==='ledger'&&state.tab==='ledger'&&state.report?.recordCount&&!state.busy&&!state.loadError?' fin-ledger-layout':''}">${state.message ? `<div class="fin-notice ${state.messageType === 'error' ? 'is-error' : ''}" role="status"><span>${esc(state.message)}</span><button data-action="dismiss-message" aria-label="关闭提醒">×</button></div>` : ''}${state.mode === 'balance-review' ? balanceReviewView() : state.mode === 'order' ? orderView() : state.mode === 'refine' ? refinementView() : state.mode === 'import' ? importView() : state.mode === 'form' ? formView() : state.mode === 'opening' ? openingView() : ledgerView()}${state.detailId ? readonlyDetail() : ''}</main>`;
+    const restored = state.host.querySelector?.('.fin-ledger-scroll');
+    if (restored && position) {restored.scrollLeft=position.left;restored.scrollTop=position.top;}
     mountCharts();
   }
   function rowValid(row) { return row.reviewStatus === 'import'; }
@@ -403,7 +459,7 @@
     const rows=new Map(result.sheets.flatMap(sheet=>sheet.rows.map(row=>[`${encodeURIComponent(sheet.sheetName)}:${row.sourceRowNumber}`,row])));
     for (const row of state.rows) {
       const recognized=rows.get(row.key);
-      if (!recognized || row.summary!==recognized.summary || row.recordType!==recognized.recordType || row.categorySource==='manual') continue;
+      if (!recognized || row.summary!==recognized.summary || row.transactionInfo!==recognized.transactionInfo || row.counterparty!==recognized.counterparty || row.recordType!==recognized.recordType || row.categorySource==='manual') continue;
       for (const key of ['category','categorySource','categoryClassificationKey','categoryClassificationStatus','categoryClassificationReason']) row[key]=recognized[key];
     }
     rebuildRows();
@@ -415,7 +471,7 @@
   }
   async function autoClassifySelected(force=false) {
     if (!state.workbook || !state.selectedSheets.size) {state.importPending=0;state.importUncertain=0;return;}
-    state.importStatus='正在根据摘要识别具体科目，AI 正在补充未明确的用途…';state.importError='';render();
+    state.importStatus='正在根据摘要和交易信息识别科目，用途不明的记录保留待核实…';state.importError='';render();
     const sequence=++importRecognitionSequence,previewId=state.workbook.previewId;
     try { const result=await api.classifyFinanceWorkbook({previewId,sheetNames:[...state.selectedSheets],force});if(sequence!==importRecognitionSequence || state.workbook?.previewId!==previewId)return;acceptImportClassification(result); }
     catch (error) { if(sequence===importRecognitionSequence && state.workbook?.previewId===previewId)state.importError=`科目自动识别未完成：${error.message}。已保留原始识别结果，可重试或确认有效记录。`; }
@@ -427,7 +483,7 @@
   function formFromRecord(row) { return { id: row?.id, version: row?.version, recordDate: row?.recordDate || row?.date || today(),
     recordType: row?.recordType || row?.type || 'expense', category: row?.category || expense[0], summary: row?.summary || '',
     amount: row ? (row.amountCents ?? Math.round(Number(row.amount || 0) * 100)) / 100 : '', handler: row?.handler || '',
-    counterparty: row?.counterparty || '', voucherNo: row?.voucherNo || row?.voucherNumber || '', remarks: row?.remarks || '' }; }
+    counterparty: row?.counterparty || '', counterpartyAccount: row?.counterpartyAccount || '', transactionInfo: row?.transactionInfo || '', transactionTime: row?.transactionTime || '', bankTransactionNo: row?.bankTransactionNo || '', voucherNo: row?.voucherNo || row?.voucherNumber || '', remarks: row?.remarks || '' }; }
   function confirmLeave() { return window.confirm('放弃尚未保存的修改吗？'); }
   async function saveForm() {
     try {
@@ -436,11 +492,13 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(form.recordDate) || !Number.isSafeInteger(amountCents) || amountCents <= 0 || !String(form.summary).trim() || !categories[form.recordType].includes(form.category)) throw new Error('请填写完整日期、摘要、金额和科目');
       state.busy = true; render();
       const changes = { recordDate: form.recordDate, recordType: form.recordType, category: form.category,
-        amountCents, summary: form.summary, handler: form.handler, counterparty: form.counterparty,
+        amountCents, summary: form.summary, handler: form.handler, counterparty: form.counterparty, counterpartyAccount: form.counterpartyAccount, transactionInfo: form.transactionInfo, transactionTime: form.transactionTime, bankTransactionNo: form.bankTransactionNo,
         voucherNo: form.voucherNo, remarks: form.remarks };
+      const original=state.records.find(r=>String(r.id)===String(form.id));
+      if(!form.id || original?.category!==form.category || (original?.recordType||original?.type)!==form.recordType)changes.categorySource='manual';
       await request(form.id ? 'PATCH' : 'POST', `/finance-records${form.id ? `/${encodeURIComponent(form.id)}` : ''}`,
         form.id ? { baseVersion: form.version, changes } : changes);
-      state.form = null; state.mode = state.reviewReturn ? 'balance-review' : 'ledger'; state.formError = ''; await load(); notify('收支记录已保存');
+      state.detailId='';state.form = null; state.mode = 'ledger';state.tab=state.reviewReturn?'balance':state.tab; state.formError = ''; await load(); notify('收支记录已保存');
     } catch (error) { state.formError = error.message; state.busy = false; render(); }
   }
   async function commitImport() {
@@ -458,7 +516,7 @@
       const snapshot = await api.createV3ImportSnapshot({ id: batchId, domain: 'finance' });
       if (snapshot?.success === false) throw new Error(snapshot.warning || '创建导入前备份失败');
       const result = await request('POST', '/finance-imports', payload);
-      state.mode = 'ledger'; state.workbook = null; state.rows = []; await load(); notify(`成功导入 ${result.count} 条收支记录${state.balanceReview?.pendingCount ? `，${state.balanceReview.pendingCount} 笔余额待审核，可点击“查看余额核对”定位处理` : ''}`);
+      state.mode = 'ledger';state.tab='ledger';state.batchLoaded=false; state.workbook = null; state.rows = []; await load(); notify(`成功导入 ${result.count} 条收支记录${state.balanceReview?.pendingCount ? `，${state.balanceReview.pendingCount} 笔余额待审核，可点击“查看余额核对”定位处理` : ''}`);
     } catch (error) { state.importError = error.message; render(); }
     finally { state.importBusy = false; render(); }
   }
@@ -482,6 +540,19 @@
     finally { if(sequence===importRecognitionSequence){state.importBusy = previousBusy; render();} }
   }
   async function onAction(action, target) {
+    if(action==='close-detail')return clearDetail();
+    if(action==='toggle-more-filters'){state.moreFilters=!state.moreFilters;return render();}
+    if(action==='clear-ledger-filters'){resetExtraFilters();resetDateFilters();state.search='';state.type='';return render();}
+    if(action==='open-columns'){state.columnSettings=!state.columnSettings;state.columnDraft=structuredClone(state.preferences);return render();}
+    if(action==='close-columns'){state.columnSettings=false;return render();}
+    if(action==='reset-columns'){state.columnDraft=presentation.preferences({pageSize:state.pageSize});return render();}
+    if(action==='apply-columns'){state.preferences=presentation.preferences({...state.columnDraft,pageSize:state.pageSize});rememberPreferences();state.columnSettings=false;return render();}
+    if(action==='reload-batches')return loadBatches();
+    if(action==='previous-batch-page'){state.batchPage=Math.max(0,state.batchPage-1);return render();}
+    if(action==='next-batch-page'){state.batchPage++;return render();}
+    if(action==='close-batch-audit'){state.batchId='';return render();}
+    if(action==='previous-audit-page'){state.auditPage=Math.max(0,state.auditPage-1);return render();}
+    if(action==='next-audit-page'){state.auditPage++;return render();}
     if(action==='confirm-missing-balances'){
       const reason=state.host.querySelector('[data-batch-balance-reason]')?.value.trim();if(!reason||reason.length<2)return notify('请填写确认依据','error');
       reconcileReview();for(const row of state.rows)if(state.selectedSheets.has(row.sheetName)&&row.sourceBalanceCheck?.status==='missing'&&!reviewModel.issuesOf(row,categories).length)row.balanceConfirmation={reason,fingerprint:row.sourceBalanceCheck.fingerprint};
@@ -495,15 +566,15 @@
     if (action === 'duplicates-independent' || action === 'duplicates-existing') { for(const row of state.rows) if(state.selectedSheets.has(row.sheetName) && row.duplicateKind==='suspect') {row.duplicateDecision=action==='duplicates-independent'?'independent':'existing';row.allowDuplicate=false;} return flagDuplicates(); }
     if (action === 'batch-exclude-import') {const reason=String(state.host.querySelector?.('[data-batch-exclude-reason]')?.value || '').trim(), rows=state.rows.filter(row=>state.selectedSheets.has(row.sheetName) && row.reviewStatus==='pending' && row.issues.length);if(reason.length<2 || !rows.length || !window.confirm(`将 ${rows.length} 行认定为非业务行并排除？原因：${reason}`))return;for(const row of rows){row.excludedByUser=true;row.excludeReason=reason;}return flagDuplicates();}
     if (action === 'batch-import-date') {const value=state.host.querySelector?.('[data-batch-import-date]')?.value;if(!reviewModel.validDate(value)) return;for(const row of state.rows) if(state.selectedSheets.has(row.sheetName) && !reviewModel.validDate(row.recordDate)) {row.recordDate=value;row.manualFields=[...new Set([...(row.manualFields || []),'recordDate'])];} return flagDuplicates();}
-    if (action === 'balance-review') { state.reviewPage = 0; state.mode = 'balance-review'; return render(); }
-    if (action === 'cancel-balance-review') { state.mode = 'ledger'; return render(); }
+    if (action === 'balance-review') { state.reviewPage = 0; selectTab('balance'); return; }
+    if (action === 'cancel-balance-review') return selectTab('ledger');
     if (action === 'previous-review-page') { state.reviewPage = Math.max(0, state.reviewPage-1); return render(); }
     if (action === 'next-review-page') { state.reviewPage++; return render(); }
-    if (action === 'cancel-order') { if (state.busy) return; if (JSON.stringify(state.orderRows.map(row=>row.id)) !== state.orderInitial && !confirmLeave()) return; state.mode = 'balance-review'; return render(); }
+    if (action === 'cancel-order') { if (state.busy) return; if (JSON.stringify(state.orderRows.map(row=>row.id)) !== state.orderInitial && !confirmLeave()) return; state.mode = 'ledger';state.tab='balance'; return render(); }
     if (action === 'save-order') {
       if (state.busy || !state.canRefine) return;
       state.busy = true; state.orderError = ''; render();
-      try { await request('PATCH', '/finance-transaction-order', { recordDate: state.orderDate, rows: state.orderRows.map(row => ({ id: row.id, baseVersion: row.version })) }); state.mode = 'balance-review'; await load(); notify('交易顺序已保存，后续余额已重新计算'); }
+      try { await request('PATCH', '/finance-transaction-order', { recordDate: state.orderDate, rows: state.orderRows.map(row => ({ id: row.id, baseVersion: row.version })) }); state.mode = 'ledger';state.tab='balance'; await load(); notify('交易顺序已保存，后续余额已重新计算'); }
       catch(error) { state.orderError = error.message; state.busy = false; render(); } return;
     }
     if (action === 'candidate-opening') {
@@ -546,11 +617,11 @@
     if (action === 'next-import-page') { state.importPage++; return render(); }
     if (action === 'return-overview') { ++loadSequence; clearNarratives(); state.busy = false; window.location.hash = '/overview'; return; }
     if (action === 'reload') return load();
-    if (action === 'recent-data') { if (state.busy) return; clearNarratives(); state.periodMode = 'recent'; resetDateFilters(); return load(); }
+    if (action === 'all-data') { if (state.busy) return; clearNarratives(); state.periodMode = 'all'; resetDateFilters();resetExtraFilters(); state.search = ''; state.type = ''; return load(); }
     if (action === 'apply-dates') { if (state.busy) return; clearNarratives(); state.periodMode = 'manual'; state.balanceCutoff = state.endDate; resetDateFilters(); return load(); }
     if (action === 'add') { state.reviewReturn = false; state.form = formFromRecord(); state.formError = ''; state.mode = 'form'; return render(); }
     if (action === 'import') { state.mode = 'import'; return render(); }
-    if (action === 'cancel-form') { if (confirmLeave()) { state.mode = state.reviewReturn ? 'balance-review' : 'ledger'; state.form = null; render(); } return; }
+    if (action === 'cancel-form') { if (confirmLeave()) { state.mode = 'ledger';state.tab=state.reviewReturn?'balance':state.tab; state.form = null; render(); } return; }
     if (action === 'cancel-import') { if (state.importBusy) return; if (!state.workbook || confirmLeave()) { state.mode = 'ledger'; state.workbook = null; state.rows = []; render(); } return; }
     if (action === 'save-form') return saveForm();
     if (action === 'pick-file') return selectWorkbook();
@@ -562,7 +633,7 @@
     if (action === 'narrative' || action === 'deep-narrative') {
       if (state.narrativeBusy || state.busy || state.datesDirty || !state.report?.recordCount) return;
       const depth = action === 'deep-narrative' ? 'deep' : 'brief';
-      state.narrativeBusy = true; state.narrativeBusyMode = depth; state.narrativeError = ''; render();
+      state.tab='analysis';state.narrativeBusy = true; state.narrativeBusyMode = depth; state.narrativeError = ''; render();
       const period = { startDate: state.report.startDate || state.startDate, endDate: state.report.endDate || state.endDate, analysisDepth: depth };
       const generation = ++narrativeGeneration, activeReport = state.report, revision = reportRevision(), activeHost = state.host;
       try {
@@ -584,14 +655,24 @@
       finally { if (generation === narrativeGeneration) { state.narrativeBusy = false; state.narrativeBusyMode = ''; render(); } }
       return;
     }
-    if (action === 'export') { try { const result = await api.exportFinanceRecords({ ids: visible().map(row => row.id) }); if (!result.canceled) notify('已导出 Excel'); } catch (error) { notify(error.message, 'error'); } return; }
+    if (action === 'export') { const error=extraResult([]).error,rows=visible();if(error)return notify(error,'error');if(!rows.length)return notify('当前筛选没有可导出的收支记录','error');try { const result = await api.exportFinanceRecords({ ids: rows.map(row => row.id) }); if (!result.canceled) notify('已导出 Excel'); } catch (error) { notify(error.message, 'error'); } return; }
     if (action === 'batch-delete') { const ids = [...state.selectedIds]; if (!ids.length || !window.confirm(`确定删除选中的 ${ids.length} 条收支记录吗？`)) return;
       try { for (const id of ids) { const row = state.records.find(item => String(item.id) === id); await request('DELETE', `/finance-records/${encodeURIComponent(id)}`, { baseVersion: row.version }); } await load(); notify('所选记录已删除'); }
       catch (error) { await load(); notify(error.message, 'error'); } return; }
   }
   async function click(event) {
-    const el = event.target.closest('[data-locate-id], [data-review-edit], [data-order-date], [data-order-move], [data-action], [data-ledger-page], [data-chart-type], [data-preset], [data-edit-id], [data-delete-id], [data-remap-sheet], [data-confirm-period], [data-edit-import], [data-confirm-balance]');
-    if (!el) return;
+    const el = event.target.closest('[data-ff-batch], [data-fin-tab], [data-detail-id], [data-detail-edit], [data-batch-records], [data-batch-audit], [data-locate-id], [data-review-edit], [data-order-date], [data-order-move], [data-action], [data-ledger-page], [data-chart-type], [data-preset], [data-edit-id], [data-delete-id], [data-remap-sheet], [data-confirm-period], [data-edit-import], [data-confirm-balance]');
+    if (!el) {const row=event.target.closest('[data-ledger-row]');if(row&&!event.target.closest('button,input,select,a'))openDetail(row.dataset.ledgerRow);return;}
+    if(el.dataset.ffBatch) {
+      if(!state.canRefine || !window.FundsFinanceUI)return;
+      try { const changed=await window.FundsFinanceUI.open({collection:el.dataset.ffCollection,batchId:el.dataset.ffBatch});if(changed)await load(); }
+      catch(error){notify(error.message,'error');}return;
+    }
+    if(el.dataset.finTab)return selectTab(el.dataset.finTab);
+    if(el.dataset.detailId)return openDetail(el.dataset.detailId);
+    if(el.dataset.detailEdit){if(!state.canRefine)return;state.detailId='';state.reviewReturn=false;state.form=formFromRecord(state.records.find(r=>String(r.id)===el.dataset.detailEdit));state.mode='form';return render();}
+    if(el.dataset.batchAudit){state.batchId=el.dataset.batchAudit;state.auditPage=0;return render();}
+    if(el.dataset.batchRecords){clearNarratives();resetDateFilters();resetExtraFilters();state.search='';state.type='';state.batchFilter=el.dataset.batchRecords;state.periodMode='all';state.tab='ledger';state.mode='ledger';return load();}
     if (el.dataset.ledgerPage) { state.ledgerPage = Number(el.dataset.ledgerPage) - 1; return refreshLedger(); }
     if (el.dataset.chartType) { state.chartType = el.dataset.chartType; return render(); }
     if(el.dataset.confirmBalance){const row=state.rows.find(r=>r.key===el.dataset.confirmBalance);reconcileReview();const reason=(row?.balanceReviewReason||row?.balanceConfirmation?.reason||'').trim();if(reason.length<2)return notify('请填写人工确认依据','error');if(reviewModel.issuesOf(row,categories).length)return notify('请先修正日期、摘要、发生额和收支方向','error');row.balanceConfirmation={reason,fingerprint:row.sourceBalanceCheck.fingerprint};return flagDuplicates();}
@@ -599,7 +680,7 @@
     if (el.dataset.reviewEdit) { if (!state.canRefine) return; state.reviewReturn = true; state.form = formFromRecord(state.records.find(row => String(row.id) === el.dataset.reviewEdit)); state.mode = 'form'; return render(); }
     if (el.dataset.locateId) {
       const row = state.records.find(row => String(row.id) === el.dataset.locateId); if (!row) return;
-      clearNarratives(); resetDateFilters(); state.search = ''; state.type = ''; state.periodMode = 'manual'; state.startDate = state.endDate = row.recordDate || row.date; state.balanceCutoff = state.endDate; state.mode = 'ledger'; await load();
+      clearNarratives(); resetDateFilters(); resetExtraFilters(); state.search = ''; state.type = ''; state.periodMode = 'manual'; state.startDate = state.endDate = row.recordDate || row.date; state.balanceCutoff = state.endDate; state.mode = 'ledger'; state.tab='ledger'; await load();
       const index = visible().findIndex(item => String(item.id) === String(row.id)); state.ledgerPage = Math.max(0, Math.floor(index/state.pageSize)); refreshLedger();
       const node = state.host.querySelector?.(`[data-ledger-row="${CSS.escape(String(row.id))}"]`); node?.classList.add('fin-row-highlight'); node?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return;
     }
@@ -636,6 +717,9 @@
   }
   function change(event) {
     const el = event.target;
+    if(el.dataset.columnVisible){const c=presentation.columns.find(c=>c.key===el.dataset.columnVisible);if(c&&!c.required){const values=new Set(state.columnDraft.visible);el.checked?values.add(c.key):values.delete(c.key);state.columnDraft.visible=[...values];}return;}
+    if(el.dataset.columnWidth){if(state.columnDraft)state.columnDraft.widths[el.dataset.columnWidth]=Number(el.value);return;}
+    if(el.dataset.extraFilter){if(!['categoryFilter','counterpartyFilter','amountMin','amountMax','balanceFilter'].includes(el.dataset.extraFilter))return;state[el.dataset.extraFilter]=el.value;state.ledgerPage=0;state.selectedIds.clear();return refreshLedger();}
     if (state.importBusy && (el.dataset.sheet || el.dataset.action==='all-sheets')) return render();
     if (el.dataset.action === 'all-sheets') { state.selectedSheets = new Set(el.checked ? state.sheets.map(s => s.sheetName) : []); rebuildRows(); return classifySelectedSheets(); }
     if (el.dataset.action === 'select-all-records') { for (const row of pageRows().items) el.checked ? state.selectedIds.add(String(row.id)) : state.selectedIds.delete(String(row.id)); return refreshLedger(); }
@@ -658,11 +742,11 @@
       flagDuplicates(); return; }
     if (el.dataset.form) { state.form[el.dataset.form] = el.value; if (el.dataset.form === 'recordType') { state.form.category = categories[el.value][0]; render(); } return; }
     if (el.dataset.field === 'chartMode') { state.chartMode = ['auto','summary','detail'].includes(el.value) ? el.value : 'auto'; return render(); }
-    if (el.dataset.field === 'pageSize') { state.pageSize = [20, 50, 100].includes(Number(el.value)) ? Number(el.value) : 20; state.ledgerPage = 0; return refreshLedger(); }
+    if (el.dataset.field === 'pageSize') { state.pageSize = [10, 20, 50, 100].includes(Number(el.value)) ? Number(el.value) : 20; state.ledgerPage = 0;rememberPreferences(); return refreshLedger(); }
     if (el.dataset.field) { if (['startDate','endDate'].includes(el.dataset.field)) { state.datesDirty = true; clearNarrativeDisplay(); refreshNarrativePanel(); } state[el.dataset.field] = el.value; if (el.dataset.field === 'type') { if (state.categoryType !== el.value) { state.chartCategory = ''; state.chartSelection = null; } state.ledgerPage = 0; state.selectedIds.clear(); refreshLedger(); } }
   }
-  window.CommunityFinanceWorkspace = { async mount(host) { state.host = host; state.datesDirty = false; clearNarratives(); state.reviewReturn = false; state.periodMode = 'recent'; state.report = null; state.latestDate = ''; state.loadError = ''; state.narrative = ''; state.deepNarrative = ''; state.narrativeRevision = ''; state.deepRevision = ''; state.narrativeError = ''; state.chartSelection = null; state.chartCategory = ''; state.chartMonth = ''; state.type = ''; state.search = ''; state.balanceCutoff = today(); setPreset('month');
-    try { const status = await api.getLocalAuthStatus?.(); const main = status?.authenticated === true && ['main_account', 'unit_admin'].includes(status.account?.role) && String(status.account.mainAccountId || status.account.id) === String(status.account.id); state.canRefine = main; state.canSetBalance = main; } catch { state.canSetBalance = false; state.canRefine = false; } host.addEventListener('click', click); host.addEventListener('change', change);
+  window.CommunityFinanceWorkspace = { async mount(host) { state.host = host; state.datesDirty = false; clearNarratives(); state.reviewReturn = false; state.mode = 'ledger'; state.periodMode = 'all'; state.pageSize = 20; state.report = null; state.loadError = ''; state.narrative = ''; state.deepNarrative = ''; state.narrativeRevision = ''; state.deepRevision = ''; state.narrativeError = ''; state.chartSelection = null; state.chartCategory = ''; state.chartMonth = ''; state.type = ''; state.search = ''; state.balanceCutoff = today(); state.startDate = ''; state.endDate = '';state.records=[];state.balanceReview=null;state.accountBalance=null;state.balanceError='';state.preferences=presentation.preferences();state.preferenceKey='';state.selectedIds.clear();state.tab='ledger';state.detailId='';state.moreFilters=false;state.columnSettings=false;state.batchLoaded=false;state.batchBusy=false;state.batches=[];state.batchError='';state.batchId='';state.batchPage=0;state.auditPage=0;++batchSequence;resetExtraFilters();
+    try { const status = await api.getLocalAuthStatus?.(); const main = status?.authenticated === true && ['main_account', 'unit_admin'].includes(status.account?.role) && String(status.account.mainAccountId || status.account.id) === String(status.account.id); state.canRefine = main; state.canSetBalance = main;state.preferenceKey='community.finance.ui.v1:'+String(status.account?.mainAccountId||status.account?.id||'local')+':'+String(status.account?.id||'local');let saved;try{saved=JSON.parse(window.localStorage?.getItem(state.preferenceKey)||'null');}catch{}state.preferences=presentation.preferences(saved);state.pageSize=state.preferences.pageSize; } catch { state.canSetBalance = false; state.canRefine = false; } host.addEventListener('click', click); host.addEventListener('change', change);
     host.addEventListener('toggle', event => { if (event.target.hasAttribute('data-import-details')) state.detailsOpen = event.target.open; }, true);
     host.addEventListener('compositionstart', event => { if (event.target.dataset.field === 'search') composing = true; });
     host.addEventListener('compositionend', event => {
@@ -679,10 +763,11 @@
     host.addEventListener('input', event => { if (event.target.dataset.field === 'search') {
       if (composing || event.isComposing) return;
       state.search = event.target.value; state.ledgerPage = 0; state.selectedIds.clear(); refreshLedger(); }
+      else if(event.target.dataset.extraFilter){if(!event.isComposing)change(event);}
       else if (['startDate','endDate'].includes(event.target.dataset.field)) { state[event.target.dataset.field] = event.target.value; state.datesDirty = true; clearNarrativeDisplay(); refreshNarrativePanel(); }
       else if (event.target.dataset.opening) state.openingForm[event.target.dataset.opening] = event.target.value;
       else if (event.target.dataset.form) state.form[event.target.dataset.form] = event.target.value;
       else if(!event.isComposing&&(event.target.dataset.rowKey||event.target.dataset.excludeReason||event.target.dataset.balanceReason))change(event); });
-    host.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.hasAttribute?.('data-page-jump')) { event.preventDefault(); onAction('jump-ledger-page'); } });
-    await load(); } };
+    host.addEventListener('keydown', event => { if(state.detailId){if(event.key==='Escape'){event.preventDefault();clearDetail();return;}if(event.key==='Tab'){const panel=state.host.querySelector?.('.fin-detail-panel');const nodes=[...(panel?.querySelectorAll('button:not([disabled]),summary,[tabindex="0"]')||[])].filter(n=>n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(first&&last&&((event.shiftKey&&event.target===first)||(!event.shiftKey&&event.target===last))){event.preventDefault();(event.shiftKey?last:first).focus();}}} if (event.key === 'Enter' && event.target.hasAttribute?.('data-page-jump')) { event.preventDefault(); onAction('jump-ledger-page'); } });
+    await load(); }, async resume(){if(state.mode!=='ledger')return;clearNarratives();resetDateFilters();resetExtraFilters();state.search='';state.type='';state.tab='ledger';state.periodMode='all';state.detailId='';state.columnSettings=false;state.moreFilters=false;state.batchBusy=false;state.batchLoaded=false;++batchSequence;await load();} };
 }());

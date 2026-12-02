@@ -1,3 +1,4 @@
+extends: ./electron-builder.base.cjs
 appId: com.community.ai.management
 productName: 村居AI管理系统
 copyright: Copyright © 2026 村居AI管理系统
@@ -8,23 +9,9 @@ artifactName: community-ai-management-system-${version}-win-x64.${ext}
 publish:
   provider: generic
   url: https://xuefeng0901.cn/api/update/electron/
-files:
-  - src/**/*
-  - package.json
 asarUnpack:
   - node_modules/node-llama-cpp/**
   - node_modules/@node-llama-cpp/win-x64/**
-extraResources:
-  - from: ../backend
-    to: backend
-    filter:
-      - package.json
-      - src/**/*
-      - node_modules/**/*
-      - '!data/**/*'
-      - '!.env*'
-      - '!**/*.log'
-      - '!tests/**/*'
 win:
   target:
     - target: nsis

@@ -21,11 +21,11 @@ test('姓名搜索保留同名候选且不自动选择', () => {
 test('内置模板可覆盖编辑、连续发布并恢复默认', () => {
   const db = fixture(); const initial = service.templateRows(db)[0];
   const changed = service.mutateCertificateResource(db, 'PATCH', `/certificate-templates/${initial.id}`, { baseVersion: initial.version, changes: { name: '修改后的证明' } }, options);
-  assert.equal(changed.template.name, '修改后的证明'); assert.equal(db.certificateTemplates.length, 1);
-  const draftChanged = service.mutateCertificateResource(db, 'PATCH', `/certificate-templates/${initial.id}`, { baseVersion: revision(db.certificateTemplates[0]), changes: { content: '草稿正文{村民姓名}' } }, options);
-  assert.equal(draftChanged.template.content, '草稿正文{村民姓名}');
-  const published = service.mutateCertificateResource(db, 'POST', `/certificate-templates/${initial.id}/publish`, { baseVersion: revision(db.certificateTemplates[0]), changes: { content: '第2版{村民姓名}' } }, options);
-  assert.equal(published.template.currentVersion, 2);
+  assert.equal(changed.template.name,initial.name);assert.equal(changed.template.editingDraft.name,'修改后的证明'); assert.equal(db.certificateTemplates.length, 1);
+  const draftChanged = service.mutateCertificateResource(db, 'PATCH', `/certificate-templates/${initial.id}`, { baseVersion: revision(db.certificateTemplates[0]), changes: { content: '草稿正文{居民姓名}' } }, options);
+  assert.equal(draftChanged.template.content,initial.content);assert.equal(draftChanged.template.editingDraft.content,'草稿正文{居民姓名}');
+  const published = service.mutateCertificateResource(db, 'POST', `/certificate-templates/${initial.id}/publish`, { baseVersion: revision(db.certificateTemplates[0]), changes: { content: '第2版{居民姓名}' } }, options);
+  assert.equal(published.template.currentVersion, 2);assert.equal(published.template.name,'修改后的证明');assert.equal(published.template.versions[0].content,initial.content);
   service.mutateCertificateResource(db, 'POST', '/certificate-templates/restore-defaults', {}, options);
   assert.equal(service.templateRows(db)[0].name, initial.name);
 });

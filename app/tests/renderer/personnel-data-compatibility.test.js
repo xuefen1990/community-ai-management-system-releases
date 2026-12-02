@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.resolve(__dirname, '..', '..', 'src', 'renderer', 'js', 'personnel-data-compatibility.js'), 'utf8');
+const source = fs.readFileSync(path.resolve(__dirname, '..', 'fixtures', 'legacy-local-auth', 'src', 'renderer', 'js', 'personnel-data-compatibility.js'), 'utf8');
 
 test('normalizes identity-card aliases for legacy display without losing imported data', () => {
   const context = {

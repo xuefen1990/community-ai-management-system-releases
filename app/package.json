@@ -1,6 +1,6 @@
 {
   "name": "community-ai-management-system",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "description": "村居AI管理系统桌面版",
   "main": "src/main/index.js",
   "author": "村居AI管理系统",
@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/**/*.test.js",
+    "test": "node --test",
     "build:arm64": "node ../scripts/build-arm64-dmg.mjs",
     "build:ci:arm64": "node ../scripts/build-ci-arm64-dmg.mjs",
     "build:win:x64": "node ../scripts/build-win-x64.mjs",
@@ -19,18 +19,20 @@
     "dev:tools": "node ../scripts/dev-electron.mjs --devtools"
   },
   "dependencies": {
-    "dompurify": "^3.4.16",
-    "echarts": "6.1.0",
     "electron-updater": "^6.6.2",
     "node-llama-cpp": "3.19.1",
+    "pdf-lib": "1.17.1",
     "pizzip": "3.2.0",
     "qrcode": "1.5.4",
     "xlsx": "0.18.5"
   },
   "devDependencies": {
     "acorn": "8.15.0",
+    "dompurify": "^3.4.16",
+    "echarts": "6.1.0",
     "electron": "31.7.7",
-    "electron-builder": "25.1.8"
+    "electron-builder": "25.1.8",
+    "semver": "6.3.1"
   },
   "build": {
     "appId": "com.community.ai.management",
@@ -39,20 +41,6 @@
       "output": "release",
       "buildResources": "build"
     },
-    "extraResources": [
-      {
-        "from": "../backend",
-        "to": "backend",
-        "filter": [
-          "package.json",
-          "src/**/*",
-          "node_modules/**/*",
-          "!data/**/*",
-          "!.env*",
-          "!**/*.log",
-          "!tests/**/*"
-        ]
-      }
-    ]
+    "extends": "./electron-builder.base.cjs"
   }
 }

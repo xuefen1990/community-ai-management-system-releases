@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const cards = require('../../src/renderer/js/party-stage-stat-cards');
+const cards = require('../fixtures/legacy-local-auth/src/renderer/js/party-stage-stat-cards');
 
 test('stage statistic cards count the requested groups without counting a person twice', () => {
   const stats = cards.getStageCardStats({

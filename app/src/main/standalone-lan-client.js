@@ -3,9 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { seal, open, pairId, seedOf } = require('./mini-program-crypto');
+const { resolveDesktopCode } = require('./desktop-pairing');
 
 function parsePairing(code) {
-  let value; try { value = JSON.parse(code); } catch { throw new Error('请粘贴主电脑手机互联页面的完整配对码'); }
+  let value; try { value = JSON.parse(code); } catch { throw new Error('旧版电脑配对码格式不正确'); }
   const endpoint = new URL(value.miniProgram?.endpoint || 'https://invalid');
   const octets = endpoint.hostname.split('.').map(Number);
   const privateIp = octets.length === 4 && octets.every(n => Number.isInteger(n) && n >= 0 && n <= 255)
@@ -37,7 +38,11 @@ class StandaloneLanClient {
     await fs.writeFile(temporary, JSON.stringify({ encrypted: this.safeStorage.encryptString(JSON.stringify(this.binding)).toString('base64') }), { mode: 0o600 });
     await fs.rename(temporary, this.file); return { warning: '' };
   }
-  async configure(code) { this.binding = parsePairing(code); return this.save(); }
+  async configure(code) {
+    const value = String(code || '').trim();
+    this.binding = value.startsWith('{') ? parsePairing(value) : await resolveDesktopCode(value, this.fetchImpl);
+    return this.save();
+  }
   async clear() { this.binding = null; await fs.rm(this.file, { force: true }); }
   async exchange(payload, token = '', pairing = false) {
     const binding = await this.config(); if (!binding) throw new Error('请先配置主电脑配对码');
@@ -59,6 +64,15 @@ class StandaloneLanClient {
   }
   async chat(messages, options) { return (await this.exchange({ kind: 'ai', messages, maxTokens: options.maxTokens, taskKind: options.taskKind, mode: options.hostMode }, options.token)).data; }
   async capabilities(token) { return (await this.exchange({ kind: 'aiCapabilities' }, token)).data; }
+  async desktopUpdate(platform, currentVersion, token) {
+    const binding = await this.config();
+    if (!binding?.deviceKey || !token) throw Error('请先连接主电脑并登录，再检查局域网更新');
+    const result = await this.exchange({ kind: 'desktop-update', platform, currentVersion }, token)
+      .catch(error => { if (error.statusCode === 404) return { data: { noPackage: true } }; throw error; });
+    const workspace = await this.workspace();
+    if (binding !== await this.config() || !workspace) throw Error('主电脑连接已变化，请重新检查');
+    return result.data && { ...result.data, baseUrl: workspace.baseUrl };
+  }
   async pairSession(result) {
     const binding = await this.config(); if (binding.deviceKey) return;
     binding.deviceId = randomUUID();
@@ -68,6 +82,6 @@ class StandaloneLanClient {
     binding.deviceKey = receipt.deviceKey; delete binding.pairingToken; delete binding.expiresAt;
     await this.save();
   }
-  async workspace() { const value = await this.config(); return value ? { baseUrl: `http://${new URL(value.endpoint).hostname}:3000`, ownerId: value.ownerId, confirmedAt: new Date().toISOString() } : null; }
+  async workspace() { const value = await this.config(); return value ? { baseUrl: `http://${new URL(value.endpoint).hostname}:${value.workspacePort || 3000}`, ownerId: value.ownerId, confirmedAt: new Date().toISOString() } : null; }
 }
 module.exports = { StandaloneLanClient, parsePairing };

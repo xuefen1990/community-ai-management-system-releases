@@ -43,6 +43,21 @@ class StandaloneAccountRuntime {
     if (value && (!Array.isArray(value.users) || value._meta?.runtime !== 'standalone')) throw new Error('本机独立账号库身份不匹配，已停止');
     return value;
   }
+  async mobileAccount(userId, ownerId) {
+    const data = await this.readDatabase();
+    const owner = data?.users?.find(row => String(row.id) === String(ownerId));
+    const row = data?.users?.find(item => String(item.id) === String(userId));
+    const active = item => item && !item.deleted_at && item.is_active && item.account_status === 'active' && !item.must_change_password;
+    const valid = Boolean(active(owner) && active(row) && ['main_account', 'unit_admin'].includes(owner.role)
+      && String(row.main_account_id || row.id) === String(ownerId)
+      && (String(row.id) === String(ownerId) || row.role === 'member'));
+    if (!valid) return { valid: false };
+    // Password material stays on this PC. Permission changes are re-read independently.
+    return { valid: true, sessionVersion: Number(row.session_version || 0), credentialVersion: createHash('sha256').update(JSON.stringify(row.password_hash)).digest('hex'), user: {
+      id: row.id, mainAccountId: row.main_account_id || row.id, name: row.name, phone: row.phone, role: row.role,
+      permissions: row.permissions || {}, isActive: true, mustChangePassword: false, villageName: row.village_name || owner.village_name || '', aiAccessEnabled: row.ai_access_enabled !== 0,
+    } };
+  }
   async legacyState() { return await json(this.legacyAuthPath, { accounts: [] }); }
   async workspaceRoots() {
     const roots = new Map(), locations = await json(path.join(this.userDataPath, 'workspace-locations.json'), {});

@@ -2,6 +2,7 @@ import { backupPanel, accountPanel, aiSettingsPanel, lanPanel, menuPanel, create
 import { StandaloneAiSettings } from './standalone-ai-settings.mjs';
 import { loadScript } from './extensions.mjs';
 import { readMenuConfiguration, sortMenuItems, moveMenuRow, menuRows, menuConfigFromRows, orderDefaultMenus } from './menu-configuration.mjs';
+import { modeLabel, workMode, workModes, reloadWorkMode, saveWorkMode } from './work-mode-ui.mjs';
 let defaultMenuOrder = [];
 export function initializeMenuConfiguration(shell) {
   defaultMenuOrder = orderDefaultMenus(shell.allMenus);
@@ -25,8 +26,16 @@ export function installCommunitySettings() {
   menuPanel.setup = () => {
     const shell = useAppStore();
     const status = ref('');
+    const canSwitch = ref(false);
+    const switching = ref(false);
+    const dialogs = useDialogStore();
     const rows = ref(menuRows(shell.allMenus, shell.menuVisibilityConfig));
     onMounted(() => {
+      void Promise.all([window.api.getLocalAuthStatus(), reloadWorkMode()]).then(([auth]) => {
+        const account = auth.account || {};
+        canSwitch.value = ['main_account','unit_admin'].includes(account.role) && (account.mainAccountId || account.id) === account.id;
+        rows.value = menuRows(shell.allMenus, shell.menuVisibilityConfig);
+      }).catch(error => { status.value = error.message; });
       void window.api.getAccountPreferences().then(async preferences => {
         let config = preferences?.menu || {};
         const server = await window.api.getRemoteServerConfig();
@@ -51,18 +60,46 @@ export function installCommunitySettings() {
       rows.value = menuRows(shell.allMenus);
       status.value = '已恢复默认菜单顺序、名称和显示状态。';
     };
+    const switchMode = async mode => {
+      if (switching.value || workMode.value.configured && workMode.value.mode === mode) return;
+      switching.value = true;
+      status.value = '';
+      try {
+        if (!await dialogs.confirm(`切换为${workModes[mode].label}？本工作区界面与新开证明将使用对应称呼，手机在下一次同步后生效。`, '切换工作模式')) return;
+        await saveWorkMode(mode);
+        for (const row of rows.value) {
+          if (row.key === 'land' || row.key === 'community-housing') row.visible = row.key !== workModes[mode].defaultHiddenMenu;
+        }
+        await save();
+        status.value = `已切换为${workModes[mode].label}。手机同步主电脑后生效。`;
+        location.reload();
+      } catch (error) {
+        status.value = error.message || '切换失败，请刷新后重试。';
+      } finally { switching.value = false; }
+    };
     return () => h('section', { class: 'settings-card foundation-menu-settings', 'data-testid': 'menu-settings-panel' }, [
+      h('div', { class: 'card-header' }, [h('h3', {}, '系统工作模式')]),
+      h('div', { class: 'card-body' }, [
+        h('p', {}, '本工作区的界面用语和新开证明使用同一模式。姓名、地址、单位名称和已归档文书按原文保存。'),
+        h('div', { class: 'foundation-work-mode-options', role: 'group', 'aria-label': '系统工作模式' }, Object.entries(workModes).map(([mode, option]) =>
+          h('button', { type: 'button', class: 'foundation-work-mode-option', disabled: switching.value || !canSwitch.value,
+            'aria-pressed': workMode.value.mode === mode, 'data-testid': `work-mode-${mode}`, onClick: () => { void switchMode(mode); } }, [
+            h('strong', {}, option.label),
+            h('span', {}, mode === 'community' ? '居民档案 · 社区值班 · 房屋管理' : '村民档案 · 村务值班 · 土地承包确权'),
+          ]),
+        )),
+      ]),
       h('div', { class: 'card-header' }, [h('h3', {}, '🧭 功能菜单、名称与排序')]),
       h('div', { class: 'card-body' }, [
         h('p', {}, '这里与左侧菜单使用同一份配置。修改排序号可调整位置，保存后立即同步到左侧；隐藏菜单不会删除其中的数据。系统设置始终显示。'),
         h('div', { class: 'foundation-menu-grid', 'data-testid': 'menu-visibility-list' }, rows.value.map(row => h('div', { class: 'foundation-menu-card', key: row.key, 'data-testid': `menu-config-${row.key}` }, [
           h('div', { class: 'foundation-menu-card__top' }, [
-            h('label', { class: 'foundation-menu-visibility' }, [h('input', { type: 'checkbox', checked: row.visible, disabled: row.key === 'settings', onChange: event => { row.visible = event.target.checked; status.value = ''; } }), h('span', {}, row.label)]),
+            h('label', { class: 'foundation-menu-visibility' }, [h('input', { type: 'checkbox', checked: row.visible, disabled: row.key === 'settings', onChange: event => { row.visible = event.target.checked; status.value = ''; } }), h('span', {}, modeLabel(row.label))]),
             row.key === 'settings' ? h('span', { class: 'foundation-menu-fixed' }, '常驻') : null,
           ]),
           h('div', { class: 'foundation-menu-card__fields' }, [
-            h('label', {}, [h('span', {}, '左侧名称'), h('input', { type: 'text', value: row.customAlias, placeholder: row.label, 'aria-label': `${row.label}的左侧名称`, onInput: event => { row.customAlias = event.target.value; status.value = ''; } })]),
-            h('label', {}, [h('span', {}, '排序号'), h('input', { type: 'number', min: 1, max: rows.value.length, step: 1, value: row.order, 'aria-label': `${row.label}的排序号`, onChange: event => { move(row.key, event.target.value); status.value = ''; } })]),
+            h('label', {}, [h('span', {}, '左侧名称'), h('input', { type: 'text', value: row.customAlias, placeholder: modeLabel(row.label), 'aria-label': `${modeLabel(row.label)}的左侧名称`, onInput: event => { row.customAlias = event.target.value; status.value = ''; } })]),
+            h('label', {}, [h('span', {}, '排序号'), h('input', { type: 'number', min: 1, max: rows.value.length, step: 1, value: row.order, 'aria-label': `${modeLabel(row.label)}的排序号`, onChange: event => { move(row.key, event.target.value); status.value = ''; } })]),
           ]),
         ]))),
         h('div', { class: 'foundation-menu-actions' }, [
@@ -96,22 +133,24 @@ export function installCommunitySettings() {
       !rows.value.length ? h('p', {}, busy.value ? '正在读取…' : '尚无新版完整备份。改造前的完整备份另行保留。') : null,
     ]);
   };
-  accountPanel.setup = () => {
+  accountPanel.props = { ...accountPanel.props, embedded: Boolean };
+  accountPanel.setup = props => {
     const { busy, status, run } = taskState(); const auth = useAuthStore(); const account = ref({}), version = ref(''); const activation = ref('');
     const load = async () => { account.value = await window.api.getLocalAuthStatus(); version.value = await window.api.getVersion(); };
     onMounted(() => run(load));
     return () => h('section', { class: 'foundation-settings-panel', 'data-testid': 'community-account-panel' }, [
-      h('h3', {}, "村居账号与应用更新"), h('p', {}, `${account.value.account?.name || ''} ${account.value.account?.phone || ''}`),
-      h('p', {}, `当前版本：${version.value} · ${account.value.entitlement?.label || account.value.entitlement?.type || ''}`),
+      h('h3', {}, props.embedded ? '账号状态与授权' : '村居账号与应用更新'),
+      h('p', {}, account.value.developmentPreview ? '当前为开发预览' : [account.value.account?.name, account.value.account?.phone].filter(Boolean).join(' · ')),
+      h('p', {}, [version.value && `当前版本 ${version.value}`, account.value.entitlement?.label || { licensed: '已授权', trial: '试用中', expired: '授权已到期' }[account.value.entitlement?.type]].filter(Boolean).join(' · ')),
       h('div', { class: 'foundation-setting-actions' }, [
-        button('检查更新', () => run(async () => { await loadScript('js/update-ui.js'); const result = await window.api.checkForAppUpdate(); if (result.disabled) { status.value = result.message || '独立开发版不检查正式更新'; return; } if (!result.ok) throw new Error(result.error || '检查更新失败'); status.value = '已发起检查，请查看更新提示。'; }), busy.value, 'community-update-check'),
-        ['unit_admin', 'main_account'].includes(account.value.account?.role) ? button('成员与权限', () => run(async () => { await loadScript('js/unit-member-management-ui.js'); await window.unitMemberManagement.open(account.value); }), busy.value) : null,
-        button('同步账号授权', () => run(async () => { await auth.refresh(); await load(); status.value = '账号授权已刷新'; }), busy.value),
-        button('退出登录', () => run(() => auth.logout()), busy.value),
+        props.embedded ? null : button('检查更新', () => run(async () => { await loadScript('js/update-ui.js'); const result = await window.api.checkForAppUpdate(); if (result.disabled) { status.value = result.message || '独立开发版不检查正式更新'; return; } if (!result.ok) throw new Error(result.error || '检查更新失败'); status.value = '已发起检查，请查看更新提示。'; }), busy.value, 'community-update-check'),
+        !props.embedded && !account.value.developmentPreview && ['unit_admin', 'main_account'].includes(account.value.account?.role) ? button('成员与权限', () => run(async () => { await loadScript('js/unit-member-management-ui.js'); await window.unitMemberManagement.open(account.value); }), busy.value) : null,
+        account.value.developmentPreview ? null : button('同步账号授权', () => run(async () => { await auth.refresh(); await load(); status.value = '账号授权已刷新'; }), busy.value),
+        account.value.developmentPreview && props.embedded ? null : button('退出登录', () => run(() => auth.logout()), busy.value),
       ]),
-      account.value.mode === 'standalone' ? null : h('details', {}, [h('summary', {}, '离线授权激活'), h('p', {}, `本机设备码：${account.value.machineId || ''}`),
+      account.value.mode === 'standalone' || account.value.developmentPreview ? null : h('details', {}, [h('summary', {}, '离线授权激活'), h('p', {}, `本机设备码：${account.value.machineId || ''}`),
         field('授权码', activation.value, value => activation.value = value), button('验证并激活', () => run(async () => { await window.api.activateOfflineLicense(activation.value.trim()); activation.value = ''; await auth.refresh(); await load(); status.value = '授权已更新'; }), busy.value)]),
-      message(status), h('p', {}, account.value.mode === 'standalone' ? '账号在本机验证；本机独立版使用下载安装包更新。' : '账号、单位、AI 和更新继续使用村居系统配置的服务。'),
+      message(status),
     ]);
   };
   aiSettingsPanel.setup = () => {
@@ -186,7 +225,8 @@ export function installCommunitySettings() {
       message(status),
     ]);
   };
-  lanPanel.setup = () => {
+  lanPanel.props = { ...lanPanel.props, embedded: Boolean };
+  lanPanel.setup = props => {
     const { busy, status, run } = taskState();
     const baseUrl = ref('');
     const localMode = ref(false);
@@ -243,7 +283,7 @@ export function installCommunitySettings() {
       ]),
       lanStatus.value ? h('p', { class: `foundation-setting-message${lanError.value ? ' is-error' : ''}`, role: lanError.value ? 'alert' : 'status' }, lanStatus.value) : null,
     ]) : null;
-    return () => localMode.value ? h('section', { class: 'foundation-settings-panel' }, [h('h3', {}, '本机独立运行'), h('p', {}, '账号在主电脑验证，业务资料仍留在主电脑。其他电脑请退出到登录页，选择“连接主电脑 / 本机模式”，粘贴手机互联页面的完整配对码后使用成员账号登录。')]) : h('div', {}, [fallbackConnection(), h('section', { class: 'foundation-settings-panel' }, [h('h3', {}, "村居单位服务"),
+    return () => localMode.value ? (props.embedded ? null : h('section', { class: 'foundation-settings-panel' }, [h('h3', {}, '本机独立运行'), h('p', {}, '账号在主电脑验证，业务资料仍留在主电脑。')])) : h('div', {}, [fallbackConnection(), h('section', { class: 'foundation-settings-panel' }, [h('h3', {}, "村居单位服务"),
       h('p', {}, "单位账号和共享工作区使用村居系统的服务地址。"), field('服务地址', baseUrl.value, value => baseUrl.value = value),
       button('检查连接并保存', () => run(async () => { const result = await window.api.checkRemoteServerConnection({ baseUrl: baseUrl.value }); if (result.ok === false) throw new Error(result.error || '连接失败'); await window.api.setRemoteServerConfig({ baseUrl: baseUrl.value }); await useAuthStore().refresh(); location.reload(); }), busy.value), message(status)])]);
   };

@@ -127,3 +127,46 @@ test('client converts network failures into a user-readable message', async () =
     /无法连接在线 AI 接口，请检查接口地址和网络/u,
   );
 });
+
+test('current official deepseek-flash alias disables thinking in one certificate request', async () => {
+  const { AiRouter } = require('../../src/main/ai-router');
+  const { AiAssistantService } = require('../../src/main/ai-assistant-service');
+  let calls = 0;
+  const client = new OpenAiCompatibleClient({ fetchImplementation: async (_url, options) => {
+    calls++; const request = JSON.parse(options.body);
+    assert.equal(request.model, 'deepseek-flash'); assert.deepEqual(request.thinking, { type: 'disabled' });
+    return { ok: true, json: async () => ({ model: request.model, choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
+      title: '合成居住证明', content: '兹证明{居民姓名}现居{常住地址}。', residentNames: ['合成甲'], residents: [{ subjectKey: 'person1', name: '合成甲', address: '合成社区一号' }], needsMoreInfo: false,
+    }) } }], usage: { total_tokens: 120 } }) };
+  } });
+  const router = new AiRouter({ authService: { mode: 'standalone' }, settingsStore: { getOnlineCredentials: async () => ({ baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash', apiKey: 'test-only-key' }) }, onlineClient: client });
+  const assistant = new AiAssistantService({ databaseStore: { read: async () => ({}) }, aiRouter: router });
+  const result = await assistant.draftCertificateWithAi({ messages: [{ role: 'user', content: '给合成甲拟写居住证明，住址为合成社区一号' }], templates: [] });
+  assert.equal(calls, 1); assert.equal(result.title, '合成居住证明'); assert.equal(result.residents[0].address, '合成社区一号'); assert.equal(result.usage.total_tokens, 120);
+});
+
+test('thinking toggle is restricted to supported models on the official DeepSeek host', async () => {
+  for (const [baseUrl, model, disabled] of [
+    ['https://api.deepseek.com', 'deepseek-flash', true], ['https://api.deepseek.com/v1', 'deepseek-v4-pro', true],
+    ['https://api.deepseek.com', 'deepseek-v4-flash', true], ['https://api.deepseek.com', 'other-model', false],
+    ['https://api.deepseek.com.example.test', 'deepseek-flash', false], ['https://example.test/v1', 'deepseek-flash', false],
+  ]) {
+    const client = new OpenAiCompatibleClient({ fetchImplementation: async (_url, options) => {
+      const request = JSON.parse(options.body);
+      assert.equal(Boolean(request.thinking), disabled, baseUrl + ' ' + model);
+      return { ok: true, json: async () => ({ choices: [{ message: { content: '合成正文' } }] }) };
+    } });
+    await client.chat({ baseUrl, model, apiKey: 'test-only-key', messages: [{ role: 'user', content: '测试' }] });
+  }
+});
+
+test('empty reasoning-only length-limited responses report a cause and never retry or expose reasoning', async () => {
+  let calls = 0;
+  const client = new OpenAiCompatibleClient({ fetchImplementation: async () => {
+    calls++; return { ok: true, json: async () => ({ choices: [{ finish_reason: 'length', message: { content: '', reasoning_content: 'PRIVATE-REASONING' } }] }) };
+  } });
+  await assert.rejects(client.chat({ baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: 'test-only-key', messages: [{ role: 'user', content: '测试' }] }), error => {
+    assert.equal(error.code, 'AI_OUTPUT_LIMIT'); assert.match(error.message, /输出长度上限/); assert(!error.message.includes('PRIVATE')); return true;
+  });
+  assert.equal(calls, 1);
+});

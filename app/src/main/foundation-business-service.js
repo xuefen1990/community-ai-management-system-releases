@@ -4,9 +4,16 @@ const { deleteResidents } = require('./foundation-resident-bulk-delete');
 const { editorSnapshot, saveEditor } = require('./foundation-resident-editor');
 const { householdRegistrationContext, registerHouseholdMember } = require('./foundation-household-member-registration');
 
+const { mutateHouseholdTransaction } = require('./foundation-household-transactions');
+const { readLand, mutateLand } = require('./foundation-land-service');
+const { readFunds, mutateFunds } = require('./funds-workbook-service');
+const { readBuildings, mutateBuildings } = require('./map-buildings');
 const { randomUUID } = require('node:crypto');
 const { buildPersonnelView, settingsView, upsertPeople, checkVersion, revision, derivedId, personRecordId, fail } = require('./foundation-data-model');
 const { domainRows, mutateDomain } = require('./foundation-domains');
+const { readCommunityRecords, mutateCommunityRecords } = require('./foundation-community-records');
+const WorkMode = require('../shared/work-mode');
+const communityPath = /^\/(?:community-housing|meetings|service-records)(?:\/|$)/u;
 const { analyzeFinanceRecords } = require('./finance-ledger-analysis');
 const { calculateAccountBalance, validateOpeningBalance, localToday } = require('./finance-account-balance');
 const { catalogOf, registerCategories, applyCategories } = require('./finance-category-service');
@@ -19,10 +26,11 @@ const { dutyTasks, mutateDutyReference } = require('./foundation-duty-reference'
 const { partyDues, mutateParty } = require('./foundation-party');
 const { mutatePartyReference } = require('./foundation-party-reference');
 const { documentRows } = require('./foundation-document-service');
-const { templateRows: certificateTemplateRows, recordRows: certificateRecordRows, readCertificateResource, mutateCertificateResource } = require('./foundation-certificate-service');
+const { templateRows: certificateTemplateRows, recordRows: certificateRecordRows, archivedRecordRows, readCertificateArchive, readCertificateResource, mutateCertificateResource } = require('./foundation-certificate-service');
 const list = (value) => Array.isArray(value) ? value : [];
 const str = (value) => value == null ? '' : String(value);
 const collection = (db, primary, fallback) => list(db[primary]).length ? db[primary] : list(db[fallback || primary]);
+const residentCollections = ['/people', '/households', '/village-groups', '/special-categories', '/household-link-groups', '/system-settings'];
 
 function collectionViews(db, personnel) {
   const versioned = (record) => ({ ...structuredClone(record), version: revision(record) });
@@ -73,12 +81,20 @@ class FoundationBusinessService {
   // that do not increment legacy version fields. Nothing is persisted here.
   async load() {
     if (!this.readPromise) {
-      const pending = this.store.read().then(database => {
+      const previous = this.derivedCache;
+      const read = this.store.readIfChanged
+        ? this.store.readIfChanged(previous?.token)
+        : this.store.read().then(database => ({database}));
+      const pending = read.then(({database, token, unchanged}) => {
+        if (unchanged) return previous.value;
         const fingerprint = revision(database);
-        if (this.derivedCache?.fingerprint === fingerprint) return this.derivedCache.value;
+        if (previous?.fingerprint === fingerprint) {
+          this.derivedCache = { ...previous, token };
+          return previous.value;
+        }
         const personnel = buildPersonnelView(database);
-        const value = { database, personnel, views: collectionViews(database, personnel) };
-        this.derivedCache = { fingerprint, value };
+        const value = { fingerprint, database, personnel, views: collectionViews(database, personnel), residentRevisions: null, balances: null };
+        this.derivedCache = { fingerprint, value, token };
         return value;
       });
       this.readPromise = pending;
@@ -93,8 +109,32 @@ class FoundationBusinessService {
       const url = new URL(input.path, 'http://foundation.local');
       const path = url.pathname.slice('/api/v3'.length).replace(/\/$/, '');
       const method = str(input.method || 'GET').toUpperCase();
-      const scope = { method, path, domain: input.domain || input.body?.domain || url.searchParams.get('domain') || '' };
+      const actionMethod = method === 'POST' && ['/service-records/batch-delete', '/community-housing/clear-all'].includes(path) ? 'DELETE'
+        : method === 'POST' && (path === '/land-parcels/batch-patch' || path === '/land-parcels/import-row' && input.body?.id) ? 'PATCH' : method;
+      const scope = { method: actionMethod, path, domain: input.domain || input.body?.domain || url.searchParams.get('domain') || '', workspaceContext: input.body?.workspaceContext, personId: url.searchParams.get('personId') };
       await this.authorize(scope);
+      if (communityPath.test(path) && this.store.requestCommunityBusiness) {
+        const forwarded = await this.store.requestCommunityBusiness(input);
+        if (forwarded) {
+          if (method !== 'GET') { this.readPromise = null; this.derivedCache = null; }
+          return forwarded;
+        }
+      }
+      if (method === 'GET' && (path === '/work-mode' || path === '/dashboard/member-overview' || /^\/certificate-archive(?:\/[^/]+)?$/u.test(path))) {
+        const forwarded = await this.store.requestSharedRead?.(input);
+        if (forwarded) return forwarded;
+      }
+      // Shared host and member desktops must run this transaction at the
+      // authoritative workspace, rather than persisting a whole-DB patch.
+      if (/^\/funds-workbooks(?:\/residents-preview)?$/.test(path) && this.store.requestFundsWorkbookBusiness) {
+        const forwarded = await this.store.requestFundsWorkbookBusiness(input);
+        if (forwarded) {
+          this.readPromise = null;
+          if (method !== 'GET' || !this.store.readIfChanged) this.derivedCache = null;
+          return forwarded;
+        }
+      }
+      if(/^\/certificate-(?:templates|records|residents|ai-drafts?)(?:\/|$)/.test(path)&&this.store.requestCertificateBusiness){const forwarded=await this.store.requestCertificateBusiness(input);if(forwarded){this.readPromise=null;if(method!=='GET'||!this.store.readIfChanged)this.derivedCache=null;return forwarded;}}
       if (method === 'GET') {
         await this.mutationQueue.catch(() => {});
         return { ok: true, data: await this.read(path, url.searchParams) };
@@ -117,10 +157,14 @@ class FoundationBusinessService {
       // resource, while all other business resources retain their existing
       // POST/PATCH/DELETE contract.
       const allowedMutation = ['POST', 'PATCH', 'DELETE'].includes(method)
-        || (method === 'PUT' && path === '/certificate-ai-draft');
+        || (method === 'PUT' && ['/certificate-ai-draft', '/community-housing/field-defs'].includes(path));
       if (!allowedMutation) fail('METHOD_NOT_ALLOWED', '不支持此业务操作');
       const operation = this.mutationQueue.catch(() => {}).then(async () => {
         const authorization = await this.authorize(scope);
+        if(path.startsWith('/funds-workbooks') && !['save','create'].includes(input.body?.action)) {
+          if(typeof this.store.createBackup!=='function')fail('BACKUP_UNAVAILABLE','无法创建业务修改前备份');
+          const backup=await this.store.createBackup();if(backup?.ok!==true)fail('BACKUP_UNAVAILABLE','备份失败，未修改项目或居民资料');
+        }
         const remoteChild = await this.store.isRemoteChild?.();
         if (method === 'POST' && path === '/people/merge') {
           if (remoteChild) fail('HOST_REQUIRED', '请在保存数据的主电脑上合并居民档案');
@@ -134,6 +178,7 @@ class FoundationBusinessService {
           await this.store.createBackup();
         }
         const outcome = await this.store.update(async database => {
+          await this.authorize(scope);
           const result = await this.mutate(database, method, path, input.body || {}, { ...authorization, remoteChild });
           if (referenceWrite && !remoteChild) database.foundationPartyDutyCompatibilityVersion = 1;
           return result;
@@ -148,7 +193,39 @@ class FoundationBusinessService {
   }
 
   async read(path, params) {
-    const { database, personnel, views } = await this.load();
+    if (path === '/work-mode') {
+      const database = this.store.readCollections ? await this.store.readCollections(['foundationSettings','settings']) : await this.store.read();
+      return { mode: WorkMode.fromDatabase(database), configured: Object.hasOwn(WorkMode.modes, database.foundationSettings?.[WorkMode.setting]) };
+    }
+    if (/^\/certificate-archive(?:\/[^/]+)?$/u.test(path)) return readCertificateArchive(await this.store.read(), path, params);
+    if (path === '/dashboard/member-overview') {
+      const database = await this.store.read();
+      const today = localToday(this.now());
+      const month = today.slice(0, 7);
+      const { totals: { incomeCents, expenseCents, balanceCents } } = analyzeFinanceRecords(domainRows(database, '/finance-records'), { startDate: `${month}-01`, endDate: today });
+      const people = buildPersonnelView(database).people.filter(person => person.registryStatus !== '已注销');
+      const monthCertificates = archivedRecordRows(database).filter(row => String(row.issuedAt || '').slice(0, 7) === month);
+      return { month, finance: { incomeCents, expenseCents, balanceCents }, counts: {
+        residents: people.length, households: new Set(people.map(person => person.householdId).filter(Boolean)).size,
+        party: domainRows(database, '/party/members').length, visits: domainRows(database, '/service-records').length,
+        duty: dutyPlans(database).length, work: list(database.workItems).length, land: domainRows(database, '/land-parcels').length,
+        funds: list(database.fundsWorkbookProjects).length,
+        documents: documentRows(database).filter(row => row.storageArea === 'archives').length, certificates: monthCertificates.length,
+      } };
+    }
+    const snapshot = await this.load();
+    const { database, personnel, views } = snapshot;
+    if (communityPath.test(path)) return readCommunityRecords(database, path, params, personnel.people, { now: this.now });
+    if (path === '/statistics/revision') return { revision: snapshot.fingerprint };
+    if (path === '/people/collection-revisions') {
+      snapshot.residentRevisions ??= Object.fromEntries(residentCollections.map(key => [key, revision(views.get(key))]));
+      return { revisions: { ...snapshot.residentRevisions } };
+    }
+    if (path === '/map-buildings') return readBuildings(database);
+    if((path.endsWith('/residents-preview')||['preview','review'].includes(params.get('residentLinks'))) && path.startsWith('/funds-workbooks'))await this.authorize({method:'GET',path:'/people'});
+    const funds=readFunds(database,path,params);if(funds)return funds;
+    const land = readLand(database,path,personnel);
+    if (land) return land;
     if (path === '/duty/tasks') return page(dutyTasks(database), params);
     if (['/party/context/people', '/duty/context/people'].includes(path)) return page(personnel.people.map(person => ({
       id: person.id, version: person.version, name: person.name, idCard: person.idCard, phone: person.phone,
@@ -161,10 +238,18 @@ class FoundationBusinessService {
     if (path === '/finance-categories') return { categories: catalogOf(database) };
     if (path === '/finance-opening-balance') return { openingBalance: structuredClone(database.financeOpeningBalance || null) };
     if (path === '/finance-account-balance') return calculateAccountBalance(views.get('/finance-records'), database.financeOpeningBalance, { asOfDate: params.get('asOfDate'), today: localToday(this.now()) });
-    if (path === '/finance-balance-review') return transactionBalances(views.get('/finance-records'), database.financeOpeningBalance, { today: localToday(this.now()) });
-    if (path === '/finance-records') return page(transactionBalances(views.get(path), database.financeOpeningBalance, { today: localToday(this.now()) }).items, params);
-    if (path === '/finance-analysis') return analyzeFinanceRecords(transactionBalances(views.get('/finance-records'), database.financeOpeningBalance, { today: localToday(this.now()) }).items, { startDate: params.get('startDate'), endDate: params.get('endDate') });
+    if (['/finance-balance-review', '/finance-records', '/finance-analysis'].includes(path)) {
+      const today = localToday(this.now());
+      if (snapshot.balances?.today !== today) snapshot.balances = {
+        today, value: transactionBalances(views.get('/finance-records'), database.financeOpeningBalance, { today }),
+      };
+      const balances = snapshot.balances.value;
+      if (path === '/finance-balance-review') return { ...structuredClone(balances), includesFullLedger: true };
+      if (path === '/finance-records') return page(balances.items, params);
+      return analyzeFinanceRecords(balances.items, { startDate: params.get('startDate'), endDate: params.get('endDate') });
+    }
     if (path === '/finance-imports') return page(list(database.financeImportBatches), params);
+    if(path.startsWith('/certificate-residents')||path==='/certificate-records/link-review')await this.authorize({method:'GET',path:'/people'});
     const certificate = readCertificateResource(database, path, params);
     if (certificate) return certificate;
     if (path === '/people/editor') return editorSnapshot(database, params.get('id'));
@@ -190,6 +275,24 @@ class FoundationBusinessService {
   }
 
   mutate(database, method, path, body, authorization) {
+    if (communityPath.test(path)) return mutateCommunityRecords(database, method, path, body, {
+      authorize: this.authorize, now: this.now, uuid: this.uuid,
+      getPeople: () => buildPersonnelView(database).people,
+      createBackup: () => this.store.createBackup?.(),
+    }).then(result => {
+      this.log(database, `${method} ${path}`, [result.item?.id || result.meeting?.id || result.id].filter(Boolean));
+      return result;
+    });
+    if(path.startsWith('/funds-workbooks'))return mutateFunds(database,method,path,body,{authorize:this.authorize,now:this.now,uuid:this.uuid,createBackup:()=>this.store.createBackup?.(),sourceDirectory:require('node:path').join(this.store.dataDirectory||'', 'funds-workbook-sources')});
+    if (path === '/land-parcels/batch-patch' || path === '/land-parcels/import-row') return mutateLand(database,method,path,body,{authorize:this.authorize,now:this.now,uuid:this.uuid});
+    if (path.startsWith('/land-parcels') && ['currentTransfer','transferHistory'].some(key => Object.hasOwn(body.changes || body,key))) fail('INVALID_INPUT','流转资料请通过流转登记保存');
+    if (/^\/households\/[^/]+(?:\/split)?$/.test(path) && (method === 'PATCH' || method === 'POST' && path.endsWith('/split'))) return (async () => {
+      if (method === 'POST') await this.authorize({method:'PATCH',path:'/households'});
+      const result = mutateHouseholdTransaction(database,method,path,body,{now:this.now,uuid:this.uuid});
+      if (!result.replayed && !authorization?.remoteChild) this.log(database, path.endsWith('/split')?'居民分户':'修改整户户号', result.recordIds);
+      return result;
+    })();
+    if (/^\/map-buildings(?:\/|$)/.test(path)) return mutateBuildings(database, method, path, body, { authorize: this.authorize, now: this.now, uuid: this.uuid });
     if (method === 'DELETE' && path === '/people') return deleteResidents(database, body, { now: this.now, uuid: this.uuid });
     if (method === 'PATCH' && path === '/finance-transaction-order') {
       const result = saveTransactionOrder(database, body, { now: this.now, uuid: this.uuid, today: localToday(this.now()) });
@@ -265,9 +368,15 @@ class FoundationBusinessService {
       this.log(database, '居民档案删除', [record.id]);
       return { deleted: true, id: record.id };
     }
+    if (method === 'PATCH' && path === '/work-mode') {
+      if (!Object.hasOwn(WorkMode.modes, body.mode)) fail('INVALID_INPUT', '请选择社区居委会模式或村委模式');
+      database.foundationSettings = { ...database.foundationSettings, [WorkMode.setting]: body.mode };
+      return { mode: body.mode, configured: true };
+    }
     if (method === 'PATCH' && path === '/system-settings') {
       if (!body.changes || typeof body.changes !== 'object' || Array.isArray(body.changes)) fail('INVALID_INPUT', '设置格式不正确');
       for (const key of Object.keys(body.changes)) {
+        if (key === WorkMode.setting) fail('INVALID_INPUT', '请在菜单设置中切换工作模式');
         if (['__proto__', 'constructor', 'prototype'].includes(key)) fail('INVALID_INPUT', '设置名称不正确');
       }
       database.foundationSettings = { ...(database.foundationSettings || {}), ...structuredClone(body.changes) };

@@ -3,9 +3,9 @@
 export function workspaceApi(api) {
   const snapshots = new WeakMap();
   return { ...api,
-    async readDb() {
-      const { database, token } = await api.readFoundationWorkspace();
-      snapshots.set(database, { before: structuredClone(database), token });
+    async readDb(options) {
+      const { database, token } = await api.readFoundationWorkspace(options);
+      snapshots.set(database, { before: structuredClone(database), token, ...(options?.collections?{collections:structuredClone(options.collections)}:{}) });
       return database;
     },
     async writeDb(database) {
@@ -17,8 +17,9 @@ export function workspaceApi(api) {
       // Preserve object identity used by the existing extension.
       for (const key of Object.keys(database)) delete database[key];
       Object.assign(database, result.database);
-      snapshots.set(database, { before: structuredClone(result.database), token: result.token });
-      return { ok: true };
+      snapshots.set(database, { before: structuredClone(result.database), token: result.token, ...(snapshot.collections?{collections:snapshot.collections}:{}) });
+      if(result.residentLinks)globalThis.dispatchEvent?.(new CustomEvent('funds-resident-link-result',{detail:result.residentLinks}));
+      return { ok: true, residentLinks: result.residentLinks };
     },
   };
 }

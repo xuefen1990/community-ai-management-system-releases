@@ -67,7 +67,7 @@ export const HostConnectionPage = { name: 'HostConnectionPage', setup() {
     h('section', { class: 'foundation-host-card' }, [
       h('header', { class: 'foundation-host-heading' }, [
         h('span', { class: 'foundation-host-mark', 'aria-hidden': 'true' }, '⌂'),
-        h('div', {}, [h('h1', {}, '连接主电脑'), h('p', {}, "连接保存业务数据的电脑后，即可进入村居工作台。")]),
+        h('div', {}, [h('h1', {}, '连接主电脑'), h('p', {}, (globalThis.CommunityWorkModeUi?.text("连接保存业务数据的电脑后，即可进入村居工作台。")??"连接保存业务数据的电脑后，即可进入村居工作台。"))]),
       ]),
       h('div', { class: 'foundation-host-status' }, [
         h('strong', {}, connection.value.baseUrl ? '已确认的主电脑' : '首次连接'),

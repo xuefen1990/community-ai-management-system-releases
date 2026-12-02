@@ -45,7 +45,9 @@ function registerCompatibilityHandlers({
 }) {
   const store = databaseStore || new JsonDatabaseStore({ userDataPath: app.getPath('userData') });
   const handlerNames = new Set();
+  const workbookFiles = new (require('./funds-workbook-files').FundsWorkbookFiles)({userDataPath:app.getPath('userData'),dialog,store,BrowserWindow,authorize:()=>requireModuleAction('funds','export')});
   const contractFeeFiles = contractFeeFileService || new ContractFeeFileService({ userDataPath: app.getPath('userData'), dialog, store });
+  const historicalImport = new (require('./historical-disbursement-import').HistoricalDisbursementImport)({ dialog, files: contractFeeFiles });
 
   function handle(channel, callback) {
     ipcMain.handle(channel, callback);
@@ -88,7 +90,7 @@ function registerCompatibilityHandlers({
     if (user.mustChangePassword) throw new Error('首次登录请先修改初始密码');
   }
 
-  registerFoundationHandlers({ handle, store, authService, localBackendManager, shell, app, dialog, aiRouter });
+  registerFoundationHandlers({ handle, store, authService, localBackendManager, shell, app, dialog, BrowserWindow, aiRouter });
 
   function requestedFilePath(value) {
     if (typeof value === 'string') return value;
@@ -174,8 +176,51 @@ function registerCompatibilityHandlers({
   handle(INVOKE_CHANNELS.selectAndReadContractFeeExcel, async () => {
     try { return await contractFeeFiles.selectAndReadExcel(); } catch (error) { return { ok: false, error: error.message }; }
   });
+  handle(INVOKE_CHANNELS.selectFundsWorkbook, async () => {
+    try { await requireModuleAction('funds','create');await store.requireHostFileOperation?.();return await workbookFiles.select(); } catch(error){return {ok:false,error:error.message};}
+  });
+  handle(INVOKE_CHANNELS.exportFundsWorkbook, async (_event,value) => {
+    try { await requireModuleAction('funds','export');await store.requireHostFileOperation?.();return await workbookFiles.export(value||{}); } catch(error){return {ok:false,error:error.message};}
+  });
+  handle(INVOKE_CHANNELS.openFundsWorkbookSource, async (_event,value) => {
+    try { await requireModuleAction('funds','view');await store.requireHostFileOperation?.();const db=await store.read(),project=db.fundsWorkbookProjects?.find(p=>p.id===value?.projectId);const ref=project?.imports?.find(i=>i.fileRef?.id===value?.fileRef)?.fileRef;if(!ref||!/^([a-f0-9]{64})\.(xlsx|xls)$/.test(ref.id))throw Error('原表来源不存在');const error=await shell.openPath(await workbookFiles.sourcePath(project,ref.id));if(error)throw Error(error);return {ok:true}; }catch(error){return {ok:false,error:error.message};}
+  });
   handle(INVOKE_CHANNELS.selectAndReadDisbursementExcel, async () => {
     try { return await contractFeeFiles.selectAndReadDisbursementExcel(); } catch (error) { return { ok: false, error: error.message }; }
+  });
+  handle(INVOKE_CHANNELS.historicalDisbursementImport, async (event, value = {}) => {
+    try {
+      await requireModuleAction('funds', value.action === 'open-original' ? 'view' : 'create');
+      await store.requireHostFileOperation?.();
+      const identity = () => JSON.stringify([event.sender?.id, authService?.session?.user?.id, authService?.session?.user?.mainAccountId, store.dataDirectory]);
+      const context = identity();
+      if (['files', 'folder'].includes(value.action)) {
+        if (!historicalImport.sessions.has(context)) event.sender?.once?.('destroyed', () => historicalImport.sessions.delete(context));
+        const result = await historicalImport.choose(value.action, context);
+        if (identity() !== context) throw Error('当前工作区已变化，请重新选择');
+        return { ok: true, ...result };
+      }
+      if (value.action === 'review') {
+        const data = await historicalImport.review(context, value.id);
+        if (identity() !== context) throw Error('当前工作区已变化，请重新选择');
+        return { ok: true, data };
+      }
+      if (value.action === 'archive') {
+        const originalId = await historicalImport.archive(context, value.id);
+        if (identity() !== context) throw Error('当前工作区已变化，请重新核对');
+        return { ok: true, originalId };
+      }
+      if (value.action === 'open-original') {
+        const database = await store.read();
+        const batch = (database.disbursementBatches || []).find(item => item.id === value.batchId && !item.recycleInfo);
+        const source = historicalImport.archivedPath(batch?.importSource?.originalId);
+        if (identity() !== context) throw Error('当前工作区已变化，请重新打开');
+        const error = await shell.openPath(source);
+        if (error) throw Error(error);
+        return { ok: true };
+      }
+      throw Error('无法识别历史发放操作');
+    } catch (error) { return { ok: false, error: error.message }; }
   });
   handle(INVOKE_CHANNELS.exportTemplateDisbursementWorkbook, async (_event, value) => {
     try { await requireModuleAction('funds', 'export'); return await contractFeeFiles.exportTemplateDisbursementWorkbook(value || {}); } catch (error) { return { ok: false, error: error.message, file: null }; }
@@ -239,13 +284,39 @@ function registerCompatibilityHandlers({
     }
     if (value.action === 'connect') return authService.connectLanWorkspace({ ip: value.ip });
     if (value.action === 'check') return authService.checkLanWorkspace({ ip: value.ip });
-    if (!['enable', 'disable', 'migrate', 'mobile-pairing'].includes(value.action)) throw new Error('共享操作不正确');
+    if (['desktop-updates', 'desktop-update-import'].includes(value.action)) {
+      const { account, entitlement } = await authService.getStatus();
+      const workspace = lanWorkspaceService.active;
+      if (authService.mode !== 'standalone' || !workspace?.info().enabled ||
+          !['main_account', 'unit_admin'].includes(account?.role) || account.mustChangePassword ||
+          !['licensed', 'trial'].includes(entitlement?.type) ||
+          String(account.id) !== String(workspace.config.ownerId)) throw Error('请使用启用共享的主电脑主账号管理更新');
+      if (value.action === 'desktop-updates') return { releases: await workspace.desktopUpdates.list() };
+      const chosen = await dialog.showOpenDialog({ title: '选择局域网更新清单', properties: ['openFile'], filters: [{ name: '更新清单', extensions: ['yml'] }] });
+      if (chosen.canceled || !chosen.filePaths.length) return { canceled: true };
+      if (lanWorkspaceService.active !== workspace || String((await authService.getStatus()).account?.id) !== String(account.id)) {
+        throw Error('工作区已切换，请重新导入更新包');
+      }
+      return { releases: await workspace.desktopUpdates.importManifest(chosen.filePaths[0]) };
+    }
+    if (!['enable', 'disable', 'migrate', 'desktop-pairing', 'mobile-pairing', 'mobile-conflicts', 'mobile-resolve', 'mobile-devices', 'mobile-unpair'].includes(value.action)) throw new Error('共享操作不正确');
     if (app.isPackaged === false && process.env.COMMUNITY_DEV_MODE !== '1') throw new Error('请通过独立开发环境启用共享');
     const { account: user, entitlement } = await authService.getStatus();
     if (!['trial', 'licensed'].includes(entitlement?.type)) throw new Error('账号授权已到期');
     if (!['main_account', 'unit_admin', 'admin', 'platform_admin'].includes(user?.role) || user.mustChangePassword) throw new Error('只有主账号可以管理本电脑的业务数据');
     const { baseUrl } = await authService.getServerConfig();
     await lanWorkspaceService.prepareLocal({ ownerId: user.mainAccountId || user.id, cloudBaseUrl: baseUrl });
+    if (value.action === 'desktop-pairing') {
+      if (authService.mode !== 'standalone' || !['main_account', 'unit_admin'].includes(user.role)
+        || String(user.id) !== String(user.mainAccountId || user.id)) throw new Error('只有主电脑的主账号可以生成电脑配对码');
+      return lanWorkspaceService.desktopPairing(value.ip);
+    }
+    if (['mobile-conflicts', 'mobile-resolve', 'mobile-devices', 'mobile-unpair'].includes(value.action)) {
+      if (!['main_account', 'unit_admin'].includes(user.role) || String(user.id) !== String(user.mainAccountId || user.id)) throw new Error('只有本工作区实际主账号可管理手机同步');
+      if (value.action === 'mobile-conflicts') return lanWorkspaceService.mobileConflicts(user);
+      if (value.action === 'mobile-resolve') return lanWorkspaceService.resolveMobileConflict(user, value);
+      return lanWorkspaceService.mobileDevices(user, value.action === 'mobile-unpair' ? value.deviceId : null);
+    }
     if (value.action === 'mobile-pairing') {
       if (!['main_account', 'unit_admin'].includes(user.role) || String(user.id) !== String(user.mainAccountId || user.id)) throw new Error('只有本工作区的主账号可以配对手机');
       const paired = await lanWorkspaceService.mobilePairing();
@@ -290,10 +361,19 @@ function registerCompatibilityHandlers({
       await ensureAccountService();
       const result = await authService.login(value);
       await store.resetForAccountChange?.();
+      if (authService.mode === 'standalone' && !result.account?.mustChangePassword) {
+        void updateService?.check({ quiet: true }).catch(() => {});
+      }
       if (!result.account?.mustChangePassword) await aiAnomalyService?.scan().catch(() => {});
       return result;
     });
-    handle(INVOKE_CHANNELS.changeLocalAccountPassword, async (_event, value) => authService.changePassword(value));
+    handle(INVOKE_CHANNELS.changeLocalAccountPassword, async (_event, value) => {
+      const result = await authService.changePassword(value);
+      if (authService.mode === 'standalone' && !result.account?.mustChangePassword) {
+        void updateService?.check({ quiet: true }).catch(() => {});
+      }
+      return result;
+    });
     handle(INVOKE_CHANNELS.logoutLocalAccount, async () => { await store.resetForAccountChange?.(); return authService.logout(); });
     handle(INVOKE_CHANNELS.getLocalAuthStatus, async () => authService.getStatus());
     handle(INVOKE_CHANNELS.getAccountPreferences, async () => authService.request('/auth/preferences'));
@@ -332,7 +412,7 @@ function registerCompatibilityHandlers({
     handle(INVOKE_CHANNELS.getAiModels, async () => authService.mode === 'standalone' ? aiRouter.getOnlineCapabilities() : authService.request('/ai/models'));
   }
   if (updateService) {
-    handle(INVOKE_CHANNELS.checkForAppUpdate, async () => updateService.check());
+    handle(INVOKE_CHANNELS.checkForAppUpdate, async (_event, options) => updateService.check({ quiet: options?.quiet === true }));
     handle(INVOKE_CHANNELS.downloadAppUpdate, async () => updateService.download());
     handle(INVOKE_CHANNELS.installAppUpdate, async () => updateService.install());
   }
@@ -349,10 +429,14 @@ function registerCompatibilityHandlers({
     });
   }
   if (mapService) {
+    const mapOwner = async () => { await requireSignedIn(); const { account: user } = await authService.getStatus(); if (!['main_account', 'unit_admin'].includes(user?.role) || String(user.mainAccountId || user.id) !== String(user.id)) throw new Error('地图密钥与航拍目录仅主账号可设置'); };
+    handle(INVOKE_CHANNELS.getOrthoTilesConfig, async () => { await requireModuleAction('personnel', 'view'); const config = await mapService.ortho.config(); const { account: user } = await authService.getStatus(); const owner = ['main_account','unit_admin'].includes(user?.role) && String(user.mainAccountId || user.id) === String(user.id); return owner ? config : { ...config, dir: '', lastDir: '' }; });
+    handle(INVOKE_CHANNELS.selectOrthoTilesDir, async () => { await mapOwner(); const selected = await dialog.showOpenDialog({ title: '选择航拍正射瓦片目录', properties: ['openDirectory'] }); if (selected.canceled || !selected.filePaths[0]) return { canceled: true }; await mapOwner(); return mapService.ortho.select(selected.filePaths[0]); });
+    handle(INVOKE_CHANNELS.clearOrthoTilesConfig, async () => { await mapOwner(); return mapService.ortho.clear(); });
     handle(INVOKE_CHANNELS.getMapServiceConfig, async () => { await requireSignedIn(); const value = await mapService.config(); return { hasApiKey: value.hasApiKey, keyStorage: value.keyStorage }; });
-    handle(INVOKE_CHANNELS.saveMapServiceConfig, async (_event, value) => { await requireUnitAdmin(); const config = await mapService.save(value); return { hasApiKey: config.hasApiKey, keyStorage: config.keyStorage }; });
-    handle(INVOKE_CHANNELS.getVillageMapTile, async (_event, value) => { await requireSignedIn(); return mapService.tile(value); });
-    handle(INVOKE_CHANNELS.searchVillageMap, async (_event, value) => { await requireSignedIn(); return mapService.search(value); });
+    handle(INVOKE_CHANNELS.saveMapServiceConfig, async (_event, value) => { await mapOwner(); const config = await mapService.save(value); return { hasApiKey: config.hasApiKey, keyStorage: config.keyStorage }; });
+    handle(INVOKE_CHANNELS.getVillageMapTile, async (_event, value) => { await requireModuleAction('personnel', 'view'); const bytes = await mapService.tile(value); await requireModuleAction('personnel', 'view'); return bytes; });
+    handle(INVOKE_CHANNELS.searchVillageMap, async (_event, value) => { await requireModuleAction('personnel', 'view'); return mapService.search(value); });
   }
   if (aiSettingsStore) {
     handle(INVOKE_CHANNELS.getAiSettings, async () => { await requireSignedIn(); return { ...await aiSettingsStore.getPublicSettings(), runtimeMode: authService?.mode || 'cloud' }; });
@@ -427,13 +511,16 @@ function registerCompatibilityHandlers({
 
   handle(INVOKE_CHANNELS.listDocumentTemplates, documentResult(async (_event, value = {}) => requireDraftingService().listTemplates(value.documentKind)));
   handle(INVOKE_CHANNELS.getDraftLayoutDefaults, documentResult(async (_event, value = {}) => requireDraftingService().getLayoutDefaults(value)));
+  handle(INVOKE_CHANNELS.saveDraftLayoutDefaults, documentResult(async (_event, value = {}) => requireDraftingService().saveLayoutDefaults(value)));
+  handle(INVOKE_CHANNELS.selectDraftReference, documentResult(async () => { await store.requireHostFileOperation?.(); return requireExportService().selectReference(); }));
+  handle(INVOKE_CHANNELS.previewDraftDocument, documentResult(async (_event, value = {}) => requireExportService().preview(value)));
   handle(INVOKE_CHANNELS.listDraftDocuments, documentResult(async (_event, value = {}) => requireDraftingService().listDocuments(value)));
   handle(INVOKE_CHANNELS.getDraftDocument, documentResult(async (_event, value) => requireDraftingService().getDocument(value?.documentId)));
   handle(INVOKE_CHANNELS.createDraftDocument, documentResult(async (_event, value) => requireDraftingService().createDraft(value || {})));
   handle(INVOKE_CHANNELS.saveDraftDocument, documentResult(async (_event, value) => requireDraftingService().saveDraft(value || {})));
   handle(INVOKE_CHANNELS.saveDraftVersion, documentResult(async (_event, value) => requireDraftingService().saveVersion(value || {})));
   handle(INVOKE_CHANNELS.restoreDraftVersion, documentResult(async (_event, value) => requireDraftingService().restoreVersion(value || {})));
-  handle(INVOKE_CHANNELS.finalizeDraftDocument, documentResult(async (_event, value) => requireDraftingService().finalize(value?.documentId)));
+  handle(INVOKE_CHANNELS.finalizeDraftDocument, documentResult(async (_event, value) => requireDraftingService().finalize(value || {})));
   handle(INVOKE_CHANNELS.reopenDraftDocument, documentResult(async (_event, value) => requireDraftingService().reopen(value?.documentId)));
   handle(INVOKE_CHANNELS.archiveDraftDocument, documentResult(async (_event, value) => requireDraftingService().archive(value?.documentId)));
   handle(INVOKE_CHANNELS.recommendDraftReferences, documentResult(async (_event, value) => requireDraftingService().recommend(value || {})));
@@ -441,9 +528,9 @@ function registerCompatibilityHandlers({
   handle(INVOKE_CHANNELS.generateDraftDocument, documentResult(async (_event, value) => requireDraftingService().generate(value || {})));
   handle(INVOKE_CHANNELS.converseDraftDocument, documentResult(async (_event, value) => requireDraftingService().converse(value || {})));
   handle(INVOKE_CHANNELS.createDraftFromHistory, documentResult(async (_event, value) => requireDraftingService().createFromHistory(value || {})));
-  handle(INVOKE_CHANNELS.getWritingProfile, documentResult(async () => requireProfileService().get()));
+  handle(INVOKE_CHANNELS.getWritingProfile, documentResult(async (_event, value) => requireProfileService().get(value)));
   handle(INVOKE_CHANNELS.saveWritingProfile, documentResult(async (_event, value) => requireProfileService().save(value || {})));
-  handle(INVOKE_CHANNELS.resetWritingProfile, documentResult(async () => requireProfileService().reset()));
+  handle(INVOKE_CHANNELS.resetWritingProfile, documentResult(async (_event, value) => requireProfileService().reset(value)));
   handle(INVOKE_CHANNELS.exportDraftDocument, documentResult(async (_event, value) => { await requireModuleAction('document', 'export'); return requireExportService().export(value || {}); }));
   handle(INVOKE_CHANNELS.printDraftDocument, documentResult(async (_event, value) => { await requireModuleAction('document', 'export'); return requireExportService().print(value || {}); }));
   const requireCertificateDocuments = () => {
