@@ -8,6 +8,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { assertLocalDataPath } = require('./local-file-boundary');
 const { FinanceWorkbookService } = require('./finance-workbook-service');
+const { selectLedgerExportRows } = require('./finance-ledger-export');
 const { domainRows } = require('./foundation-domains');
 
 function registerFoundationHandlers({ handle, store, authService, localBackendManager, shell, app, dialog, BrowserWindow, aiRouter }) {
@@ -132,7 +133,7 @@ function registerFoundationHandlers({ handle, store, authService, localBackendMa
     }
     return business.request(value);
   });
-  const financeWorkbook = dialog && new FinanceWorkbookService({ dialog });
+  const financeWorkbook = dialog && new FinanceWorkbookService({ dialog, BrowserWindow });
   handle(FOUNDATION_CHANNELS.selectFinanceWorkbook, async () => {
     await auth.authorize({ method: 'POST', path: '/finance-imports' });
     return financeWorkbook.select(require('./finance-category-service').catalogOf(await store.read()));
@@ -142,13 +143,20 @@ function registerFoundationHandlers({ handle, store, authService, localBackendMa
     return financeWorkbook.remap(value);
   });
   handle(FOUNDATION_CHANNELS.exportFinanceRecords, async (_event, value) => {
-    await auth.authorize({ method: 'GET', path: '/finance-records' });
-    const status = await auth.status();
-    if (status.account?.role === 'member' && !status.account.permissions?.finance?.includes('export')) throw new Error('当前账号没有导出财务数据的权限');
+    const authorize = async () => {
+      await auth.authorize({ method: 'GET', path: '/finance-records' });
+      const status = await auth.status();
+      if (status.account?.role === 'member' && !status.account.permissions?.finance?.includes('export')) throw new Error('当前账号没有导出财务数据的权限');
+      return status.account;
+    };
+    const account = await authorize();
     const database = await store.read();
     const all = require('./finance-transaction-balances').transactionBalances(domainRows(database, '/finance-records'), database.financeOpeningBalance).items;
-    const ids = new Set(Array.isArray(value?.ids) ? value.ids.map(String) : []);
-    return financeWorkbook.export(Array.isArray(value?.ids) ? all.filter(row => ids.has(String(row.id))) : all);
+    const rows = selectLedgerExportRows(all, value);
+    return financeWorkbook.export(rows, value, async () => {
+      const current = await authorize();
+      if (current?.id !== account?.id || current?.mainAccountId !== account?.mainAccountId) throw new Error('当前账号已变化，请重新导出');
+    });
   });
   handle(FOUNDATION_CHANNELS.classifyFinanceRows, async (_event, value) => {
     await auth.authorize({ method: 'POST', path: '/finance-imports' });

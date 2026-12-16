@@ -177,6 +177,7 @@ export function installCommunityAccountGate() {
             button('返回登录', () => { password.value = ''; switchMode('login'); }),
           ]) : h('form', { class: 'auth-panel login-form', onSubmit: submit }, [
             heading(mode.value === 'login' ? runtimeMode.value === 'standalone' ? '本机账号登录' : '账号登录' : runtimeMode.value === 'standalone' ? '创建本机账号' : '注册新账号', runtimeMode.value === 'standalone' ? '在本电脑验证密码，无需连接云端账号服务；已有资料请使用原账号和密码' : mode.value === 'login' ? '输入手机号与登录密码' : '仅需手机号和密码，注册后即可试用'),
+            mode.value === 'login' && auth.status.reauthMessage ? h('p', { class: 'auth-inline-message', role: 'status' }, auth.status.reauthMessage) : null,
             input('手机号', phone, 'login-phone', 'tel', 'username', '请输入手机号'),
             input('登录密码', password, 'login-password', 'password', mode.value === 'login' ? 'current-password' : 'new-password', '请输入密码'),
             mode.value !== 'login' ? input('确认密码', confirmation, 'application-password-confirm', 'password', 'new-password', '请再次输入密码') : null,

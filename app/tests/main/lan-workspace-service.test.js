@@ -260,3 +260,24 @@ test('finance source coverage audit is main-account-only and preserves source ro
  assert.deepEqual((await request(service.info().port,'/api/unit/workspace/data','finance')).body.data.financeImportBatches[0].sourceAudit,audit);
  assert.equal((await request(service.info().port,'/api/unit/workspace/data','other')).body.data.financeImportBatches,undefined);
 });
+
+test('concurrent collection reads share parsing, isolate results and notice external replacements', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lan-collection-read-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const service = new LanWorkspaceService({ userDataPath: root });
+  const writer = new LanWorkspaceService({ userDataPath: root });
+  const save = id => writer.writeJson(writer.dataPath, { version: 1, data: { communitySites: [{ id }], finances: [] } });
+  await save('a');
+  const readWorkspace = service.readWorkspace.bind(service);
+  let reads = 0;
+  service.readWorkspace = file => { reads++; return readWorkspace(file); };
+  const [first, second] = await Promise.all([service.readWorkspaceCollections(['communitySites']), service.readWorkspaceCollections(['communitySites'])]);
+  assert.equal(reads, 1);
+  assert.deepEqual(Object.keys(first), ['communitySites']);
+  first.communitySites[0].id = 'x';
+  assert.equal(second.communitySites[0].id, 'a');
+  assert.equal((await service.readWorkspaceCollections(['communitySites'])).communitySites[0].id, 'a');
+  await save('b');
+  assert.equal((await service.readWorkspaceCollections(['communitySites'])).communitySites[0].id, 'b');
+  assert.equal(reads, 2);
+});

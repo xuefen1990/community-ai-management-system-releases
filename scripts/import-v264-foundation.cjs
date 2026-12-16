@@ -27,7 +27,7 @@ if (!original) throw new Error('未找到新版基础前端');
 const source = fs.readFileSync(path.join(target, original.path), 'utf8');
 const mount = 'B1.mount("#app");';
 if (source.split(mount).length !== 2) throw new Error('基础挂载入口发生变化，需要重新核对');
-const extensionExports = '\nexport { QNe as statisticsFinanceChart, ss as ChartCard, B1 as app, Av as router, _9 as pinia, Yht as authGate, Ult as backupPanel, out as accountPanel, yut as aiSettingsPanel, krt as lanPanel, Od as useAppStore, cm as useAuthStore, nC as usePersonnelStore, jr as useOverviewStore, fa as useDialogStore, L1 as useThemeStore, d as createElementVNode, zt as onMounted, ka as onBeforeUnmount, O as computed, B as ref, Aut as settingsView, nlt as basicPanel, Qlt as menuPanel, uot as dictionaryPanel, lit as specialPanel, Bit as logsPanel, S as createVNode };\n';
+const extensionExports = '\nexport { QNe as statisticsFinanceChart, ss as ChartCard, B1 as app, Av as router, _9 as pinia, Yht as authGate, Ult as backupPanel, out as accountPanel, yut as aiSettingsPanel, krt as lanPanel, Od as useAppStore, cm as useAuthStore, nC as usePersonnelStore, jr as useOverviewStore, fa as useDialogStore, L1 as useThemeStore, d as createElementVNode, zt as onMounted, ka as onBeforeUnmount, We as watch, St as nextTick, O as computed, B as ref, Aut as settingsView, nlt as basicPanel, Qlt as menuPanel, uot as dictionaryPanel, lit as specialPanel, Bit as logsPanel, S as createVNode };\n';
 // Keep the module beside its assets: the original uses new URL(..., import.meta.url).
 const referenceMapPath = path.join(__dirname, 'party-duty-reference-map.json');
 let referenceExports = '';
@@ -36,6 +36,8 @@ if (fs.existsSync(referenceMapPath)) {
   const names = [...new Set(Object.values(require(referenceMapPath).bindings).filter(name => !local.has(name)))];
   referenceExports = `\nexport const reference286Bindings = { ${names.join(', ')} };\n`;
 }
+const ledgerMapPath=path.join(__dirname,'custom-ledger-reference-map.json');
+if(fs.existsSync(ledgerMapPath)){const ledger=require(ledgerMapPath);const names=[...new Set(Object.entries(ledger.bindings).filter(([name])=>!ledger.localBindings.includes(name)).map(([,name])=>name))];referenceExports+=`\nexport const reference297LedgerBindings = { ${names.join(', ')} };\n`;}
 const statisticsMapPath=path.join(__dirname,'map-statistics-reference-map.json');
 if(fs.existsSync(statisticsMapPath)){const stats=require(statisticsMapPath);const names=[...new Set(Object.entries(stats.bindings).filter(([name])=>!stats.localBindings.includes(name)).map(([,name])=>name))];referenceExports+=`\nexport const reference297StatisticsBindings = { ${names.join(', ')} };\n`;}
 fs.writeFileSync(path.join(target, 'assets/foundation-runtime.mjs'), adaptFoundation(source.replace(mount, '')) + extensionExports + referenceExports);

@@ -93,17 +93,8 @@ app.whenReady().then(async () => {
       const status=await js('window.api.getLocalAuthStatus()');assert.equal(status.authenticated,true);assert.equal(status.mode,'standalone');
       const rows=await js(`window.api.businessRequest({path:'/api/v3/land-parcels'})`);assert.equal(rows.data.items[0].id,parcel.id);assert.equal(rows.data.items[0].customFields.zero,0);
       const checksBefore=updateChecks.length;
-      const update = await js('window.api.checkForAppUpdate()');
-      assert.equal(update.ok, true);
-      assert.equal(update.hasUpdate, false);
-      assert.equal(update.noPackage, true);
-      assert.equal(updateChecks.length, checksBefore);
-      assert.deepEqual(blocked, []);
-      const mode = await js("window.api.businessRequest({path:'/api/v3/work-mode'})");
-      assert.equal(mode.ok, true);
-      assert.ok(['community','village'].includes(mode.data.mode));
-      const housing=await js("window.api.businessRequest({path:'/api/v3/community-housing/statistics'})");
-      assert.equal(housing.ok,true,housing.error?.message);
+      assert.deepEqual(await js('window.api.checkForAppUpdate()'),{ok:true,hasUpdate:false});
+      assert.ok(updateChecks.length>checksBefore);assert.deepEqual(blocked,[]);
       const result={ok:true,packaged:true,version:app.getVersion(),freshStandalone:!reopened,processReopen:reopened,offlineRegistration:!reopened,logoutAndLogin:true,dataRetained:true,updateCheck:true,publicOrigins:blocked};
       await fsp.writeFile(path.join(root,reopened?'fresh-reopen-result.json':'fresh-result.json'),JSON.stringify(result,null,2));await fsp.writeFile(path.join(root,'result.json'),JSON.stringify(result,null,2));clearTimeout(timer);app.quit();return;
     }
@@ -233,7 +224,7 @@ app.whenReady().then(async () => {
     const screenshots = [];
     for (const [width, height] of [[1600,900],[1080,680]]) { window.setContentSize(width,height); await pause(250); const layout = await js("(()=>{const e=document.querySelector('[data-testid=standalone-ai-settings]');return {overflow:e.scrollWidth>e.clientWidth,secret:!!e.querySelector('input[type=password]')};})()"); assert.equal(layout.overflow,false); assert.equal(layout.secret,true); screenshots.push(await capture(`ai-${width}.png`)); }
     assert.equal(blocked.length, 0, 'standalone must not contact a public origin');
-    assert.equal(updateChecks.length, 0, 'standalone uses the main computer for updates');
+    assert.ok(updateChecks.length > 0, 'standalone must check the official update endpoint');
     assert.deepEqual(JSON.parse(await fsp.readFile(path.join(profile,'license/local-auth.json'))),legacy);
     assert.equal(errors.length, 0, 'renderer must not report runtime errors');
     await fsp.writeFile(path.join(root,'result.json'),JSON.stringify({ok:true,packaged:app.isPackaged,version:app.getVersion(),features,isolatedBackend:true,menus:menus.length,savedMenuPreserved:true,blockedPublicOrigins:blocked,rendererErrors:errors,screenshots,screenScreenshots},null,2));

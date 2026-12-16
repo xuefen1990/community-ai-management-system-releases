@@ -8,10 +8,12 @@ function productStatus(status) {
   const type = authenticated ? entitlement.type : 'none';
   const state = ['licensed', 'trial'].includes(type) ? type : authenticated ? 'expired' : 'login-required';
   const phone = String(status?.account?.phone || '');
+  const reauthMessage = state === 'login-required' ? status?.reauthMessage : '';
   return { state: status?.account?.mustChangePassword ? 'password-change-required' : state, phone, phoneMasked: phone.length === 11 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : phone,
     expireDate: entitlement.expiresAt || null, trialRemainingMs: Number(entitlement.remainingMs) || 0,
     offlineGrace: false, canResumeTrial: authenticated && type === 'trial', machineId: status?.machineId || '',
-    message: status?.account?.mustChangePassword ? '首次登录请先修改初始密码' : state === 'login-required' ? "请登录村居账号" : state === 'expired' ? '当前账号授权已到期' : '' };
+    ...(reauthMessage ? { reauthMessage } : {}),
+    message: status?.account?.mustChangePassword ? '首次登录请先修改初始密码' : state === 'login-required' ? reauthMessage || '请登录村居账号' : state === 'expired' ? '当前账号授权已到期' : '' };
 }
 
 function moduleForPath(path) {
@@ -21,6 +23,7 @@ function moduleForPath(path) {
   if (path.startsWith('/land-parcels')) return 'land';
   if (['/finance-records', '/finance-imports', '/finance-analysis', '/finance-opening-balance', '/finance-account-balance', '/finance-categories', '/finance-reclassifications', '/finance-balance-review', '/finance-balance-preview', '/finance-transaction-order'].some(prefix => path.startsWith(prefix))) return 'finance';
   if (path.startsWith('/service-records')) return 'visit';
+  if (/^\/community-housing\/property-finance(?:\/|$)/u.test(path)) return 'finance';
   if (/^\/community-housing(?:\/|$)/u.test(path)) return 'personnel';
   if (/^\/meetings(?:\/|$)/u.test(path)) return 'work';
   if (path.startsWith('/duty/')) return 'work';
@@ -82,6 +85,10 @@ class FoundationAuthService {
     if (workspaceContext && (String(workspaceContext.accountId || '') !== String(account.id || '')
       || String(workspaceContext.ownerId || '') !== String(account.mainAccountId || account.id || ''))) fail('ACCOUNT_CHANGED', '账号或工作区已变化，请重新打开资料后操作');
     const permissions = account.permissions || {};
+    if (path === '/dashboard/owner-queue' || path === '/dashboard/owner-search') {
+      if (method !== 'GET' || !account.id || !['main_account','unit_admin'].includes(account.role) || String(account.mainAccountId || account.id)!==String(account.id)) fail('FORBIDDEN','仅限工作区主账号读取跨业务汇总');
+      return;
+    }
     if (path === '/work-mode') {
       if (method === 'GET' || method === 'PATCH' && ['main_account', 'unit_admin'].includes(account.role)
         && String(account.mainAccountId || account.id) === String(account.id)) return;
@@ -99,8 +106,15 @@ class FoundationAuthService {
     }
     if ((moduleForPath(path) === 'finance' || path === '/import-backup' && domain === 'finance')
       && (!['main_account', 'unit_admin'].includes(account.role) || String(account.mainAccountId || account.id) !== String(account.id))) fail('FORBIDDEN', '财务仅限主账号使用');
+    if (/^\/community-housing\/property-finance\/reconciliation(?:\/|$)/u.test(path)) return { actor: String(account.id) };
     if (path === '/people/merge' || path === '/people/merge-preview') {
       if (!['main_account', 'unit_admin', 'admin', 'platform_admin'].includes(account.role)) fail('FORBIDDEN', '合并居民档案请由主账号操作');
+    }
+    if (/^\/community-housing\/property-directory(?:\/|$)/u.test(path)) {
+      const privateDirectory = ['main_account', 'unit_admin'].includes(account.role) && String(account.mainAccountId || account.id) === String(account.id);
+      if (!privateDirectory && method !== 'GET') fail('FORBIDDEN', '物业实名档案由工作区主账号维护');
+      if (!privateDirectory && account.role === 'member' && !permissions.personnel?.includes('view')) fail('FORBIDDEN', '缺少人员档案查看权限');
+      return { privateDirectory, actor: String(account.id) };
     }
     if (account.role !== 'member') return;
     if (path === '/finance-opening-balance' && method !== 'GET') fail('FORBIDDEN', '仅主账号可设置期初余额');

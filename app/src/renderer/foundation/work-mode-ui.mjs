@@ -9,6 +9,7 @@ export const modeLabel = label => policy.wording(label, workMode.value.mode);
 export function modeMenuVisible(key, configured) {
   if (key === 'settings') return true;
   if (typeof configured === 'boolean') return configured;
+  if (key === 'property-management') return workMode.value.mode === 'community';
   return !workMode.value.configured || workModes[workMode.value.mode].defaultHiddenMenu !== key;
 }
 

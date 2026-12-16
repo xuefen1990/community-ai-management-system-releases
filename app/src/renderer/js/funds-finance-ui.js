@@ -13,7 +13,7 @@
     return JSON.stringify([account.id, account.mainAccountId || account.id]);
   }
   function button(ref, label = '流水核对') {
-    if (!ref?.batchId || !['disbursementBatches', 'contractFeeBatches'].includes(ref.collection)) return '';
+    if (!ref?.batchId || !['disbursementBatches', 'contractFeeBatches','fundsWorkbookProjects'].includes(ref.collection)) return '';
     return `<button type="button" data-ff-batch="${esc(ref.batchId)}" data-ff-collection="${esc(ref.collection)}">${esc(label)}</button>`;
   }
   function recordHtml(row) {

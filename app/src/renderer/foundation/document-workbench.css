@@ -1,0 +1,102 @@
+/* 公文工作区 */
+body:has(#tab-document-drafting:not(.hidden)) .foundation-floating-assistant:not(.is-expanded){display:none!important}
+#tab-document-drafting{
+  --dw-ink:var(--text-primary,#24364a);--dw-line:var(--border-color,#dbe4ec);
+  --dw-green:var(--primary,#007859);--dw-paper:var(--bg-card,#fff);
+  --dw-tint:color-mix(in srgb,var(--dw-green) 9%,var(--dw-paper));
+  color:var(--dw-ink);
+}
+#tab-document-drafting [hidden]{display:none!important}
+#tab-document-drafting .document-drafting-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:10px 14px}
+#tab-document-drafting .document-drafting-header>div:first-child{display:flex;gap:10px;align-items:center;min-width:0;flex:1}
+#tab-document-drafting .document-drafting-header h2{margin:0;white-space:nowrap;font-size:18px;display:flex;align-items:center;gap:9px}
+#tab-document-drafting .document-drafting-header h2:before{content:"";width:5px;height:18px;border-radius:3px;background:var(--dw-green)}
+#tab-document-drafting #documentTitleInput{min-width:80px;width:0;flex:1;max-width:465px;border-color:transparent;background:transparent;text-overflow:ellipsis;color:var(--dw-ink)}
+#tab-document-drafting #documentTitleInput:is(:focus,:hover){border-color:var(--dw-line)}
+#tab-document-drafting #documentVisibility{width:auto;min-width:0;border:0;color:var(--text-secondary);background:transparent}
+#tab-document-drafting #documentAutosaveStatus{white-space:nowrap;font-size:12px;color:var(--text-secondary)}
+#tab-document-drafting .document-conversation-grid{position:relative;grid-template-columns:minmax(0,1fr) clamp(314px,27vw,440px)!important;gap:12px;height:calc(100dvh - 116px);min-height:420px}
+#tab-document-drafting .document-editor-panel{order:-1;min-height:0}
+#tab-document-drafting .document-editor-viewport{background:#edf2f6;min-height:0}
+body.dark-theme #tab-document-drafting .document-editor-viewport{background:#182332}
+#tab-document-drafting .document-editor-footer{overflow:visible}
+#tab-document-drafting .document-more-actions{position:relative}
+#tab-document-drafting .document-more-actions summary{cursor:pointer;list-style:none;border:1px solid var(--dw-line);padding:7px 10px;border-radius:6px;font-size:13px}
+#tab-document-drafting .document-more-actions summary:after{content:" ﹀";font-size:10px}
+#tab-document-drafting .document-more-actions>div{display:grid;gap:6px;position:absolute;bottom:calc(100% + 6px);left:0;z-index:30;padding:8px;background:var(--dw-paper);border:1px solid var(--dw-line);box-shadow:0 6px 22px #1f3d531c;border-radius:9px;min-width:135px}
+#tab-document-drafting .document-chat-header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;background:var(--dw-paper);border:0;color:var(--dw-green)}
+#tab-document-drafting .document-chat-header strong{font-size:16px;color:var(--dw-ink)}
+#tab-document-drafting .document-side-tabs{padding:0 12px;gap:16px;justify-content:flex-start}
+#tab-document-drafting .document-side-tabs button{flex:none;border:none;border-bottom:2px solid transparent;background:transparent;border-radius:0;padding:9px 3px}
+#tab-document-drafting .document-side-tabs button.active{border-color:var(--dw-green);color:var(--dw-green);font-weight:700}
+#tab-document-drafting .document-message{max-width:96%;width:fit-content}
+#tab-document-drafting .document-message p{font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+#tab-document-drafting .document-message.is-user p{background:var(--dw-tint);color:var(--dw-ink)}
+#tab-document-drafting .document-composer-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tab-document-drafting .document-composer-actions .btn{margin-left:auto}
+#tab-document-drafting :is(#dwClose,#dwBlank,#dwSkip,#dwUpload,#dwSources,#dwAll,#dwSelection button){border:none;cursor:pointer;color:var(--dw-green);background:transparent;padding:5px;font-size:13px}
+#tab-document-drafting #dwClose{font-size:19px}
+#tab-document-drafting .document-chat-composer textarea{resize:vertical;line-height:1.7}
+#tab-document-drafting #documentReferenceCount,#dwCount{font-size:12px;color:var(--text-secondary)}
+#tab-document-drafting:not(.dw-start) #documentReferenceCount{order:2;width:100%}
+#tab-document-drafting:not(.dw-start) :is(#dwBlank,#dwShortcuts,#documentDirectIntro,.document-kind-switch,#documentConversationLabel){display:none}
+#tab-document-drafting #documentPendingResult{display:block;overflow:auto;background:var(--dw-paper);max-height:none;flex:0 1 auto;min-height:165px;padding:14px;margin:10px;border-radius:9px;border:1px solid var(--dw-line);font-size:14px}
+#documentPendingResult pre,#dwAudit{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.7;padding:10px;background:var(--dw-tint);border-radius:8px}
+#documentPendingResult details pre{background:transparent;color:var(--text-secondary)}
+#documentPendingResult summary{cursor:pointer;margin:8px 0}
+#documentPendingResult>div:last-child{position:sticky;bottom:0;background:var(--dw-paper);padding:7px 0}
+#tab-document-drafting .document-dialogue:has(#documentPendingResult:not([hidden])) :is(.document-chat-composer,#documentConversationMessages){display:none}
+#dwSelection{position:fixed;z-index:4000;padding:6px;background:var(--dw-paper);border:1px solid var(--dw-line);border-radius:10px;box-shadow:0 5px 22px #172e4226}
+#dwSelection input{padding:6px;border:1px solid var(--dw-line);border-radius:6px}
+#tab-document-drafting #dwSelection button:hover{background:var(--dw-tint)}
+#dwIssues,#dwApproval{display:grid;gap:10px;line-height:1.7;margin:14px 0;font-size:14px}
+#dwIssues>*,#dwClarify{border:0;border-radius:7px;padding:10px 12px;text-align:left;margin:0;line-height:1.6;font-size:13px}
+#dwIssues button{cursor:pointer}
+#dwIssues .dw-error{color:#ac3029;background:#fff0ed}
+#dwIssues .dw-note,#dwClarify{color:#925608;background:#fff6df}
+#dwAudit:empty{display:none}
+#dwClarify p{margin:3px}
+#tab-document-drafting .document-source-summary{max-height:none}
+#tab-document-drafting.dw-start :is(.document-editor-panel,.document-chat-header,#cjFocusWrite,#documentTitleInput,#documentDraftStatus,#documentConversationLabel,#documentNewDraftBtn,[data-document-pane=facts]){display:none!important}
+#tab-document-drafting.dw-start .document-conversation-grid{display:block!important;overflow:auto;padding:clamp(8px,4vh,55px) 10px 35px;box-sizing:border-box}
+#tab-document-drafting.dw-start .document-chat-panel{margin:auto;max-width:790px;height:auto;overflow:visible;border:0;background:transparent;box-shadow:none}
+#tab-document-drafting.dw-start .document-chat-panel>.document-dialogue{flex:none;overflow:visible}
+#tab-document-drafting.dw-start .document-chat-panel:has(.document-dialogue:not([hidden])) .document-side-tabs{display:none}
+#tab-document-drafting.dw-start .document-kind-switch{display:none}
+#tab-document-drafting.dw-start .document-direct-intro{background:transparent;text-align:center;border:none;padding:8px 0 18px}
+#tab-document-drafting.dw-start .document-direct-intro h2{font-size:clamp(23px,2.2vw,30px);margin:0 0 10px;color:var(--dw-ink)}
+#tab-document-drafting.dw-start .document-direct-intro p{color:var(--text-secondary);font-size:14px}
+#tab-document-drafting.dw-start .document-chat-composer{background:var(--dw-paper);border:1px solid var(--dw-line);border-radius:16px;box-shadow:0 6px 20px #23436109;padding:15px 20px}
+#tab-document-drafting.dw-start .document-chat-composer:focus-within{border-color:var(--dw-green);box-shadow:0 0 0 3px var(--dw-tint)}
+#tab-document-drafting.dw-start .document-chat-composer textarea{height:116px;background:transparent;border:none;box-shadow:none;font-size:16px;padding:3px;outline:none}
+#tab-document-drafting.dw-start .document-conversation-messages:empty{display:none}
+#tab-document-drafting.dw-start .document-conversation-messages{max-height:130px;flex:auto}
+#tab-document-drafting.dw-start [data-document-pane-body=references]{overflow:visible;background:var(--dw-paper);padding:18px;border-radius:10px;flex:auto}
+#dwGenres{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin:20px 0 30px}
+#dwGenres button,#dwLatest button{border:1px solid var(--dw-line);background:var(--dw-paper);color:var(--dw-ink);border-radius:8px;padding:10px 6px;font-size:14px;cursor:pointer}
+#dwGenres button:hover,#dwLatest button:hover{color:var(--dw-green);background:var(--dw-tint);border-color:var(--dw-green)}
+.dw-section,#dwLatest button{display:flex;align-items:center;justify-content:space-between}
+.dw-section{margin-bottom:10px}
+#dwLatest button{width:100%;gap:14px;text-align:left;border-color:transparent;padding:12px 14px;margin:4px 0}
+#dwLatest span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dwLatest small,#dwLatest time,#dwLatest p{color:var(--text-secondary);font-size:13px}
+@media(max-width:1100px){
+  #tab-document-drafting:not(.dw-start) .document-conversation-grid{grid-template-columns:minmax(0,1fr)!important}
+  #tab-document-drafting:not(.dw-start) .document-chat-panel{position:absolute;right:0;top:0;bottom:0;width:min(370px,95%);height:auto;z-index:32;box-shadow:-10px 0 25px #0d30461c}
+  #tab-document-drafting #documentProfileBtn{font-size:12px}
+  #tab-document-drafting .document-drafting-header>div:first-child{flex-basis:100%}
+  #tab-document-drafting .document-conversation-grid{height:calc(100dvh - 154px)}
+}
+@media(max-width:760px){
+  #dwGenres{grid-template-columns:repeat(3,1fr)}
+  #tab-document-drafting .document-drafting-header{padding:6px}
+  #tab-document-drafting .document-header-actions{gap:4px}
+}
+
+
+#tab-document-drafting #documentPendingResult pre{max-height:none;overflow:visible}
+#tab-document-drafting .document-uploaded-reference select{width:100%;padding:6px;margin:6px 0;border-radius:6px;color:var(--dw-ink);border:1px solid var(--dw-line);background:var(--dw-paper)}
+#tab-document-drafting #documentUploadedReferences small{color:#a55f00}
+#tab-document-drafting .document-chat-panel:has(#documentPendingResult:not([hidden])) .document-dialogue{overflow:auto}
+#tab-document-drafting .document-chat-panel #documentReferenceCount{white-space:normal}
+#tab-document-drafting .document-side-tabs button{white-space:nowrap}

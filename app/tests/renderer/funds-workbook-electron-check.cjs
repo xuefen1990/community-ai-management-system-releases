@@ -44,7 +44,7 @@ app.whenReady().then(async()=>{let win,lan;try{
  const openNewImport=async()=>{
   await click(startImport);await wait(()=>document.querySelector('[data-fwb="import-new"]'),'homepage import dialog');
   document.querySelector('select[name="templateId"]').value='workbook-farmland';
-  await click('[data-fwb="import-new"]');document.querySelector('select[name="mode"]').value='historical';
+  await click('[data-fwb="import-new"]');document.querySelector('select[name="mode"]').value=${JSON.stringify(process.env.FUNDS_TEST_MODE==='new'?'new':'historical')};
  };
  await openNewImport();await click('[data-fwb="import-for-new"]');
  await wait(()=>!document.getElementById('cf-view').matches('[aria-busy="true"]'),'canceled file picker');
@@ -88,10 +88,11 @@ app.whenReady().then(async()=>{let win,lan;try{
  await click('[data-fwb="export-xlsx"]');await wait(()=>!document.getElementById('cf-view').matches('[aria-busy="true"]'),'Excel export');await click('[data-fwb="export-pdf"]');await wait(()=>!document.querySelector('[data-fwb="export-pdf"]').disabled,'PDF export');check(!document.querySelector('[data-fwb-error]')?.textContent,'PDF export error '+document.querySelector('[data-fwb-error]')?.textContent);
  await click('[data-fwb="print"]');await wait(()=>!document.getElementById('cf-view').matches('[aria-busy="true"]'),'print output');check(!document.querySelector('[data-fwb-error]').textContent,'Print output error');const printed=(await window.api.businessRequest({path:'/api/v3/funds-workbooks?id='+window.__fwbProjectId})).data.project;check(printed.lastPrint?.sheetId===bankSheet.id,'Printed sheet was not recorded');check(!printed.entries.some(entry=>entry.attempts.length),'Printing changed payment records');
  await click('[data-fwb="check"]');await wait(()=>document.querySelector('[data-fwb="confirm"]'),'review');check(!document.querySelector('[data-fwb="confirm"]').disabled,'Unexpected review issues '+document.querySelector('.fwb-modal').innerText);await click('[data-fwb="confirm"]');await wait(()=>!document.querySelector('.fwb-modal-backdrop'),'confirm');
- await click('[data-fwb="results"]');await wait(()=>document.querySelector('[data-result-row]'),'results');const resultRow=document.querySelector('[data-result-row]');resultRow.querySelector('[data-result-status]').value='paid';resultRow.querySelector('[data-result-amount]').value='100';await click('[data-fwb="save-results"]');await wait(()=>!document.querySelector('.fwb-modal-backdrop'),'result save');
+ await click('[data-fwb="delivery"]');await click('[data-fwb="delivery-preview"][data-kind="public"]');check(!document.querySelector('[data-material-body]').innerText.includes('合成居民01'),'Public preview exposed recipient');await click('[data-fwb="delivery-preview"][data-kind="feedback"]');check(document.querySelector('[data-material-body]').innerText.includes('****'),'Bank preview not masked');await click('.fwb-modal footer [data-fwb="close-modal"]');
+ await click('[data-fwb="results"]');await wait(()=>document.querySelector('[data-result-row]'),'results');const search=document.querySelector('[data-fwb-result-search]');search.value='合成居民01';await click('[data-fwb="search-results"]');await click('[data-fwb="all-results-paid"]');check(document.querySelectorAll('[data-result-row]').length===1,'Exact filter');await click('[data-fwb="save-results"]');check(document.querySelector('[data-result-review]').innerText.includes('将登记 1 条'),'Filtered batch includes hidden rows');await click('[data-fwb="clear-results"]');search.value='';await click('[data-fwb="search-results"]');const resultRow=document.querySelector('[data-result-row]');resultRow.querySelector('[data-result-status]').value='paid';resultRow.querySelector('[data-result-amount]').value='100';await click('[data-fwb="save-results"]');await click('[data-fwb="submit-results"]');await wait(()=>!document.querySelector('.fwb-modal-backdrop'),'result save');
  project=(await window.api.businessRequest({path:'/api/v3/funds-workbooks?id='+window.__fwbProjectId})).data.project;check(project.status==='partial'&&project.entries[0].attempts[0].amountCents===10000,'Partial payment failed');check(project.entries.some(e=>Object.values(e.localValues||{}).some(values=>Object.values(values).includes('合成核对通过'))),'Local field/autosave lost');
- await click('[data-fwb="results"]');check(document.querySelectorAll('[data-result-row]').length===20,'Results not paged');document.querySelector('[data-result-row] [data-result-reason]').value='跨页保留说明';await click('[data-fwb="result-next"]');check(document.querySelectorAll('[data-result-row]').length===20,'Next result page');await click('[data-fwb="result-prev"]');check(document.querySelector('[data-result-row] [data-result-reason]').value==='跨页保留说明','Result draft lost when paged');let returned=document.querySelector('[data-result-row]');returned.querySelector('[data-result-status]').value='returned';returned.querySelector('[data-result-amount]').value='50';returned.querySelector('[data-result-reason]').value='合成银行退回';await click('[data-fwb="save-results"]');await wait(()=>!document.querySelector('.fwb-modal-backdrop'),'bank return save');
- await click('[data-fwb="tab"][data-tab="roster"]');await click('[data-fwb="resident"][data-person="p0"]');await wait(()=>document.querySelector('[data-resident-history-tab="participation"]'),'resident archive open');await click('[data-resident-history-tab="participation"]');await wait(()=>document.querySelector('[data-resident-workbook]'),'resident participation');check(document.querySelector('[data-testid="resident-history-content"]').innerText.includes('2026'),'Resident year absent');await click('[data-resident-history-tab="payments"]');await wait(()=>document.querySelector('[data-resident-payment-source]'),'resident paid history');check(document.querySelector('[data-testid="resident-history-content"]').innerText.includes('50.00'),'Resident net payment absent');await click('[data-resident-payment-source]');await wait(()=>location.hash==='#/funds'&&document.querySelector('[data-cf-action="history-original"]')?.offsetWidth>0,'open source payment history');await click('[data-cf-action="history-original"]');await wait(()=>document.querySelector('[data-fwb="results"]')?.offsetWidth>0,'return to project');
+ await click('[data-fwb="results"]');check(document.querySelectorAll('[data-result-row]').length===20,'Results not paged');document.querySelector('[data-result-row] [data-result-reason]').value='跨页保留说明';await click('[data-fwb="result-next"]');check(document.querySelectorAll('[data-result-row]').length===20,'Next result page');await click('[data-fwb="result-prev"]');check(document.querySelector('[data-result-row] [data-result-reason]').value==='跨页保留说明','Result draft lost when paged');let returned=document.querySelector('[data-result-row]');returned.querySelector('[data-result-status]').value='returned';returned.querySelector('[data-result-amount]').value='50';returned.querySelector('[data-result-reason]').value='合成银行退回';await click('[data-fwb="save-results"]');await click('[data-fwb="submit-results"]');await wait(()=>!document.querySelector('.fwb-modal-backdrop'),'bank return save');
+ await click('[data-fwb="tab"][data-tab="roster"]');await click('[data-fwb="resident"][data-person="p0"]');await wait(()=>document.querySelector('[data-resident-history-tab="participation"]'),'resident archive open');await click('[data-resident-history-tab="participation"]');await wait(()=>document.querySelector('[data-resident-workbook]'),'resident participation');check(document.querySelector('[data-testid="resident-history-content"]').innerText.includes('2026'),'Resident year absent');await click('[data-resident-history-tab="payments"]');await wait(()=>document.querySelector('[data-resident-payment-source]'),'resident paid history');check(document.querySelector('[data-testid="resident-history-content"]').innerText.includes('50.00'),'Resident net payment absent');await click('[data-resident-payment-source]');await wait(()=>location.hash==='#/funds'&&document.querySelector('[data-cf-action="history-original"]')?.offsetWidth>0,'open source payment history');check(document.querySelectorAll('.cf-history-people tbody tr').length===1&&document.querySelector('.cf-history-people').innerText.includes('合成居民01'),'Resident entry not located');await click('#cf-selected-entry');check(document.querySelectorAll('.cf-history-people tbody tr').length>1,'Cannot restore full batch');await click('[data-cf-action="history-original"]');await wait(()=>document.querySelector('[data-fwb="results"]')?.offsetWidth>0,'return to project');
  return {unifiedNavigation:true,existingLedgerOpened:true,blankHeaderEditing:true,footerEditing:true,perPageHeader:true,columnDrag:true,rowDrag:true,numericMillimetreSizing:true,nondataRowsAddMergeDelete:true,printReopen:true,printCancel:true,templates:true,realIpc:true,wholeWorkbookImport:true,entries:project.entries.length,allSheetsLinked:true,residentsPreviewAndCreate:true,fieldEditing:true,autosave:true,localField:true,layout:true,confirmationSnapshot:true,partialResults:true,resultsPagination:true,bankReturn:true,residentRoundTrip:true};
  })()`);
  assert.equal(printCalls.length,1);assert(printCalls[0].text.includes('第二页专用表头'));assert(printCalls[0].text.includes('经办人：合成编辑'));assert.equal(printCalls[0].editTools,false);result.printLayoutSentToPrinter=true;result.printerSpoolMocked=true;
@@ -107,5 +108,72 @@ app.whenReady().then(async()=>{let win,lan;try{
  await fs.writeFile(path.join(directory,'core-result.json'),JSON.stringify({...result,excel:true,pdf:true,legacyAndFinancePreserved:true},null,2));
  result.rosterTemplateAndDelete=await require('./funds-workbook-template-scenario.cjs')({js,win,directory,store,fs,path,assert});
  result.categoryFields=await require('./funds-workbook-category-scenario.cjs')({js,win,directory,store,fs,path,assert});
+ const projectId=await js('window.__fwbProjectId');
+ const original=async()=> (await store.read()).fundsWorkbookProjects.find(p=>p.id===projectId);
+ for(const kind of ['public','sign']){
+   const filePath=path.join(directory,kind+'.pdf');
+   dialog.showSaveDialog=async()=>({filePath,canceled:false});
+   await js(`(async()=>{
+     const {wait,click}=window.__fwbTest;
+     await window.FundsWorkbookUI.open(window.__fwbProjectId);
+     await click('[data-fwb="delivery"]');
+     await click('[data-fwb="delivery-preview"][data-kind="${kind}"]');
+     await click('[data-fwb="deliver"][data-pdf]');
+     await wait(()=>!document.querySelector('[data-material-body]'),'PDF export');
+   })()`);
+   assert.equal((await require('pdf-lib').PDFDocument.load(await fs.readFile(filePath))).getPageCount(),2);
+ }
+ result.printableMaterials=true;
+ const feedback=require('../../src/shared/funds-delivery').material(await original(),'feedback');
+ const row=feedback.rows[1];
+ row.splice(5,4,'成功','TEST-TX-002','2026-12-01','');
+ const receiptBook=XLSX.utils.book_new(),receiptFile=path.join(directory,'receipt.xlsx');
+ XLSX.utils.book_append_sheet(receiptBook,XLSX.utils.aoa_to_sheet([feedback.headers,row]),'成功明细');
+ XLSX.writeFile(receiptBook,receiptFile);
+ dialog.showOpenDialog=async()=>({canceled:false,filePaths:[receiptFile]});
+ await js(`(async()=>{
+   const {wait,click,check}=window.__fwbTest;
+   await window.FundsWorkbookUI.open(window.__fwbProjectId);
+   await click('[data-fwb="receipt"]');
+   const submit='[data-fwb="submit-receipt"]';
+   await wait(()=>document.querySelector(submit),'receipt');
+   const column=document.querySelectorAll('[data-receipt-column]')[6];
+   column.value='-1';column.dispatchEvent(new Event('change',{bubbles:true}));
+   check(document.querySelector(submit).disabled,'Changed mapping was not invalidated');
+   column.value='6';column.dispatchEvent(new Event('change',{bubbles:true}));
+   await click('[data-fwb="receipt-apply"]');
+   check(!document.querySelector(submit).disabled,'Receipt rejected '+document.querySelector('.fwb-modal').innerText);
+   await click(submit);await wait(()=>!document.querySelector(submit),'receipt confirmation');
+   await click('[data-fwb="receipt"]');
+   await wait(()=>document.querySelector(submit)?.disabled&&document.body.innerText.includes('流水已登记'),'duplicate rejection');
+   await click('.fwb-modal footer [data-fwb="close-modal"]');
+ })()`);
+ const afterReceipt=await original();
+ assert.equal(afterReceipt.entries.flatMap(e=>e.attempts).filter(a=>a.bankTransactionId==='TEST-TX-002').length,1);
+ result.receipt=true;
+ const draft={projectId,revision:afterReceipt.revision,year:Number(afterReceipt.year)+1,standard:''};
+ await js(`(async()=>{
+   const {wait,click}=window.__fwbTest,draft=${JSON.stringify(draft)};
+   window.dispatchEvent(new CustomEvent('funds-open-project',{detail:{projectId:draft.projectId,draft}}));
+   await wait(()=>document.querySelector('[data-fwb="confirm-ai-reuse"]'),'draft preview');
+   await click('[data-fwb="material-next"]');await wait(()=>document.querySelector('[data-material-page]').innerText.includes('2 /'),'review more');
+ })()`);
+ await fs.writeFile(path.join(directory,'draft.png'),(await win.webContents.capturePage()).toPNG());
+ await js(`(async()=>{const {click,wait}=window.__fwbTest;await click('[data-fwb="confirm-ai-reuse"]');await wait(()=>!document.querySelector('[data-fwb="confirm-ai-reuse"]'),'draft confirmed')})()`);
+ const copy=(await store.read()).fundsWorkbookProjects.find(p=>p.copiedFrom?.projectId===projectId&&Number(p.year)===draft.year&&p.entries.length===afterReceipt.entries.length);
+ assert(copy&&!copy.snapshots.length&&copy.entries.every(e=>!e.attempts.length&&!e.amountCents));
+ result.draft=true;
+ await js('window.FundsWorkbookUI.start()');await js(`(async()=>{
+   const {click,wait}=window.__fwbTest;
+   if(document.querySelector('[data-fwb="nav-parent"][data-parent=""]'))await click('[data-fwb="nav-parent"][data-parent=""]');
+   await wait(()=>document.querySelector('[data-fwb-year]'),'dashboard');
+   const year=document.querySelector('[data-fwb-year]');year.value='2026';year.dispatchEvent(new Event('change',{bubbles:true}));
+   const amount=document.querySelector('[data-focus="all"] strong').innerText;
+   if(!amount.includes(${JSON.stringify(process.env.FUNDS_TEST_MODE==='new'?'14,400.00':'0.00')}))throw Error('Dashboard counted a draft '+amount);
+   await __fwbPause(3800);
+   for(let node=document.querySelector('[data-fwb-year]').parentElement;node;node=node.parentElement)node.scrollTop=0;
+   await __fwbPause(250);
+ })()`);
+ await fs.writeFile(path.join(directory,'annual.png'),(await win.webContents.capturePage()).toPNG());
  await fs.writeFile(path.join(directory,'result.json'),JSON.stringify({...result,excel:true,pdf:true,legacyAndFinancePreserved:true},null,2));console.log(JSON.stringify(result));
  }catch(error){console.error(error);await fs.mkdir(directory,{recursive:true});await fs.writeFile(path.join(directory,'failure.txt'),error.stack);if(win)await fs.writeFile(path.join(directory,'failure.png'),(await win.webContents.capturePage()).toPNG());process.exitCode=1;}finally{clearTimeout(timeout);win?.destroy();await lan?.stop();app.exit(process.exitCode||0);}});

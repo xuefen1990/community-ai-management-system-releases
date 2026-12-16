@@ -195,14 +195,14 @@ answerIdentityCardQuestion(database, message) {
     return { content: `${personLabel}的身份证号码是：${identityCard}。查询范围：本机居民一户一档，未发送给在线 AI。`, provider: 'system', handled: true, data: { person: resolved.recipient, identityCard, queryEvidence: evidence } };
   },
 
-answerResidentRelationshipQuestion(database, message) {
+answerResidentRelationshipQuestion(database, message, matchedNames) {
     const requested = text(message);
     if (!/(?:什么|有何|是否|是不是|能否确认).{0,8}(?:关系|关联)|(?:关系|关联|同户|同一户|亲属|家庭成员|户主关系)/u.test(requested)) return null;
     const residents = (database.personnel || []).map((person) => ({
-      person, id: personId(person), name: personName(person), groupName: personGroup(person),
+      id: personId(person), name: personName(person), groupName: personGroup(person),
       householdId: personHouseholdId(person), relationToHead: personRelationToHead(person),
     })).filter((item) => item.name);
-    const names = [...new Set(residents.filter((item) => requested.includes(item.name)).map((item) => item.name))]
+    const names = matchedNames || [...new Set(residents.filter((item) => requested.includes(item.name)).map((item) => item.name))]
       .sort((left, right) => right.length - left.length);
     if (!names.length) return { content: "请同时说明要核对的居民姓名。虚构示例：“示例居民甲和示例居民乙是什么关系？”，实际查询时请换成档案中的真实姓名。我会只按本机居民档案中的户号和户主关系核对，不会猜测。", provider: 'system', handled: true, needsConfirmation: true };
 
@@ -241,7 +241,7 @@ answerResidentRelationshipQuestion(database, message) {
       summary,
       records: [left, right].map((resident) => this.navigationEvidenceRecord({
         title: resident.name,
-        meta: [resident.groupName, resident.householdId ? `户号：${resident.householdId}` : '户号未登记'].filter(Boolean).join(' · '),
+        meta: [resident.groupName, resident.householdId ? `已登记户号` : '户号未登记'].filter(Boolean).join(' · '),
         value: resident.relationToHead ? `与户主关系：${resident.relationToHead}` : '与户主关系未登记',
         target: 'tab-personnel', label: '居民一户一档', source: '居民档案', filters: { query: resident.name },
       })),
@@ -254,16 +254,16 @@ answerResidentRelationshipQuestion(database, message) {
       const evidence = relationshipEvidence('无法确认', [{ name: '户号核对', value: '不同户号' }]);
       return { content: `${labels}登记在不同户号下，当前居民档案不能确认二人存在直接家庭关系。我不会推测。查询范围：本机居民一户一档。`, provider: 'system', handled: true, data: { left, right, queryEvidence: evidence } };
     }
-    const shared = `两人登记为同一户（户号：${left.householdId}）`;
+    const shared = `两人登记为同一户`;
     const sameHouseholdSummary = [{ name: '户号核对', value: '同一户' }];
     const leftHead = /^(?:户主|户主本人)$/u.test(left.relationToHead);
     const rightHead = /^(?:户主|户主本人)$/u.test(right.relationToHead);
-    if (leftHead && right.relationToHead) {
+    if (leftHead && !rightHead && right.relationToHead) {
       const relationship = relationDescription(right.relationToHead);
       const evidence = relationshipEvidence(`${right.name}是${left.name}的${relationship}`, sameHouseholdSummary);
       return { content: `${shared}。档案标注：${left.name}为户主；${right.name}与户主关系为“${right.relationToHead}”。因此可直接确认：${right.name}是${left.name}的${relationship}。查询范围：本机居民一户一档，未发送给在线 AI。`, provider: 'system', handled: true, data: { left, right, relationship, queryEvidence: evidence } };
     }
-    if (rightHead && left.relationToHead) {
+    if (rightHead && !leftHead && left.relationToHead) {
       const relationship = relationDescription(left.relationToHead);
       const evidence = relationshipEvidence(`${left.name}是${right.name}的${relationship}`, sameHouseholdSummary);
       return { content: `${shared}。档案标注：${right.name}为户主；${left.name}与户主关系为“${left.relationToHead}”。因此可直接确认：${left.name}是${right.name}的${relationship}。查询范围：本机居民一户一档，未发送给在线 AI。`, provider: 'system', handled: true, data: { left, right, relationship, queryEvidence: evidence } };
@@ -437,17 +437,23 @@ answerFinanceSummaryQuestion(database, message) {
     if (/^(?:新建|新增|登记|修改|更新|调整)(?:财务)?(?:收支|收入|支出|记录)[：:]/u.test(requested)) return null;
     const wantsCategoryBreakdown = /(?:分类|类别).{0,8}(?:明细|汇总|分别|多少)|(?:按|按照).{0,8}(?:分类|类别)/u.test(requested);
     if (!/(财务|收支|收入|支出)/u.test(requested) || (!/(多少|金额|合计|总额|结余)/u.test(requested) && !wantsCategoryBreakdown)) return null;
-    const year = this.resolveYear(requested);
+    const { resolvePeriod, inPeriod } = require('./period');
+    const period = resolvePeriod(requested, this.now());
+    if (period?.error) return {content:period.error,provider:'system',handled:true,needsConfirmation:true};
+    const year = period?.year;
     if (!year) return { content: '请告诉我需要查询哪一年，例如“2026 年财务收入、支出和结余分别是多少？”。年度不明确时，我不会自行猜测。', provider: 'system', handled: true, needsConfirmation: true };
     const wantsIncome = /收入/u.test(requested);
     const wantsExpense = /支出/u.test(requested);
     const wantsBalance = /结余|收支/u.test(requested);
-    const records = (database.finances || []).filter((record) => yearFrom(financeRecordDate(record)) === year);
+    if (/物业|小区|业主缴/.test(requested)) return {provider:'system', handled:true, content:'请明确小区全名、物业账本和年度。'};
+    const source = database.finances?.length ? database.finances : database.financeRecords || [];
+    const records = source.filter(r => !r.voidedAt && !r.deletedAt && inPeriod(financeRecordDate(r), period))
+      .map(r => r.type ? r : {...r, type:r.recordType});
     const income = records.filter((record) => text(record.type) === 'income').reduce((sum, record) => sum + financeAmountCents(record), 0);
     const expense = records.filter((record) => text(record.type) === 'expense').reduce((sum, record) => sum + financeAmountCents(record), 0);
     const incomeCount = records.filter((record) => text(record.type) === 'income').length;
     const expenseCount = records.filter((record) => text(record.type) === 'expense').length;
-    const scope = '财务收支台账中日期属于该自然年度、类型明确为“收入”或“支出”的记录';
+    const scope = '财务收支台账中日期属于该查询时段、类型明确为“收入”或“支出”的记录';
     const financeEvidenceRecords = (items) => items.map((record) => {
       const financeQuery = text(record.summary || record.title || record.category || record.categoryName) || '未填写摘要';
       return this.navigationEvidenceRecord({
@@ -474,25 +480,25 @@ answerFinanceSummaryQuestion(database, message) {
       const rows = [...categories.values()].sort((left, right) => right.amountCents - left.amountCents || left.key.localeCompare(right.key, 'zh-CN'));
       const subject = wantsIncome && !wantsExpense ? '收入' : wantsExpense && !wantsIncome ? '支出' : '收支';
       const evidence = this.buildRecordEvidence({
-        title: `${year} 年财务${subject}分类核对`, scope, metricLabel: '符合条件的记录', metricValue: `${filtered.length} 笔`,
+        title: `${period.label}财务${subject}分类核对`, scope, metricLabel: '符合条件的记录', metricValue: `${filtered.length} 笔`,
         summary: rows.map((row) => ({ name: `${row.key} · ${row.count} 笔`, value: formatMoney(row.amountCents) })), records: financeEvidenceRecords(filtered),
-        emptyMessage: `${year} 年没有符合条件的财务分类记录。`,
+        emptyMessage: `${period.label}没有符合条件的财务分类记录。`,
       });
-      if (!filtered.length) return { content: `${year} 年没有符合条件的财务分类记录。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, rows: [], queryEvidence: evidence } };
-      return { content: `${year} 年财务${subject}分类汇总：${rows.map((row) => `${row.key} ${formatMoney(row.amountCents)}（${row.count} 笔）`).join('；')}。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, rows, queryEvidence: evidence } };
+      if (!filtered.length) return { content: `${period.label}没有符合条件的财务分类记录。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, rows: [], queryEvidence: evidence } };
+      return { content: `${period.label}财务${subject}分类汇总：${rows.map((row) => `${row.key} ${formatMoney(row.amountCents)}（${row.count} 笔）`).join('；')}。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, rows, queryEvidence: evidence } };
     }
     const selectedType = wantsIncome && !wantsExpense && !wantsBalance ? 'income' : wantsExpense && !wantsIncome && !wantsBalance ? 'expense' : '';
     const visibleRecords = selectedType ? records.filter((record) => text(record.type) === selectedType) : records.filter((record) => ['income', 'expense'].includes(text(record.type)));
     const metricLabel = selectedType === 'income' ? '已登记收入' : selectedType === 'expense' ? '已登记支出' : '已登记结余';
     const metricValue = selectedType === 'income' ? formatMoney(income) : selectedType === 'expense' ? formatMoney(expense) : formatMoney(income - expense);
     const evidence = this.buildRecordEvidence({
-      title: `${year} 年财务收支核对`, scope, metricLabel, metricValue,
+      title: `${period.label}财务收支核对`, scope, metricLabel, metricValue,
       summary: selectedType ? [{ name: '符合条件的记录', value: `${visibleRecords.length} 笔` }] : [{ name: `收入 · ${incomeCount} 笔`, value: formatMoney(income) }, { name: `支出 · ${expenseCount} 笔`, value: formatMoney(expense) }],
-      records: financeEvidenceRecords(visibleRecords), emptyMessage: `${year} 年没有符合条件的财务收支记录。`,
+      records: financeEvidenceRecords(visibleRecords), emptyMessage: `${period.label}没有符合条件的财务收支记录。`,
     });
-    if (wantsIncome && !wantsExpense && !wantsBalance) return { content: `${year} 年已登记财务收入共 ${formatMoney(income)}，${incomeCount} 笔。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, type: 'income', records: incomeCount, amountCents: income, queryEvidence: evidence } };
-    if (wantsExpense && !wantsIncome && !wantsBalance) return { content: `${year} 年已登记财务支出共 ${formatMoney(expense)}，${expenseCount} 笔。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, type: 'expense', records: expenseCount, amountCents: expense, queryEvidence: evidence } };
-    return { content: `${year} 年已登记财务收入 ${formatMoney(income)}（${incomeCount} 笔），支出 ${formatMoney(expense)}（${expenseCount} 笔），结余 ${formatMoney(income - expense)}。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, income, expense, balance: income - expense, incomeCount, expenseCount, queryEvidence: evidence } };
+    if (wantsIncome && !wantsExpense && !wantsBalance) return { content: `${period.label}已登记财务收入共 ${formatMoney(income)}，${incomeCount} 笔。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, type: 'income', records: incomeCount, amountCents: income, queryEvidence: evidence } };
+    if (wantsExpense && !wantsIncome && !wantsBalance) return { content: `${period.label}已登记财务支出共 ${formatMoney(expense)}，${expenseCount} 笔。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, type: 'expense', records: expenseCount, amountCents: expense, queryEvidence: evidence } };
+    return { content: `${period.label}已登记财务收入 ${formatMoney(income)}（${incomeCount} 笔），支出 ${formatMoney(expense)}（${expenseCount} 笔），结余 ${formatMoney(income - expense)}。统计范围：${scope}。`, provider: 'system', handled: true, data: { year, income, expense, balance: income - expense, incomeCount, expenseCount, queryEvidence: evidence } };
   },
 
 answerPendingFundingQuestion(database, message) {
@@ -516,7 +522,7 @@ answerPendingFundingQuestion(database, message) {
         : groupName ? `“${groupName}”`
           : categoryName ? `“${categoryName}”` : '全部';
     return {
-      content: this.formatPendingFundingAnswer({ year, allYears, records, subject, scope: '资金发放中心的通用发放批次和合同发放批次' }),
+      content: this.formatPendingFundingAnswer({ year, allYears, records, subject, scope: '资金发放中心的通用发放批次、合同发放批次和已确认的年度项目' }),
       provider: 'system', handled: true,
       data: {
         year, allYears, recipient, groupName, categoryName, records,
@@ -524,7 +530,7 @@ answerPendingFundingQuestion(database, message) {
           year,
           allYears,
           subject,
-          scope: '资金发放中心的通用发放批次和合同发放批次；本卡仅显示尚未登记为已发放的记录',
+          scope: '资金发放中心的通用发放批次、合同发放批次和已确认的年度项目；本卡仅显示尚未登记为已发放的记录',
           pendingRecords: records,
         }),
       },

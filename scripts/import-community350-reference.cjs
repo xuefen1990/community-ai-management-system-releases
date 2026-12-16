@@ -6,6 +6,8 @@ const path = require('node:path');
 const asar = require('../app/node_modules/@electron/asar');
 const { analyze, digest } = require('./lib/component-closure.cjs');
 
+const { housingDisposalControls } = require('./lib/housing-disposal-controls.cjs');
+
 const archive = process.argv[2];
 if (!archive) throw Error('请提供经过授权的村务通 3.5.0 app.asar');
 const root = path.join(__dirname, '../app/src/renderer/foundation/vendor');
@@ -74,6 +76,24 @@ function componentCode(item) {
   if (item.name === 'vPt') return item.raw.replace(',a.refreshVisitReminders()', '');
   if (item.name === 'Kkt') return item.raw.replace('G_t({limit:500})', 'G_t({limit:100000})');
   if (['_ba', 'YNt'].includes(item.name)) return item.raw.replaceAll('window.api.readExcelColumns', 'window.api.readFoundationExcelColumns');
+  if (item.name === 'h1a') return item.raw.replace('"default-expand-all":"",', '');
+  if (item.name === 'Ska') return housingDisposalControls(item.raw
+    .replace('__name:"index",setup(e)', '__name:"index",props:{openReviewedImport:Function},setup(e)')
+    .replace('setup(e){const t=Ff()', 'setup(e){const housingTable=z(null),t=Ff()')
+    .replace('function Y(Et){Et==="import_overwrite"?', 'function Y(Et){if(Et==="import_overwrite"&&e.openReviewedImport){const tt=c.value,nt=tt?.type==="buildings"?tt.id:tt?.type==="units"?i.value.find(fe=>fe.id===tt.id)?.buildingId:void 0;e.openReviewedImport({siteId:tt?.type==="sites"?tt.id:o.value.find(fe=>fe.id===nt)?.siteId,buildingId:nt});return}Et==="import_overwrite"?')
+    .replace('批量导入（全量覆盖更新）', '导入 Excel（智能识别）')
+    .replace('批量导入（仅补充空缺字段）', '高级导入（商户与自定义字段）')
+    .replace('da((g(),ee(r(kn),{data:Xe.value,stripe:"",border:"",size:"small",class:"housing-table"',
+      's("div",{class:"housing-table-viewport"},[da((g(),ee(r(kn),{ref:housingTable,data:Xe.value,stripe:"",border:"",size:"small",height:"100%",class:"housing-table"')
+    .replace('[[nt,_.value]]),b(r(ds),{"current-page":y.value',
+      '[[nt,_.value]])]),b(r(ds),{"current-page":y.value')
+    .replace('tt[14]||(tt[14]=ne=>y.value=ne),"page-size":w.value,"onUpdate:pageSize":tt[15]||(tt[15]=ne=>w.value=ne),class:"housing-pagination"',
+      'tt[14]||(tt[14]=ne=>{y.value=ne;housingTable.value?.setScrollTop(0)}),"page-size":w.value,"onUpdate:pageSize":tt[15]||(tt[15]=ne=>{w.value=ne;housingTable.value?.setScrollTop(0)}),class:"housing-pagination"'));
+  if (item.name === 'ZMt') {
+    const field = 'b(r(In),{label:"房屋用途"},{default:k(()=>[V(T(r(Qd)(e.property.propertyType)),1)]),_:1})';
+    return item.raw.replace(field, 'b(r(In),{label:"户主姓名"},{default:k(()=>[V(T(e.property.ownerName||"—"),1)]),_:1}),'
+      + 'b(r(In),{label:"户主手机号"},{default:k(()=>[V(T(e.property.ownerPhone||"—"),1)]),_:1}),' + field);
+  }
   if (item.name === 'Wwt') return item.raw.replace('D.url&&window.open(D.url,"_blank")', 'D.url&&nE({url:D.url,name:D.name})');
   if (item.name === 'S5t') return item.raw.replace('const M=await fetch(F);if(!M.ok)throw new Error(`HTTP状态码 ${M.status}`);const N=await M.arrayBuffer();',
     'const N=communityAttachmentBytes(P);');
@@ -89,18 +109,30 @@ const fromRuntime = imports.filter(name => ['useDialogStore','router','onMounted
 const fromResident = imports.filter(name => name === 'ReferenceHouseholdDialog');
 const fromBridge = imports.filter(name => !fromRuntime.includes(name) && !fromResident.includes(name));
 const bindings = [...new Set([...aliases.values()].filter(value => value.startsWith('bindings[')).map(value => JSON.parse(value.slice(9,-1))))].sort();
+function updatePlaceLabels(source) {
+  return source
+    .replace(/String\((\w+)\|\|""\)\.localeCompare\(String\((\w+)\|\|""\),"zh-CN",\{numeric:!0\}\)/gu, 'compareHousingLabels($1,$2)')
+    .replace('o.value={...q,siteName:(W', 'o.value={...q,siteId:W?.id,siteName:(W')
+    .replace('footer:k(()=>[s("div",vXe,[', 'footer:k(()=>[s("div",vXe,[propertyRepairAction(e.record,o.value?.siteId,e.readOnly),')
+    .replaceAll('三小', '九小')
+    .replace('isThreeSmall:["是否九小场所","九小场所","九小","isThreeSmall"]',
+      'isThreeSmall:["是否九小场所","九小场所","九小","是否三小场所","三小场所","三小","isThreeSmall"]')
+    .replace('threeSmallType:["九小场所类别","场所类别","九小类别","九小类型","threeSmallType"]',
+      'threeSmallType:["九小场所类别","场所类别","九小类别","九小类型","三小场所类别","三小类别","三小类型","threeSmallType"]')
+    .replaceAll('"y","九小","九小场所"].includes', '"y","九小","九小场所","三小","三小场所"].includes');
+}
 const importsText = [
   "import { community350Bindings as bindings, " + fromRuntime.join(', ') + " } from './assets/foundation-runtime.mjs';",
   fromResident.length ? "import { " + fromResident.join(', ') + " } from './reference300.mjs';" : '',
-  "import { " + fromBridge.join(', ') + " } from '../community350-bridge.mjs';",
+  "import { compareHousingLabels, propertyRepairAction, " + fromBridge.join(', ') + " } from '../community350-bridge.mjs';",
 ].join('\n');
-const generated = [
+const generated = updatePlaceLabels([
   '// Authorized component migration from 村务通 3.5.0. Regenerate with scripts/import-community350-reference.cjs.',
   importsText,
   ...[...aliases].map(([name, value]) => 'const ' + name + ' = ' + value + ';'),
   ...declarations.map(item => (item.kind ? item.kind + ' ' : '') + componentCode(item) + ';'),
   'export { ' + Object.entries(roots).map(([name, exported]) => name + ' as ' + exported).join(', ') + ' };',
-].join('\n') + '\n';
+].join('\n') + '\n');
 analyze(generated);
 const scopes = new Set(generated.match(/data-v-[a-f0-9]+/g) || []);
 function scopedCss(text) {

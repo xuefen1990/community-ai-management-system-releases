@@ -24,6 +24,7 @@ const PERSON_FIELDS = Object.freeze({
   stationedUnit: ['send_unit', 'stationedUnit'], stationedPosition: ['work_team_duty', 'stationedPosition'],
   cancelReason: ['cancellation_reason', 'cancelReason'], cancelDate: ['cancellation_date', 'cancelDate'],
 });
+const personFieldEntries = Object.entries(PERSON_FIELDS);
 const SPECIAL_FIELDS = ['party_info', 'veteran_info', 'low_income_info', 'disability_info', 'labor_info',
   'student_info', 'poverty_info', 'yulu_info', 'monitor_info', 'special_custom_info'];
 function field(record, names, fallback = '') {
@@ -32,14 +33,17 @@ function field(record, names, fallback = '') {
 }
 function personFields(record) {
   const result = {};
-  for (const [key, aliases] of Object.entries(PERSON_FIELDS)) result[key] = field(record, aliases);
+  for (const [key, aliases] of personFieldEntries) result[key] = field(record, aliases);
   result.registryType ||= '本村常住户籍';
   result.registryStatus ||= result.registryType === '已注销' ? '已注销' : '正常';
-  result.countInPopulation = field(record, PERSON_FIELDS.countInPopulation, true) !== false
-    && field(record, PERSON_FIELDS.countInPopulation, true) !== 0;
-  result.fundsSourceGroups=copy(list(record.fundsSourceGroups));result.identityStatus=string(record.identityStatus);
-  result.tags = copy(list(record.tags));
-  result.customFields = copy(record.customFields || record.custom_fields || {});
+  result.countInPopulation = result.countInPopulation !== false && result.countInPopulation !== 0;
+  const fundsGroups = list(record.fundsSourceGroups);
+  result.fundsSourceGroups = fundsGroups.length ? copy(fundsGroups) : [];
+  result.identityStatus = string(record.identityStatus);
+  const tags = list(record.tags);
+  result.tags = tags.length ? copy(tags) : [];
+  const customFields = record.customFields || record.custom_fields;
+  result.customFields = customFields ? copy(customFields) : {};
   for (const key of SPECIAL_FIELDS) if (own(record, key)) {
     result.customFields[key === 'special_custom_info' ? 'specialCustomInfo' : key] = copy(record[key]);
   }
@@ -109,7 +113,7 @@ function checkVersion(record, baseVersion) {
 }
 function applyPersonFields(record, changes) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) fail('INVALID_INPUT', '人员字段格式不正确');
-  for (const [key, aliases] of Object.entries(PERSON_FIELDS)) if (own(changes, key)) {
+  for (const [key, aliases] of personFieldEntries) if (own(changes, key)) {
     // Write all known aliases together so old extension modules see the edit.
     for (const alias of aliases) record[alias] = copy(changes[key]);
   }

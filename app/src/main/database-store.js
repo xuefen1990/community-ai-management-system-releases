@@ -74,7 +74,7 @@ class JsonDatabaseStore {
     try {
       const contents = await fs.readFile(this.databasePath, 'utf8');
       const database = normalizeDatabase(JSON.parse(contents));
-      return clone(database);
+      return database;
     } catch (error) {
       if (!(error instanceof SyntaxError) && !(error instanceof TypeError)) throw error;
       const quarantinePath = path.join(
@@ -84,7 +84,24 @@ class JsonDatabaseStore {
       await fs.rename(this.databasePath, quarantinePath);
       const database = createEmptyDatabase();
       await this.write(database);
-      return clone(database);
+      return database;
+    }
+  }
+
+  async readIfChanged(previous) {
+    await this.initialize();
+    const file = await fs.open(this.databasePath, 'r');
+    try {
+      const stat = await file.stat({ bigint: true });
+      const token = [this.databasePath, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+      if (token === previous) return { unchanged: true };
+      const database = normalizeDatabase(JSON.parse(await file.readFile('utf8')));
+      return { database, token };
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && !(error instanceof TypeError)) throw error;
+      return { database: await this.read() };
+    } finally {
+      await file.close();
     }
   }
 

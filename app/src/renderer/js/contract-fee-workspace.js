@@ -294,7 +294,7 @@
     const completed = annual.filter((batch) => batch.status === 'completed');
     const pending = formal.filter((batch) => batch.status !== 'completed');
     const paidItems = annual.flatMap((batch) => (Array.isArray(batch.items) ? batch.items : []).filter((item) => item.paymentStatus === 'paid' || (batch.status === 'completed' && !item.paymentStatus)));
-    const projects=(state.database.fundsWorkbookProjects||[]).filter(p=>!p.deletedAt), annualProjects=projects.filter(p=>p.year===state.fundsYear);
+    const projects=(state.database.fundsWorkbookProjects||[]).filter(p=>!p.deletedAt&&!p.isTest&&!p.recycleInfo), annualProjects=projects.filter(p=>String(p.year)===String(state.fundsYear));
     const projectPaid=annualProjects.flatMap(p=>p.entries||[]).filter(e=>(e.attempts||[]).some(a=>a.status==='paid'));
     const paidValue=e=>(e.attempts||[]).reduce((sum,a)=>sum+(a.status==='paid'?Number(a.amountCents||0):a.status==='returned'?-Number(a.amountCents||0):0),0);
     return {
@@ -313,7 +313,7 @@
     section.classList?.toggle('cf-history-shell', ['all', 'history', 'unfinished', 'general-batches', 'archive-all', 'management-category'].includes(state.view));
     const showSummary = state.view === 'overview' || state.summaryExpanded;
     const summary = showSummary ? stats() : null;
-    const years = [...new Set([String(new Date().getFullYear()), state.fundsYear, ...state.database.disbursementBatches.map((batch) => text(batch.batchDate || batch.period || batch.completedAt).slice(0, 4)).filter((year) => /^\d{4}$/u.test(year))])].sort().reverse();
+    const years = [...new Set([String(new Date().getFullYear()), state.fundsYear, ...(state.database.fundsWorkbookProjects||[]).filter(p=>!p.deletedAt&&!p.isTest).map(p=>text(p.year)), ...state.database.disbursementBatches.map((batch) => text(batch.batchDate || batch.period || batch.completedAt).slice(0, 4)).filter((year) => /^\d{4}$/u.test(year))])].sort().reverse();
     const active = ['all', 'unfinished', 'history', 'general-batches', 'archive-all', 'recycle-bin'].includes(state.view) ? 'all' : ['settings-category', 'templates'].includes(state.view) ? 'settings' : ['overview','special','management-category', 'contract-fee', 'subsidies', 'ledger', 'batches', 'issues'].includes(state.view) ? 'workbooks' : state.view;
     section.innerHTML = `<div class="cf-header cf-funds-header"><div><span class="cf-funds-eyebrow">资金办理工作台</span><h2>资金发放中心</h2><p>办理发放、核对金额，保留每批记录。</p></div><div class="cf-actions"><button type="button" class="btn btn-outline" data-cf-action="choose-disbursement-import-type">导入整套 Excel</button>${root.api?.historicalDisbursementImport ? '<button type="button" class="btn btn-outline" data-cf-action="historical-import-queue">导入历史发放表</button>' : ''}<button type="button" class="btn btn-primary" data-cf-action="choose-disbursement-type">＋ 新建年度项目</button></div></div>
       <div class="cf-nav cf-funds-nav"><div role="group" aria-label="资金发放分区">${[['workbooks', '年度项目'], ['all', '发放历史'], ['settings', '模板与设置']].map(([key, label]) => `<button type="button" class="${active === key ? 'active' : ''}" data-cf-view="${key}" aria-current="${active === key ? 'page' : 'false'}">${label}</button>`).join('')}</div><div class="cf-funds-summary-tools"><button type="button" data-cf-action="toggle-funds-summary" aria-expanded="${state.summaryExpanded}" aria-label="${state.summaryExpanded ? '收起年度总览' : '展开年度总览'}">${state.summaryExpanded ? '收起总览' : '年度总览'}</button>${showSummary ? `<label class="cf-funds-year">总览年度<select id="cf-funds-year" aria-label="总览统计年度">${years.map((year) => `<option value="${escapeHtml(year)}"${selected(year, state.fundsYear)}>${escapeHtml(year)} 年</option>`).join('')}</select></label>` : ''}</div></div>
@@ -355,7 +355,7 @@
     if (!target) return;
     if (state.view === 'workbooks') {
       target.innerHTML='<div class="cf-empty">年度项目正在加载…</div>';
-      if(root.FundsWorkbookUI)state.workbookMount=root.FundsWorkbookUI.mount(target,{api:root.api,notify,projectId:state.workbookProjectId,legacyRows:existingFundsRows(),openLegacy:openExistingFunds}).catch(error=>notify(error.message,'error'));
+      if(root.FundsWorkbookUI)state.workbookMount=root.FundsWorkbookUI.mount(target,{api:root.api,notify,canFinance:state.canFinance,projectId:state.workbookProjectId,legacyRows:existingFundsRows(),openLegacy:openExistingFunds}).catch(error=>notify(error.message,'error'));
       else target.innerHTML='<div class="cf-empty">请刷新后查看年度项目；原办理入口仍可使用。</div>';
       return;
     }
@@ -396,6 +396,10 @@
   }
 
   function searchHistoryPeople(query, scope = state.historyPeopleScope) {
+    if(state.historyEntryId){
+      state.historyEntryId='';
+      document.getElementById('cf-selected-entry')?.remove();
+    }
     state.historyPeopleQuery = text(query);
     state.historyPeopleScope = scope;
     state.historyPeoplePage = 1;
@@ -1722,7 +1726,7 @@
     if (!saved) return;
     state.pendingDisbursementImport = null; state.pendingDisbursementMapping = null;
     closeModal(); state.view = 'all'; state.fundsYear = selectedSections[0].paidDate.slice(0, 4); state.historyCategory = category.id;
-    if (preflight) Object.assign(state, { historyYear: '', historyProject: '', historyGroup: '', historyStatus: '', historyBatchSource: '', historyReturnPlan: '', historyDetailOpen: true, historyPeopleQuery: '', historyPeopleScope: 'batch', historyPeoplePage: 1, disbursementPage: 1 });
+    if (preflight) Object.assign(state, { historyYear: '', historyProject: '', historyGroup: '', historyStatus: '', historyBatchSource: '', historyReturnPlan: '', historyDetailOpen: true, historyEntryId:'', historyPeopleQuery: '', historyPeopleScope: 'batch', historyPeoplePage: 1, disbursementPage: 1 });
     state.historyBatchId = newBatches[0]?.id || ''; state.disbursementQuery = ''; renderShell();
     if (preflight && historicalQueue?.identity === state.identityFingerprint) {
       historicalQueue.saved.add(preflight.id);
@@ -2902,7 +2906,7 @@
     if (action === 'history-batch') {
       Object.assign(state, {
         historyBatchId: element.dataset.id, historyDetailOpen: true, historyAccounts: new Set(),
-        historyPeopleQuery: '', historyPeopleScope: 'batch', historyPeoplePage: 1,
+        historyEntryId:'', historyPeopleQuery: '', historyPeopleScope: 'batch', historyPeoplePage: 1,
       });
       renderView();
       document.getElementById('cf-history-detail-title')?.scrollIntoView?.({block:'nearest'});
@@ -3178,7 +3182,7 @@
     state.workbookProjectId='';state.view='all';state.disbursementPage=1;state.historyPeoplePage=1;
     state.historyYear=detail.year===undefined?String(new Date().getFullYear()):text(detail.year);
     state.historyCategory='';state.historyStatus='';state.historyProject=text(detail.projectKey);state.historyGroup=text(detail.groupName);
-    state.historyPeopleQuery='';state.historyPeopleScope='batch';state.historyBatchSource=text(detail.batchId);state.disbursementQuery='';state.historyDetailOpen=Boolean(detail.batchId);
+    state.historyEntryId=text(detail.entryId);state.historyPeopleQuery='';state.historyPeopleScope='batch';state.historyBatchSource=text(detail.batchId);state.disbursementQuery='';state.historyDetailOpen=Boolean(detail.batchId);
     state.historyReturnPlan=detail.returnPlanId||'';state.historyAccounts=new Set();state.historyBatchId='';
     if(detail.batchId){const rows=root.FundsHistory.entries(state.database).filter(b=>b.sourceId===detail.batchId&&(!detail.collection||b.collection===detail.collection));if(rows.length===1)state.historyBatchId=rows[0].historyKey;else if(rows.length>1)notify('存在同编号的不同来源，请在列表选择对应记录');}
     renderShell();
@@ -3273,7 +3277,7 @@
       root.addEventListener?.('funds-workbook-open',event=>{state.view='workbooks';state.workbookProjectId=event.detail.projectId;renderShell();}); document.addEventListener('click', onClick); document.addEventListener('keydown', onHistoryKeydown); document.addEventListener('input', onHistoryInput); document.addEventListener('compositionend', onHistoryInput); document.addEventListener('change', onFundsChange); document.addEventListener('toggle', onFundsMenuToggle, true); document.addEventListener('scroll', onFundsScroll, true); root.addEventListener?.('resize', () => { closeFundsMenus(); fitFundsHistory(); }); eventsInstalled = true; }
   }
 
-  root.ContractFeeWorkspace = Object.freeze({ init, loadHome, resume:async()=>{if(state.view==='contract-fee'&&root.ContractFeeLedgerUI?.resume)return root.ContractFeeLedgerUI.resume();await root.FundsWorkbookUI?.flush();await loadHome();if(state.view==='workbooks'&&root.FundsWorkbookUI?.resume)return root.FundsWorkbookUI.resume({legacyRows:existingFundsRows()});renderShell();}, openReminder:async detail=>{await Promise.all([loadDatabase(),ensureDisbursementWorkbenchAssets()]);state.fundsYear=detail.year;state.view='contract-fee';state.workbookProjectId='';renderShell();return root.ContractFeeLedgerUI.openReminder(detail);}, openContract:async(importExcel=false)=>{await Promise.all([loadDatabase(),ensureDisbursementWorkbenchAssets()]);state.workbookProjectId='';if(importExcel)return openContractFeeEntry(true);state.view='contract-fee';renderShell();}, openWorkbook:async id=>{await loadDatabase();state.view='workbooks';state.workbookProjectId=id;renderShell();}, openHistory, loadDatabase, render: renderShell, openEvidenceSource, openRecordSource, openAiBusinessFile });
+  root.ContractFeeWorkspace = Object.freeze({ init, loadHome, resume:async()=>{if(state.view==='contract-fee'&&root.ContractFeeLedgerUI?.resume)return root.ContractFeeLedgerUI.resume();await root.FundsWorkbookUI?.flush();await loadHome();if(state.view==='workbooks'&&root.FundsWorkbookUI?.resume)return root.FundsWorkbookUI.resume({legacyRows:existingFundsRows()});renderShell();}, openReminder:async detail=>{await Promise.all([loadDatabase(),ensureDisbursementWorkbenchAssets()]);state.fundsYear=detail.year;state.view='contract-fee';state.workbookProjectId='';renderShell();return root.ContractFeeLedgerUI.openReminder(detail);}, openContract:async(importExcel=false)=>{await Promise.all([loadDatabase(),ensureDisbursementWorkbenchAssets()]);state.workbookProjectId='';if(importExcel)return openContractFeeEntry(true);state.view='contract-fee';renderShell();}, openWorkbook:async id=>{await root.FundsWorkbookUI?.flush();await loadDatabase();state.view='workbooks';state.workbookProjectId=id;renderShell();await state.workbookMount;}, openHistory, loadDatabase, render: renderShell, openEvidenceSource, openRecordSource, openAiBusinessFile });
   if (!root.communityFoundation) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
     else init();

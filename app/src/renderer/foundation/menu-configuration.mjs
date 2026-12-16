@@ -8,7 +8,7 @@ const withDefaultLabel = menu => DEFAULT_LABELS[menu.key]
 
 const MENU_GROUPS = [
   { label: '常用', keys: ['overview', 'statistics'] },
-  { label: '居民服务', keys: ['personnel', 'community-housing', 'party', 'visit-records', 'village-map'] },
+  { label: '居民服务', keys: ['personnel', 'community-housing', 'property-management', 'party', 'visit-records', 'village-map'] },
   { label: '办公文书', keys: ['document-drafting', 'meetings', 'certificate-management', 'documents'] },
   { label: '资金土地', keys: ['contract-fees', 'finance', 'land'] },
   { label: '值班事项', keys: ['village-duty', 'work-management', 'custom-ledgers'] },

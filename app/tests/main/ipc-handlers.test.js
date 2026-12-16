@@ -340,3 +340,13 @@ test('document channels wrap service results and user-safe errors', async () => 
   assert.deepEqual(failure, { ok: false, error: '必填字段缺失' });
   assert.equal(Object.hasOwn(failure, 'stack'), false);
 });
+
+test('成员即使有一般查看权也不能读取或处理全库核查结果',async()=>{
+  let calls=0;
+  const authService={request:async()=>{},session:{},getStatus:async()=>({account:{id:'m',mainAccountId:'main',role:'member',permissions:{finance:['view']}},entitlement:{type:'licensed'}})};
+  const op=async()=>++calls;
+  const {callbacks}=makeHandlers({authService,aiAnomalyService:{scan:op,list:op,update:op}});
+  for(const name of ['scanAiAnomalies','listAiAnomalyFindings','updateAiAnomalyFinding'])
+    await assert.rejects(callbacks.get(INVOKE_CHANNELS[name])({},{}),/主账号/);
+  assert.equal(calls,0);
+});

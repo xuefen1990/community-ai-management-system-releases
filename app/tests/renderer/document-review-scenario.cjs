@@ -1,0 +1,70 @@
+'use strict';
+module.exports=async({js,win,store,directory,fs,path,assert,modelCalls})=>{
+  const scenario=code=>js('(async()=>{const {click,node,input,wait}=__doc;'+code+'})()');
+  const capture=async name=>{
+    await new Promise(r=>setTimeout(r,240));
+    const screen=await win.webContents.capturePage();
+    await fs.writeFile(path.join(directory,name+'.png'),screen.resize({width:1160}).toPNG());
+  };
+  win.setSize(1380,855);
+  await scenario('await DocumentDrafting.startNew();await __pause(300);');
+  await capture('start');
+  await scenario(`
+    const dt=new DataTransfer();dt.items.add(new File(['测试材料合计100元'],'模拟文本.txt',{type:'text/plain'}));
+    node('#documentConversationInput').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
+    await wait(()=>document.querySelector('[data-material-text]'),'drop file');
+    if(!node('[data-material-text]').value.includes('100元'))throw Error('dropped data mismatch');
+    node('#documentUploadedReferences button').click();click('#dwReturn');
+  `);
+  await capture('ready');
+  const calls=modelCalls.length;
+  await scenario(`
+    input('#documentConversationInput','请写一份维修费用拨付请示');
+    click('#documentConversationSendBtn');
+    await wait(()=>!node('#dwClarify').hidden,'clarification');
+    input('#documentConversationInput','');
+    click('#dwBlank');
+    node('#documentEditor').innerHTML='<h1 data-doc-role="title">合成测试</h1><p>本段有较多的内容需要精简。</p><p>合计100元</p>';
+    node('#documentEditor').dispatchEvent(new Event('input',{bubbles:true}));
+    await DocumentDrafting.flush();
+  `);
+  assert.equal(modelCalls.length,calls);
+  await scenario(`
+    const range=document.createRange();
+    range.selectNodeContents(node('#documentEditor p').firstChild);
+    getSelection().removeAllRanges();getSelection().addRange(range);
+    node('#documentEditor').dispatchEvent(new MouseEvent('mouseup'));
+    if(node('#dwSelection').hidden)throw Error('toolbar hidden');
+    click('#dwSelection button:nth-child(2)');
+    await wait(()=>document.querySelector('[data-apply-draft]'),'selection revision');
+    if(node('#documentEditor').innerText.includes('精简后的正文'))throw Error('replaced before approval');
+  `);
+  await capture('selected');
+  await scenario(`
+    click('[data-apply-draft]');
+    await wait(()=>!node('#dwUndo').hidden&&!node('#dwUndo').disabled,'accept fragment');
+    if(!node('#documentEditor').innerText.includes('精简后的正文')||!node('#documentEditor').innerText.includes('合计100元'))throw Error('wrong replacement');
+    click('#dwUndo');
+    await wait(()=>node('#dwUndo').hidden,'undo fragment');
+    if(!node('#documentEditor').innerText.includes('本段有较多'))throw Error('undo content');
+    input('#documentConversationInput','全文润色');click('#documentConversationSendBtn');
+    await wait(()=>document.querySelector('[data-apply-draft]'),'new version');
+    click('[data-apply-draft]');
+    await wait(()=>!node('#dwUndo').hidden&&!node('#dwUndo').disabled,'accept revision');
+    if(!node('#documentEditor').innerText.includes('合成验证正文'))throw Error('revision not applied');
+    click('#dwUndo');await wait(()=>node('#dwUndo').hidden,'undo revision');
+    if(!node('#documentEditor').innerText.includes('合计100元'))throw Error('undo revision content');
+    input('#documentConversationInput','只精简第二段，其他内容保持原样');click('#documentConversationSendBtn');
+    await wait(()=>document.querySelector('[data-keep-draft]'),'natural paragraph edit');
+    if(!node('#documentPendingResult details pre').textContent.includes('合计100元'))throw Error('wrong paragraph selected');
+    click('[data-keep-draft]');await wait(()=>node('#documentPendingResult').hidden,'keep paragraph');
+    node('#documentEditor p').textContent='【待补充】';
+    node('#documentEditor').dispatchEvent(new Event('input',{bubbles:true}));
+    await DocumentDrafting.flush();click('#documentFinalizeBtn');click('#dwVerified');
+    if(!node('#dwConfirm').disabled)throw Error('placeholder was allowed');
+    click('#dwAuditBtn');await wait(()=>node('#dwAudit').textContent.includes('复核日期'),'audit');
+  `);
+  await capture('checks');
+  assert.equal(modelCalls.length,calls+4);
+  return {reviewed:true,fragment:true,revision:true,undo:true,clarification:true};
+};

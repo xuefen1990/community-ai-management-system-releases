@@ -183,7 +183,10 @@ class RemoteAuthService {
     return result;
   }
 
+  sessionRequestError(error) { return error; }
+
   async request(path, { method = 'GET', body, token = this.session?.token, useWorkspace = true } = {}) {
+    const session = this.session;
     const { baseUrl } = await this.getServerConfig();
     const workspaceBaseUrl = useWorkspace && path.startsWith('/unit/workspace/') ? await this.getWorkspaceBaseUrl() : '';
     const requestBaseUrl = workspaceBaseUrl || baseUrl;
@@ -210,26 +213,28 @@ class RemoteAuthService {
       error.statusCode = response.status;
       if (payload.code) error.code = payload.code;
       if (payload.details) error.details = payload.details;
-      throw error;
+      throw this.sessionRequestError(error, { session, token, path, baseUrl: requestBaseUrl });
     }
     return payload;
   }
 
   async requestWorkspaceFile(path, { method = 'GET', body, headers = {} } = {}) {
-    if (!this.session?.token) throw new Error("请先登录村居账号");
+    const session = this.session;
+    if (!session?.token) throw new Error("请先登录村居账号");
     const baseUrl = await this.getWorkspaceBaseUrl();
     let response;
     try {
       response = await this.fetchImpl(`${baseUrl}/api/unit/workspace/${path}`, {
         method,
-        headers: { Authorization: `Bearer ${this.session.token}`, ...headers },
+        headers: { ...headers, Authorization: `Bearer ${session.token}` },
         ...(body === undefined ? {} : { body }),
         signal: AbortSignal.timeout(120000),
       });
     } catch { throw new Error('无法连接主电脑，文件未传输；请检查局域网连接后重试'); }
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.error || '主电脑文件传输失败');
+      const error = Object.assign(new Error(payload.error || '主电脑文件传输失败'), { statusCode: response.status });
+      throw this.sessionRequestError(error, { session, token: session.token, baseUrl });
     }
     return response;
   }
@@ -257,11 +262,16 @@ class RemoteAuthService {
   async updateMemberStatus({ memberId, isActive }) { return this.request(`/auth/unit/members/${memberId}/status`, { method: 'PUT', body: { isActive } }); }
 
   async subscribeWorkspaceChanges(onChanged) {
-    if (!this.session?.token) return () => {};
+    const session = this.session;
+    if (!session?.token) return () => {};
     const workspaceBaseUrl = await this.getWorkspaceBaseUrl();
     const controller = new AbortController();
-    const response = await this.fetchImpl(`${workspaceBaseUrl}/api/unit/workspace/events`, { headers: { Authorization: `Bearer ${this.session.token}`, Accept: 'text/event-stream' }, signal: controller.signal });
-    if (!response.ok || !response.body) throw new Error('无法连接共享数据实时服务');
+    const response = await this.fetchImpl(`${workspaceBaseUrl}/api/unit/workspace/events`, { headers: { Authorization: `Bearer ${session.token}`, Accept: 'text/event-stream' }, signal: controller.signal });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
+      const error = Object.assign(new Error('无法连接共享数据实时服务'), { statusCode: response.status });
+      throw this.sessionRequestError(error, { session, token: session.token, baseUrl: workspaceBaseUrl });
+    }
     (async () => {
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
       try { for (;;) { const chunk = await reader.read(); if (chunk.done) break; buffer += decoder.decode(chunk.value, { stream: true }); let boundary; while ((boundary = buffer.indexOf('\n\n')) >= 0) { const message = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2); if (message.startsWith('event: changed')) { const data = message.split('\n').find(line => line.startsWith('data: ')); if (data) onChanged(JSON.parse(data.slice(6))); } } } } catch (error) { if (!controller.signal.aborted) onChanged({ error: error.message }); }

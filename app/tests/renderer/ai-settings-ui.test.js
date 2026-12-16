@@ -62,9 +62,16 @@ test('foundation loads the dual AI settings adapter', async () => {
   assert.match(source, /renderFlexibleDuty/u);
   assert.match(source, /已等待 \$\{seconds\} 秒/u);
   assert.match(source, /本次未能完成查询/u);
-  assert.match(source, /系统未进行任何修改/u);
+  assert.match(source, /请先核对操作记录，再决定是否重试/u);
+  assert.doesNotMatch(source, /系统未进行任何修改/u);
+  assert.match(source, /等待核对/u);
+  assert.match(source, /重试失败步骤/u);
   assert.match(source, /服务暂不可用/u);
-  assert.match(source, /converseWithAiAssistant\(\{ conversationId, conversationSummary, messages: conversation, attachmentIds: pendingAttachments\.map\(file => file\.id\) \}\)/u);
+  assert.match(source, /converseWithAiAssistant\(\{ conversationId, conversationSummary, pageContext:propertyPageScope\(\), messages: conversation, attachmentIds, \.\.\.\(proposalId \? \{proposalId\} : \{\}\) \}\)/u);
+  assert.match(source, /sendAiMessage\(value,action\.proposalId\)/u);
+  assert.match(source, /确认加入 .*action\.rosterCount/u);
+  assert.match(source, /reuseMaterials\?lastMaterialIds:pendingAttachments\.map\(file=>file\.id\)/u);
+  assert.match(source, /sessionChats\.clear\(\)/u);
   assert.match(source, /selectAiAssistantFiles/u);
   assert.match(source, /appendFileRecognitionCard/u);
   assert.match(source, /applyAiFileCategory/u);
@@ -131,7 +138,7 @@ test('AI 悬浮窗分隔顶部、滚动消息区和紧凑输入区', async () =>
   assert.match(styles, /\.foundation-floating-assistant \.ai-drawer-footer[^}]*flex:0 0 auto/u);
   assert.match(ui, /\['completed', 'cancelled', 'undone'\]\.includes\(task\.status\)/u);
   assert.match(ui, /ai-task-progress-toggle/u);
-  assert.match(ui, /Math\.min\(input\.scrollHeight, 92\)/u);
+  assert.match(ui, /Math\.min\(input\.scrollHeight\+2,92\)/u);
 });
 
 test('AI 悬浮窗使用图标式文件、图片和扫描材料入口', async () => {

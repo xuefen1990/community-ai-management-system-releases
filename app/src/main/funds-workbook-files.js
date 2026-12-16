@@ -86,7 +86,7 @@ class FundsWorkbookFiles{
   }
   throw Error('原表文件缺失或摘要不符，请从完整备份恢复后重试');
  }
- async select(){const result=await this.dialog.showOpenDialog({title:'选择上级整套发放工作簿',properties:['openFile'],filters:[{name:'Excel 工作簿',extensions:['xlsx','xls']}]});if(result.canceled)return {ok:false,canceled:true};return {ok:true,workbook:await this.read(result.filePaths[0])};}
+ async select(){const result=await this.dialog.showOpenDialog({title:'选择发放工作簿或银行回单',properties:['openFile'],filters:[{name:'Excel 工作簿',extensions:['xlsx','xls']}]});if(result.canceled)return {ok:false,canceled:true};return {ok:true,workbook:await this.read(result.filePaths[0])};}
  async read(file){const bytes=await fs.readFile(file);if(bytes.length>25*1024*1024)throw Error('原表超过25MB，请先拆分');const book=parseWorkbook(bytes,path.basename(file));await fs.mkdir(this.directory,{recursive:true});const extension=path.extname(file).toLowerCase();if(!['.xlsx','.xls'].includes(extension))throw Error('请选择Excel工作簿');const ref=book.fingerprint+extension;await fs.writeFile(path.join(this.directory,ref),bytes,{flag:'wx'}).catch(e=>{if(e.code!=='EEXIST')throw e;});book.fileRef={id:ref,fileName:book.fileName};book.sheets.forEach(s=>s.definition.sourceFileRef=ref);return book;}
  async recordPrinted(project, sheet, root, workspace) {
   await this.authorize();
@@ -107,10 +107,51 @@ class FundsWorkbookFiles{
   });
   return saved.result;
  }
- async export({id,baseRevision,sheetIds,format='xlsx',printerName}){
+ async deliver(db,p,kind,root,pdf=false){
+  const D=require('../shared/funds-delivery');
+  if(!Object.hasOwn(D.labels,kind))throw Error('未知材料');
+  const check=database=>{
+    const current=database.fundsWorkbookProjects?.find(row=>row.id===p.id);
+    if(root!==this.directory||!current||current.deletedAt||current.revision!==p.revision)throw Error('项目已变化，请重新预览');
+    if(['bank','feedback','retry'].includes(kind)){
+      const plan=require('./funds-workbook-service').peoplePlan(current,database);
+      const pending=new Set(current.entries.filter(e=>e.amountCents>M.paid(e)).map(e=>e.id));
+      if(plan.some(r=>pending.has(r.entryId)&&(r.status!=='merge'||r.bankBlock)))throw Error('待发人员账户存在差异，请先核对档案及银行卡');
+    }
+  };
+  check(db);
+  const build=key=>{
+    const sheet=D.material(p,key);
+    const ws=XLSX.utils.aoa_to_sheet([sheet.headers,...sheet.rows]);
+    ws['!cols']=sheet.headers.map(h=>({wch:h.includes('编号')?40:h.includes('号')?24:18}));
+    const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,ws,sheet.title);
+    return XLSX.write(book,{bookType:'xlsx',type:'buffer'});
+  };
+  if(pdf&&(!['sign','public'].includes(kind)||!p.snapshots.length))throw Error('请先完成报送确认，再输出公示或签领 PDF');
+  const archive=kind==='archive',extension=archive?'zip':pdf?'pdf':'xlsx';
+  const title=D.labels[kind];
+  const target=await this.dialog.showSaveDialog({title:'导出'+title,defaultPath:(kind==='public'?p.year+'年资金发放':safe(p.name))+'-'+title+'.'+extension,filters:[{name:title,extensions:[extension]}]});
+  if(target.canceled)return {ok:false,canceled:true};
+  await this.authorize();check(await this.store.read());
+  let output;
+  if(archive){
+    const zip=new Zip();
+    for(const k of D.archiveKinds)zip.file(D.labels[k]+'.xlsx',build(k));
+    zip.file('归档说明.txt',[p.name,p.id,'项目版本 '+p.revision,'报送版本 '+p.snapshots.length,
+      ...p.imports.map(i=>'来源 '+i.fileName),...p.audit.map(a=>a.at+' '+a.action+(a.receiptName?' '+a.receiptName:''))].join('\n'));
+    output=zip.generate({type:'nodebuffer',compression:'DEFLATE'});
+  }else if(pdf){
+    output=await require('./funds-material-pdf').renderMaterialPdf(this.BrowserWindow,p,kind);
+    await this.authorize();check(await this.store.read());
+  }else output=build(kind);
+  await fs.writeFile(target.filePath,output,{mode:0o600});
+  return {ok:true,file:{path:target.filePath}};
+ }
+ async export({id,baseRevision,sheetIds,format='xlsx',printerName,material,materialPdf}){
   const root=this.directory,workspace=format==='print'?await this.store.getWorkspaceStatus?.():null;
   const db=await this.store.read(),p=db.fundsWorkbookProjects?.find(p=>p.id===id);
   if(!p||p.deletedAt||p.revision!==baseRevision)throw Error('项目已变化，请刷新后导出');
+  if(format==='material')return this.deliver(db,p,material,root,materialPdf===true);
   const sheets=p.template.sheets.filter(s=>!s.deletedAt&&(!sheetIds?.length||sheetIds.includes(s.id)));
   if(!sheets.length)throw Error('请选择工作表');if(format==='xlsx')return this.excel(p,sheets);
   if(!['pdf','print'].includes(format))throw Error('输出格式不正确');

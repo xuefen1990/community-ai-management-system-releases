@@ -20,7 +20,7 @@ const api = {
   // taller than the window and can hide pagination at 115 percent.
   setZoomFactor: value => {
     const factor=Number(value);
-    if (![0.92,1,1.15].includes(factor) || typeof webFrame?.setZoomFactor !== 'function') return false;
+    if (![0.9,0.92,1,1.15,1.3].includes(factor) || typeof webFrame?.setZoomFactor !== 'function') return false;
     webFrame.setZoomFactor(factor);return true;
   },
   readDb: () => invoke('readDb'),
@@ -130,6 +130,7 @@ const api = {
   getAiModels: () => invoke('getAiModels'),
   estimateAiUsage: (value) => invoke('estimateAiUsage', value || {}),
   chatWithAi: (messages) => invoke('chatWithAi', { messages }),
+  controlAiAssistant: value => invoke('controlAiAssistant', value),
   converseWithAiAssistant: (value) => invoke('converseWithAiAssistant', Array.isArray(value) ? { messages: value } : value),
   listAiAssistantOperations: (value) => invoke('listAiAssistantOperations', value || {}),
   undoAiAssistantOperation: (value) => invoke('undoAiAssistantOperation', value),
@@ -161,7 +162,7 @@ const api = {
   getDraftLayoutDefaults: (value) => invoke('getDraftLayoutDefaults', value || {}),
   saveDraftLayoutDefaults: (value) => invoke('saveDraftLayoutDefaults', value || {}),
   previewDraftDocument: (value) => invoke('previewDraftDocument', value || {}),
-  selectDraftReference: () => invoke('selectDraftReference'),
+  selectDraftReference: dropped => invoke('selectDraftReference', dropped),
   listDraftDocuments: (filters) => invoke('listDraftDocuments', filters || {}),
   getDraftDocument: (documentId) => invoke('getDraftDocument', { documentId }),
   createDraftDocument: (value) => invoke('createDraftDocument', value),
@@ -170,7 +171,7 @@ const api = {
   restoreDraftVersion: (value) => invoke('restoreDraftVersion', value),
   finalizeDraftDocument: (value) => invoke('finalizeDraftDocument', typeof value === 'string' ? { documentId: value } : value),
   reopenDraftDocument: (documentId) => invoke('reopenDraftDocument', { documentId }),
-  archiveDraftDocument: (documentId) => invoke('archiveDraftDocument', { documentId }),
+  archiveDraftDocument: (documentId,restore=false) => invoke('archiveDraftDocument', { documentId, restore }),
   recommendDraftReferences: (value) => invoke('recommendDraftReferences', value || {}),
   listDraftBusinessSources: (value) => invoke('listDraftBusinessSources', value || {}),
   generateDraftDocument: (value) => invoke('generateDraftDocument', value),

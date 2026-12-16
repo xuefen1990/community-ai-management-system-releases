@@ -24,6 +24,7 @@ class AiTaskPlanner {
   plan(request) {
     const requested = text(request);
     if (/(?:^|[；;，,。\s])(?:新增|新建|登记|修改|更改|删除|清空|恢复|停用|移除|归档)[^？?]*(?:[：:]|=)/u.test(requested)) return null;
+    if (/物业|小区/.test(requested) && /收入|支出|金额|缴费|流水|到账|欠费/.test(requested)) return null;
     const available = new Set(this.registry?.list?.().map(tool => tool.id) || []);
     const matched = [];
     for (const rule of TOOL_RULES) {

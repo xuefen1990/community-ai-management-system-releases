@@ -201,7 +201,8 @@
 
   function issueWorkspace(record=state.issuedRecord) {
     if(record)return `<section class="cm-completed"><h2>✓ 证明已开具</h2><p>${escape(record.personName)} · ${escape(record.internalRecordNo)}</p><p>原文和资料已保存，可重新打印；为其他人员办理请开下一份。</p><button data-action="reprint-record" data-id="${escape(record.id)}">重新打印</button><button data-action="export-record" data-format="docx" data-id="${escape(record.id)}">导出 Word</button><button data-action="export-record" data-format="pdf" data-id="${escape(record.id)}">导出 PDF</button><button class="cm-primary" data-action="next-certificate">开下一份</button></section>`;
-    if (!state.selectedTemplate || !state.draft) return `<div class="cm-empty"><span>📄</span><h3>请先选择上方的证明类型</h3><p>选好后，系统会自动生成需要填写的内容。</p></div>`;
+    if (!state.selectedTemplate || !state.draft) return `<div class="cm-empty cj-templates"><h3>常用证明</h3><p>选择模板后关联人员，核对后再开具。</p>
+      <div class="cj-grid">${availableTemplates().slice(0,9).map(t=>`<button type="button" data-action="select-template" data-id="${escape(t.id)}">${escape(displayTemplate(t))}</button>`).join('') || '暂无可用模板，请在模板管理中添加。'}</div></div>`;
     const version = activeVersion(); const validation = model().validateCertificateDraft(state.draft, version); const preview = state.draft.outputOverride||previewContent(version, state.draft);
     const manual = (version.fields || []).filter(field => field.source === 'manual');
     return `<div class="cm-workspace"><div class="cm-form-column"><div class="cm-workspace-heading"><div><span class="cm-kicker">第二步</span><h2>填写并核对资料</h2></div><span class="cm-version">第 ${version.versionNumber || 1} 版</span></div>

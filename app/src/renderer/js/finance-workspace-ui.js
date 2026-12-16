@@ -28,7 +28,7 @@
   function clearDetail(){state.detailId='';render();state.host.querySelector?.(`[data-detail-id="${CSS.escape(state.lastDetailId||'')}"]`)?.focus?.();}
   function openDetail(id){state.detailId=String(id);state.lastDetailId=String(id);render();if(!state.batchLoaded&&!state.batchBusy&&state.records.find(r=>String(r.id)===String(id))?.importBatchId)void loadBatches();state.host.querySelector?.('[data-action="close-detail"]')?.focus?.();}
   function readonlyDetail(){const row=state.records.find(r=>String(r.id)===state.detailId);if(!row)return '';const batch=state.batches.find(b=>String(b.id)===String(row.importBatchId));const evidence=batch?.sourceAudit?.balanceRows?.find(r=>(r.sheetName||r.sourceSheetName)===row.sourceSheetName&&Number(r.sourceRowNumber)===Number(row.sourceRowNumber));const sameCategory=evidence?.category===row.category&&evidence?.categorySource===row.categorySource;const cls=presentation.classification(sameCategory?{...evidence,...row}:row);const text=(label,value)=>`<div class="fin-detail-field"><dt>${label}</dt><dd>${esc(value??'—')||'—'}</dd></div>`;const currency=value=>Number.isSafeInteger(value)?'¥ '+money(value):'未提供';return `<div class="fin-detail-backdrop" data-action="close-detail"></div><aside class="fin-detail-panel" role="dialog" aria-modal="true" aria-label="收支记录详情" tabindex="-1"><header><div><small>只读查看 · 收支档案</small><h2>${esc(row.summary||'收支详情')}</h2></div><button data-action="close-detail" aria-label="关闭收支详情">×</button></header><div class="fin-detail-content"><div class="fin-detail-amount ${(row.recordType||row.type)==='income'?'fin-income-amount':'fin-expense-amount'}">${(row.recordType||row.type)==='income'?'+':'−'} ¥ ${money(row.amountCents??Math.round(Number(row.amount||0)*100))}<span>${esc(row.recordDate||row.date)} · ${(row.recordType||row.type)==='income'?'收入':'支出'}</span></div><h3>交易信息</h3><dl>${text('科目',row.category)}${text('对方户名',row.counterparty)}${text('对方账号',row.counterpartyAccount)}${text('交易信息',row.transactionInfo)}${text('交易时间',row.transactionTime)}${text('交易流水号',row.bankTransactionNo)}${text('经办人',row.handler)}${text('凭证号',row.voucherNo||row.voucherNumber)}${text('附件说明',row.attachmentNote)}${text('备注',row.remarks)}</dl>${window.FundsFinanceUI?.recordHtml(row) || ''}<h3>余额核对</h3><dl>${text('账面计算余额',currency(row.calculatedBalanceCents))}${text('银行原表余额',currency(row.sourceBalanceCents))}${text('导入时原始余额',currency(row.originalSourceBalanceCents??row.sourceBalanceCents))}${text('差额（计算 − 原表）',currency(row.balanceDifferenceCents))}${text('核对状态',balanceLabels[row.balanceStatus]||'未核对')}${row.balanceReason?text('说明',row.balanceReason):''}</dl><h3>分类依据</h3><span class="fin-category-source" data-tone="${esc(cls.tone)}">${esc(cls.label)}</span><p>${esc(cls.description)}</p><h3>原表来源</h3><dl>${text('来源',row.importBatchId||row.source==='excel'?'Excel 导入':'手工或历史登记')}${text('文件',row.sourceFileName)}${text('工作表',row.sourceSheetName)}${text('原表行',row.sourceRowNumber)}${text('登记时间',row.createdAt||row.created_at)}${text('修改时间',row.updatedAt||row.updated_at)}</dl>${Array.isArray(row.sourceRaw)&&row.sourceRaw.length?`<details><summary>查看保留的原始行</summary><p>${esc(row.sourceRaw.map(v=>v??'').join(' ｜ '))}</p></details>`:'<p class="fin-hint">此记录未保留原始行内容。</p>'}</div><footer><button data-action="close-detail">关闭</button>${state.canRefine?`<button class="primary" data-detail-edit="${esc(row.id)}">编辑这条记录</button>`:''}</footer></aside>`;}
-  function columnSettings(){if(!state.columnSettings)return '';const pref=state.columnDraft||state.preferences;return `<section class="fin-column-settings"><div class="fin-panel-title"><h3>列显示与宽度</h3><button data-action="close-columns">收起</button></div><p class="fin-hint">基本字段保留；其他列按需显示。宽度和每页条数保存在当前账号的本机偏好中，导出仍保留完整字段。</p><div class="fin-column-grid">${presentation.columns.map(c=>`<label><span><input type="checkbox" data-column-visible="${c.key}" ${pref.visible.includes(c.key)?'checked':''} ${c.required?'disabled':''}>${c.label}</span><span>宽度 <input type="number" aria-label="${c.label}列宽" data-column-width="${c.key}" min="80" max="480" value="${pref.widths[c.key]}" ${c.key==='date'?'disabled':''}> px</span></label>`).join('')}</div><div class="fin-inline"><button data-action="reset-columns">恢复默认列</button><button class="primary" data-action="apply-columns">应用设置</button></div></section>`;}
+  function columnSettings(){if(!state.columnSettings)return '';const pref=state.columnDraft||state.preferences;return `<section class="fin-column-settings"><div class="fin-panel-title"><h3>列显示与宽度</h3><button data-action="close-columns">收起</button></div><p class="fin-hint">基本字段保留；其他列按需显示。宽度和每页条数保存在当前账号的本机偏好中。Excel 导出字段可在导出时选择。</p><div class="fin-column-grid">${presentation.columns.map(c=>`<label><span><input type="checkbox" data-column-visible="${c.key}" ${pref.visible.includes(c.key)?'checked':''} ${c.required?'disabled':''}>${c.label}</span><span>宽度 <input type="number" aria-label="${c.label}列宽" data-column-width="${c.key}" min="80" max="480" value="${pref.widths[c.key]}" ${c.key==='date'?'disabled':''}> px</span></label>`).join('')}</div><div class="fin-inline"><button data-action="reset-columns">恢复默认列</button><button class="primary" data-action="apply-columns">应用设置</button></div></section>`;}
   function batchesView(){const pages=Math.max(1,Math.ceil(state.batches.length/20));state.batchPage=Math.min(state.batchPage,pages-1);const selected=state.batches.find(b=>String(b.id)===state.batchId);const audit=selected?presentation.batchAudit(selected):[],auditPages=Math.max(1,Math.ceil(audit.length/20));state.auditPage=Math.min(state.auditPage,auditPages-1);return `<section class="fin-panel"><div class="fin-panel-title"><div><h2>导入记录</h2><p class="fin-hint">查看整批导入结果与保留的核对依据，覆盖全部历史日期。</p></div><button data-action="reload-batches" ${state.batchBusy?'disabled':''}>刷新记录</button></div>${state.batchBusy?'<p role="status">正在读取导入记录…</p>':state.batchError?`<p class="fin-error" role="alert">${esc(state.batchError)}</p>`:`<div class="fin-table-wrap"><table><thead><tr><th>文件 / 时间</th><th>导入时笔数</th><th>当前保留</th><th>收入（元）</th><th>支出（元）</th><th>已入账跳过</th><th>操作</th></tr></thead><tbody>${state.batches.slice(state.batchPage*20,(state.batchPage+1)*20).map(b=>`<tr><td>${esc(b.fileName||'历史导入')}<small>${esc(b.createdAt||'时间未记录')}</small></td><td>${Number.isSafeInteger(b.count)?b.count:'—'}</td><td>${state.records.filter(r=>String(r.importBatchId)===String(b.id)).length}</td><td>${Number.isSafeInteger(b.incomeCents)?money(b.incomeCents):'—'}</td><td>${Number.isSafeInteger(b.expenseCents)?money(b.expenseCents):'—'}</td><td>${Number.isSafeInteger(b.alreadyImportedCount)?b.alreadyImportedCount:'—'}</td><td><button data-batch-records="${esc(b.id)}">查看本批明细</button><button data-batch-audit="${esc(b.id)}">核对依据</button></td></tr>`).join('')||'<tr><td colspan="7" class="fin-empty">暂无导入批次记录；手工和未记录批次的历史收支仍可在明细查看。</td></tr>'}</tbody></table></div><div class="fin-pages"><span>共 ${state.batches.length} 批 · 第 ${state.batchPage+1} / ${pages} 页</span><button data-action="previous-batch-page" ${state.batchPage===0?'disabled':''}>上一页</button><button data-action="next-batch-page" ${state.batchPage>=pages-1?'disabled':''}>下一页</button></div>`}</section>${selected?`<section class="fin-panel"><div class="fin-panel-title"><h2>${esc(selected.fileName||'历史批次')} · 核对依据</h2><button data-action="close-batch-audit">关闭核对依据</button></div><p class="fin-hint">以下为导入时保存的处理决定，不会重新写入或修改账本。</p><div class="fin-table-wrap"><table><thead><tr><th>原表位置</th><th>处理决定</th><th>保留的说明</th></tr></thead><tbody>${audit.slice(state.auditPage*20,(state.auditPage+1)*20).map(a=>`<tr><td>${esc(a.position)}</td><td>${esc(a.status)}</td><td>${esc(a.reason)}</td></tr>`).join('')||'<tr><td colspan="3" class="fin-empty">此历史批次没有保留逐行核对说明。</td></tr>'}</tbody></table></div><div class="fin-pages"><span>共 ${audit.length} 行 · ${state.auditPage+1} / ${auditPages} 页</span><button data-action="previous-audit-page" ${!state.auditPage?'disabled':''}>上一页</button><button data-action="next-audit-page" ${state.auditPage>=auditPages-1?'disabled':''}>下一页</button></div></section>`:''}`;}
 
   function clearNarratives() { narrativeGeneration++; state.narrative = ''; state.deepNarrative = ''; state.narrativeRevision = ''; state.deepRevision = ''; state.narrativeError = ''; state.narrativeBusy = false; state.narrativeBusyMode = ''; }
@@ -107,7 +107,61 @@
     return (!state.chartMonth || String(row.recordDate || row.date).startsWith(state.chartMonth)) && (!state.chartCategory || (state.chartSelection?.grouped ? chartGroups.groupFor(type, row.category, row.summary) === state.chartCategory : state.chartSelection?.categories?.includes(row.category) || row.category === state.chartCategory)) && (!state.type || state.type === type) && (!query || word.includes(query) || amountMatches);
   })).rows;
   const options = (type, selected) => (categories[type] || []).map(value => `<option value="${esc(value)}" ${selected === value ? 'selected' : ''}>${esc(value)}</option>`).join('');
-  const toolbar = () => `<div class="fin-head"><div><h1>财务收支</h1><p>按日期查看收支、核对台账和导入 Excel 表格</p></div><div class="fin-head-actions"><button data-action="reload">刷新</button><button data-action="export">导出 Excel</button><button data-action="import">导入 Excel</button><button class="primary" data-action="add">新增收支</button></div></div>`;
+  const toolbar = () => `<div class="fin-head"><div><h1>财务收支</h1><p>查询、核对和导出收支台账</p></div><div class="fin-head-actions"><button data-action="reload">刷新</button>${state.canExport ? '<button data-action="export">导出</button>' : ''}<button data-action="import">导入 Excel</button><button class="primary" data-action="add">新增收支</button></div></div>`;
+
+  function exportPanel() {
+    const draft = state.exportDraft;
+    if (!draft) return '';
+    const pdf = draft.format === 'pdf';
+    return `<section class="fin-panel fin-export-panel" aria-labelledby="finance-export-heading">
+      <div class="fin-panel-title"><h2 id="finance-export-heading">导出财务收支</h2><button data-action="close-export" ${draft.busy ? 'disabled' : ''}>关闭</button></div>
+      <fieldset ${draft.busy ? 'disabled' : ''}>
+        <div class="fin-export-options">
+          <label>导出范围 <select data-export-option="scope"><option value="filtered" ${draft.scope === 'filtered' ? 'selected' : ''}>当前筛选结果</option><option value="all" ${draft.scope === 'all' ? 'selected' : ''}>全部收支</option><option value="range" ${draft.scope === 'range' ? 'selected' : ''}>指定时间段</option></select></label>
+          <label>文件格式 <select data-export-option="format"><option value="xlsx" ${pdf ? '' : 'selected'}>Excel（.xlsx）</option><option value="pdf" ${pdf ? 'selected' : ''}>PDF（A4 横向）</option></select></label>
+          ${draft.scope === 'range' ? `<label>开始日期 <input type="date" data-export-option="startDate" value="${esc(draft.startDate)}"></label><label>结束日期 <input type="date" data-export-option="endDate" value="${esc(draft.endDate)}"></label>` : ''}
+        </div>
+        ${pdf ? '<p class="fin-hint">PDF 包含日期、类型、科目、摘要、金额、余额、对方户名和凭证号。</p>' : `
+          <div class="fin-export-field-title"><strong>Excel 字段</strong><button data-action="select-export-fields">全选</button><button data-action="clear-export-fields">清空</button></div>
+          <div class="fin-export-fields">${presentation.exportColumns.map(({ key, label }) => `<label><input type="checkbox" data-export-field="${key}" ${draft.fields.has(key) ? 'checked' : ''}>${label}</label>`).join('')}</div>`}
+        <div class="fin-inline"><button class="primary" data-action="save-export">${draft.busy ? '处理中…' : pdf ? '保存 PDF' : '保存 Excel'}</button>${pdf ? '<button data-action="print-export">打印</button>' : ''}</div>
+      </fieldset>
+      ${draft.error ? `<p class="fin-error" role="alert">${esc(draft.error)}</p>` : ''}
+    </section>`;
+  }
+
+  async function submitExport(print) {
+    const draft = state.exportDraft;
+    if (!draft || draft.busy || !state.canExport) return;
+    const input = { scope: draft.scope, format: draft.format };
+    if (print) input.print = true;
+    if (draft.format === 'xlsx') input.fields = [...draft.fields];
+    draft.error = '';
+    if (draft.scope === 'filtered') {
+      draft.error = state.datesDirty ? '请先查询已修改的日期范围' : state.busy || state.loadError ? '请先刷新并确认当前筛选结果' : extraResult([]).error;
+      if (!draft.error) {
+        input.ids = visible().map(row => row.id);
+        if (!input.ids.length) draft.error = '当前筛选没有可导出的收支记录';
+      }
+    } else if (draft.scope === 'range') {
+      input.startDate = draft.startDate; input.endDate = draft.endDate;
+      if (!defaultPeriod.validDate(input.startDate) || !defaultPeriod.validDate(input.endDate) || input.startDate > input.endDate) draft.error = '请选择有效的起止日期';
+    }
+    if (!draft.error && input.fields?.length === 0) draft.error = '请至少选择一个 Excel 字段';
+    if (draft.error) return render();
+    draft.busy = true; render();
+    try {
+      const result = await api.exportFinanceRecords(input);
+      if (state.exportDraft !== draft || result.canceled) return;
+      state.exportDraft = null;
+      notify(print ? '已提交打印' : `已导出 ${draft.format === 'pdf' ? 'PDF' : 'Excel'}`);
+    } catch (error) {
+      draft.error = error.message;
+    } finally {
+      draft.busy = false;
+      if (state.exportDraft === draft) render();
+    }
+  }
   function pageRows() {
     const rows = visible(), pages = Math.max(1, Math.ceil(rows.length / state.pageSize));
     state.ledgerPage = Math.max(0, Math.min(state.ledgerPage, pages - 1));
@@ -132,6 +186,9 @@
   }
   function ledgerTable(rows, pages, items) {
     const columns=presentation.columns.filter(c=>state.preferences.visible.includes(c.key));
+    // Keep the chosen widths, but put the amount immediately after the identifying fields.
+    const rank={date:0,summary:1,amount:2,type:3};
+    columns.sort((a,b)=>(rank[a.key]??4)-(rank[b.key]??4));
     const width=c=>`style="width:${state.preferences.widths[c.key]}px;min-width:${state.preferences.widths[c.key]}px;max-width:${state.preferences.widths[c.key]}px"`;
     const cell=(row,c)=>{const size=state.preferences.widths[c.key],text=value=>`<span class="fin-cell-text" style="max-width:${size-20}px" title="${esc(value??'')}">${esc(value??'—')||'—'}</span>`;const type=row.recordType||row.type;const value={date:row.recordDate||row.date,category:row.category,counterparty:row.counterparty,account:row.counterpartyAccount,info:row.transactionInfo,time:row.transactionTime,serial:row.bankTransactionNo,source:row.importBatchId?'Excel':'手工'}[c.key];const content=c.key==='summary'?`<button class="fin-summary-link" data-detail-id="${esc(row.id)}" title="查看完整收支详情">${text(row.summary)}</button>`:c.key==='type'?`<span class="fin-tag ${esc(type)}">${type==='income'?'收入':'支出'}</span>`:c.key==='amount'?money(row.amountCents??Math.round(Number(row.amount||0)*100)):c.key==='balance'?balanceCell(row):c.key==='category'?`<span class="fin-category-chip">${text(value)}</span>`:text(value);const cls={date:'fin-sticky-date',summary:'fin-sticky-summary fin-summary-cell',amount:`fin-amount ${type==='income'?'fin-income-amount':'fin-expense-amount'}`,balance:'fin-balance-cell',counterparty:'fin-counterparty-cell',account:'fin-account-cell',info:'fin-info-cell',serial:'fin-serial-cell'}[c.key]||'';return `<td class="${cls}" ${width(c)}>${content}</td>`;};
     return `<div class="fin-table-wrap fin-ledger-scroll" tabindex="0" role="region" aria-label="收支明细，可左右滚动查看更多字段"><table class="fin-ledger-table"><thead><tr><th class="fin-sticky-select"><input aria-label="选择本页记录" type="checkbox" data-action="select-all-records" ${items.length&&items.every(r=>state.selectedIds.has(String(r.id)))?'checked':''}></th>${columns.map(c=>`<th class="${c.key==='date'?'fin-sticky-date':c.key==='summary'?'fin-sticky-summary':''} ${['amount','balance'].includes(c.key)?'fin-number':''}" ${width(c)}>${c.label}</th>`).join('')}<th class="fin-sticky-actions">操作</th></tr></thead><tbody>${items.map(row=>`<tr data-ledger-row="${esc(row.id)}"><td class="fin-sticky-select"><input aria-label="选择记录" type="checkbox" data-record-id="${esc(row.id)}" ${state.selectedIds.has(String(row.id))?'checked':''}></td>${columns.map(c=>cell(row,c)).join('')}<td class="fin-sticky-actions"><button data-detail-id="${esc(row.id)}">查看</button>${state.canRefine?`<button data-edit-id="${esc(row.id)}">编辑</button><button data-delete-id="${esc(row.id)}">删除</button>`:''}</td></tr>`).join('')||`<tr><td colspan="${columns.length+2}" class="fin-empty">没有符合当前筛选条件的记录</td></tr>`}</tbody></table></div><p class="fin-scroll-hint">点击摘要或“查看”打开完整详情；左右滚动查看更多字段。</p>
@@ -214,7 +271,7 @@
   function reportRevision() {
     return JSON.stringify({ start: state.report?.startDate, end: state.report?.endDate, records: state.report?.records, totals: state.report?.totals, balance: state.accountBalance });
   }
-  function narrativePanel() { return `<section class="fin-panel fin-analysis" data-narrative-panel><div class="fin-panel-title"><div><h2>AI 财务简报</h2><span>依据当前日期范围的完整台账</span></div><div class="fin-analysis-actions"><button data-action="narrative" ${state.narrativeBusy || state.busy || state.datesDirty || !state.report?.recordCount ? 'disabled' : ''}>${state.narrativeBusyMode === 'brief' ? '生成简报中…' : state.narrative ? '重新生成简报' : '生成简报'}</button><button class="primary" data-action="deep-narrative" ${state.narrativeBusy || state.busy || state.datesDirty || !state.report?.recordCount ? 'disabled' : ''}>${state.narrativeBusyMode === 'deep' ? '深度分析中…' : state.deepNarrative ? '重新深度分析' : '深度分析'}</button></div></div>${state.narrativeError ? `<p class="fin-error" role="alert">${esc(state.narrativeError)}</p>` : ''}<div class="fin-narrative">${narrativeView()}</div>${state.deepNarrative ? `<div class="fin-deep-report"><h3>深度财务报告</h3>${narrativeView('deep')}</div>` : ''}</section>`; }
+  function narrativePanel() { return `<section class="fin-panel fin-analysis" data-narrative-panel><div class="fin-panel-title"><div><h2>AI 财务简报</h2><span>依据当前日期范围的完整台账</span></div><div class="fin-analysis-actions"><button data-action="narrative" ${state.narrativeBusy || state.busy || state.datesDirty || !state.report?.recordCount ? 'disabled' : ''}>${state.narrativeBusyMode === 'brief' ? '生成简报中…' : state.narrative ? '重新生成简报' : '生成简报'}</button><button class="primary" data-action="deep-narrative" ${state.narrativeBusy || state.busy || state.datesDirty || !state.report?.recordCount ? 'disabled' : ''}>${state.narrativeBusyMode === 'deep' ? '深度分析中…' : state.deepNarrative ? '重新深度分析' : '深度分析'}</button></div></div>${state.narrativeError ? `<p class="fin-error" role="alert">${esc(state.narrativeError)}${state.canRefine && state.narrativeError.includes("系统设置 → 智能助理") ? ' <button type="button" data-action="open-narrative-ai-settings">打开 AI 设置</button>' : ''}</p>` : ''}<div class="fin-narrative">${narrativeView()}</div>${state.deepNarrative ? `<div class="fin-deep-report"><h3>深度财务报告</h3>${narrativeView('deep')}</div>` : ''}</section>`; }
   function refreshNarrativePanel() { const panel = state.host?.querySelector?.('[data-narrative-panel]'); if (panel) panel.outerHTML = narrativePanel(); }
   function narrativeView(depth = 'brief') {
     const deep = depth === 'deep';
@@ -237,7 +294,7 @@
   function ledgerView() {
     const totals=state.report?.totals||{};
     const datebar=`<section class="fin-datebar"><strong>日期范围</strong><button data-action="all-data" ${state.busy?'disabled':''} class="${state.periodMode==='all'?'active':''}">全部</button><button data-preset="month" ${state.busy?'disabled':''}>本月</button><button data-preset="last" ${state.busy?'disabled':''}>上月</button><button data-preset="year" ${state.busy?'disabled':''}>今年</button><label>从 <input type="date" data-field="startDate" value="${state.startDate}"></label><label>至 <input type="date" data-field="endDate" value="${state.endDate}"></label><button class="primary" data-action="apply-dates" ${state.busy?'disabled':''}>${state.busy?'加载中…':'查询'}</button></section><p class="fin-recent-hint">${state.periodMode==='all'?`当前显示全部收支，跨年度查询 · ${esc(state.startDate)} 至 ${esc(state.endDate)}`:`当前日期范围：${esc(state.startDate)} 至 ${esc(state.endDate)}`} · 合计覆盖全部筛选页。</p>`;
-    const chrome=toolbar()+navigation();
+    const chrome=toolbar()+navigation()+exportPanel();
     if(state.busy)return `${chrome}<section class="fin-panel" role="status">正在读取收支台账，请稍候…</section>`;
     if(state.loadError)return `${chrome}${datebar}<section class="fin-panel fin-error" role="alert"><p>读取财务数据失败：${esc(state.loadError)}</p><div class="fin-inline"><button data-action="reload">重试</button><button data-action="all-data">恢复全部收支</button><button data-action="return-overview">← 返回工作台</button></div></section>`;
     if(state.tab==='batches')return chrome+batchesView();
@@ -615,6 +672,7 @@
     if (action === 'dismiss-message') { state.message = ''; return render(); }
     if (action === 'previous-import-page') { state.importPage = Math.max(0, state.importPage - 1); return render(); }
     if (action === 'next-import-page') { state.importPage++; return render(); }
+    if (action === 'open-narrative-ai-settings' && state.canRefine) { window.location.hash = '/settings?tab=ai-assistant'; return; }
     if (action === 'return-overview') { ++loadSequence; clearNarratives(); state.busy = false; window.location.hash = '/overview'; return; }
     if (action === 'reload') return load();
     if (action === 'all-data') { if (state.busy) return; clearNarratives(); state.periodMode = 'all'; resetDateFilters();resetExtraFilters(); state.search = ''; state.type = ''; return load(); }
@@ -651,11 +709,31 @@
           if (depth === 'deep') { state.deepNarrative = result.content; state.deepRevision = revision; }
           else { state.narrative = result.content; state.narrativeRevision = revision; }
         }
-      } catch (error) { if (generation === narrativeGeneration && state.report === activeReport && state.host === activeHost) state.narrativeError = `AI 分析未完成：${error.message}。已有报告和本机统计已保留。`; }
+      } catch (error) {
+        if (generation === narrativeGeneration && state.report === activeReport && state.host === activeHost) {
+          const message = String(error.message || '请稍后重试').replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/u, '');
+          state.narrativeError = `AI 分析未完成：${message}。已有报告和本机统计已保留。`;
+        }
+      }
       finally { if (generation === narrativeGeneration) { state.narrativeBusy = false; state.narrativeBusyMode = ''; render(); } }
       return;
     }
-    if (action === 'export') { const error=extraResult([]).error,rows=visible();if(error)return notify(error,'error');if(!rows.length)return notify('当前筛选没有可导出的收支记录','error');try { const result = await api.exportFinanceRecords({ ids: rows.map(row => row.id) }); if (!result.canceled) notify('已导出 Excel'); } catch (error) { notify(error.message, 'error'); } return; }
+    if (action === 'export') {
+      if (!state.canExport || state.exportDraft) return;
+      state.exportDraft = { scope: 'filtered', format: 'xlsx', startDate: state.startDate, endDate: state.endDate,
+        fields: new Set(presentation.exportColumns.map(column => column.key)), error: '', busy: false };
+      render();
+      state.host.querySelector('[data-export-option="scope"]')?.focus?.();
+      return;
+    }
+    if (action === 'close-export' && !state.exportDraft?.busy) { state.exportDraft = null; return render(); }
+    if (action === 'select-export-fields' || action === 'clear-export-fields') {
+      const draft = state.exportDraft;
+      if (!draft || draft.busy) return;
+      draft.fields = new Set(action === 'select-export-fields' ? presentation.exportColumns.map(column => column.key) : []);
+      return render();
+    }
+    if (action === 'save-export' || action === 'print-export') return submitExport(action === 'print-export');
     if (action === 'batch-delete') { const ids = [...state.selectedIds]; if (!ids.length || !window.confirm(`确定删除选中的 ${ids.length} 条收支记录吗？`)) return;
       try { for (const id of ids) { const row = state.records.find(item => String(item.id) === id); await request('DELETE', `/finance-records/${encodeURIComponent(id)}`, { baseVersion: row.version }); } await load(); notify('所选记录已删除'); }
       catch (error) { await load(); notify(error.message, 'error'); } return; }
@@ -717,6 +795,23 @@
   }
   function change(event) {
     const el = event.target;
+    if (el.dataset.exportOption || el.dataset.exportField) {
+      const draft = state.exportDraft;
+      if (!draft || draft.busy) return;
+      if (el.dataset.exportField) {
+        if (el.checked) draft.fields.add(el.dataset.exportField);
+        else draft.fields.delete(el.dataset.exportField);
+        return;
+      }
+      const option = el.dataset.exportOption;
+      draft[option] = el.value;
+      if (option === 'scope' || option === 'format') {
+        draft.error = '';
+        render();
+        state.host.querySelector(`[data-export-option="${option}"]`)?.focus?.();
+      }
+      return;
+    }
     if(el.dataset.columnVisible){const c=presentation.columns.find(c=>c.key===el.dataset.columnVisible);if(c&&!c.required){const values=new Set(state.columnDraft.visible);el.checked?values.add(c.key):values.delete(c.key);state.columnDraft.visible=[...values];}return;}
     if(el.dataset.columnWidth){if(state.columnDraft)state.columnDraft.widths[el.dataset.columnWidth]=Number(el.value);return;}
     if(el.dataset.extraFilter){if(!['categoryFilter','counterpartyFilter','amountMin','amountMax','balanceFilter'].includes(el.dataset.extraFilter))return;state[el.dataset.extraFilter]=el.value;state.ledgerPage=0;state.selectedIds.clear();return refreshLedger();}
@@ -745,8 +840,8 @@
     if (el.dataset.field === 'pageSize') { state.pageSize = [10, 20, 50, 100].includes(Number(el.value)) ? Number(el.value) : 20; state.ledgerPage = 0;rememberPreferences(); return refreshLedger(); }
     if (el.dataset.field) { if (['startDate','endDate'].includes(el.dataset.field)) { state.datesDirty = true; clearNarrativeDisplay(); refreshNarrativePanel(); } state[el.dataset.field] = el.value; if (el.dataset.field === 'type') { if (state.categoryType !== el.value) { state.chartCategory = ''; state.chartSelection = null; } state.ledgerPage = 0; state.selectedIds.clear(); refreshLedger(); } }
   }
-  window.CommunityFinanceWorkspace = { async mount(host) { state.host = host; state.datesDirty = false; clearNarratives(); state.reviewReturn = false; state.mode = 'ledger'; state.periodMode = 'all'; state.pageSize = 20; state.report = null; state.loadError = ''; state.narrative = ''; state.deepNarrative = ''; state.narrativeRevision = ''; state.deepRevision = ''; state.narrativeError = ''; state.chartSelection = null; state.chartCategory = ''; state.chartMonth = ''; state.type = ''; state.search = ''; state.balanceCutoff = today(); state.startDate = ''; state.endDate = '';state.records=[];state.balanceReview=null;state.accountBalance=null;state.balanceError='';state.preferences=presentation.preferences();state.preferenceKey='';state.selectedIds.clear();state.tab='ledger';state.detailId='';state.moreFilters=false;state.columnSettings=false;state.batchLoaded=false;state.batchBusy=false;state.batches=[];state.batchError='';state.batchId='';state.batchPage=0;state.auditPage=0;++batchSequence;resetExtraFilters();
-    try { const status = await api.getLocalAuthStatus?.(); const main = status?.authenticated === true && ['main_account', 'unit_admin'].includes(status.account?.role) && String(status.account.mainAccountId || status.account.id) === String(status.account.id); state.canRefine = main; state.canSetBalance = main;state.preferenceKey='community.finance.ui.v1:'+String(status.account?.mainAccountId||status.account?.id||'local')+':'+String(status.account?.id||'local');let saved;try{saved=JSON.parse(window.localStorage?.getItem(state.preferenceKey)||'null');}catch{}state.preferences=presentation.preferences(saved);state.pageSize=state.preferences.pageSize; } catch { state.canSetBalance = false; state.canRefine = false; } host.addEventListener('click', click); host.addEventListener('change', change);
+  window.CommunityFinanceWorkspace = { async mount(host) { state.host = host; state.exportDraft = null; state.canExport = false; state.datesDirty = false; clearNarratives(); state.reviewReturn = false; state.mode = 'ledger'; state.periodMode = 'all'; state.pageSize = 20; state.report = null; state.loadError = ''; state.narrative = ''; state.deepNarrative = ''; state.narrativeRevision = ''; state.deepRevision = ''; state.narrativeError = ''; state.chartSelection = null; state.chartCategory = ''; state.chartMonth = ''; state.type = ''; state.search = ''; state.balanceCutoff = today(); state.startDate = ''; state.endDate = '';state.records=[];state.balanceReview=null;state.accountBalance=null;state.balanceError='';state.preferences=presentation.preferences();state.preferenceKey='';state.selectedIds.clear();state.tab='ledger';state.detailId='';state.moreFilters=false;state.columnSettings=false;state.batchLoaded=false;state.batchBusy=false;state.batches=[];state.batchError='';state.batchId='';state.batchPage=0;state.auditPage=0;++batchSequence;resetExtraFilters();
+    try { const status = await api.getLocalAuthStatus?.(); const main = status?.authenticated === true && ['main_account', 'unit_admin'].includes(status.account?.role) && String(status.account.mainAccountId || status.account.id) === String(status.account.id); state.canRefine = main; state.canSetBalance = main; state.canExport = main || (status?.authenticated === true && status.account?.role === 'member' && ['view', 'export'].every(action => status.account.permissions?.finance?.includes(action)));state.preferenceKey='community.finance.ui.v1:'+String(status.account?.mainAccountId||status.account?.id||'local')+':'+String(status.account?.id||'local');let saved;try{saved=JSON.parse(window.localStorage?.getItem(state.preferenceKey)||'null');}catch{}state.preferences=presentation.preferences(saved);state.pageSize=state.preferences.pageSize; } catch { state.canSetBalance = false; state.canRefine = false; } host.addEventListener('click', click); host.addEventListener('change', change);
     host.addEventListener('toggle', event => { if (event.target.hasAttribute('data-import-details')) state.detailsOpen = event.target.open; }, true);
     host.addEventListener('compositionstart', event => { if (event.target.dataset.field === 'search') composing = true; });
     host.addEventListener('compositionend', event => {
@@ -769,5 +864,5 @@
       else if (event.target.dataset.form) state.form[event.target.dataset.form] = event.target.value;
       else if(!event.isComposing&&(event.target.dataset.rowKey||event.target.dataset.excludeReason||event.target.dataset.balanceReason))change(event); });
     host.addEventListener('keydown', event => { if(state.detailId){if(event.key==='Escape'){event.preventDefault();clearDetail();return;}if(event.key==='Tab'){const panel=state.host.querySelector?.('.fin-detail-panel');const nodes=[...(panel?.querySelectorAll('button:not([disabled]),summary,[tabindex="0"]')||[])].filter(n=>n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(first&&last&&((event.shiftKey&&event.target===first)||(!event.shiftKey&&event.target===last))){event.preventDefault();(event.shiftKey?last:first).focus();}}} if (event.key === 'Enter' && event.target.hasAttribute?.('data-page-jump')) { event.preventDefault(); onAction('jump-ledger-page'); } });
-    await load(); }, async resume(){if(state.mode!=='ledger')return;clearNarratives();resetDateFilters();resetExtraFilters();state.search='';state.type='';state.tab='ledger';state.periodMode='all';state.detailId='';state.columnSettings=false;state.moreFilters=false;state.batchBusy=false;state.batchLoaded=false;++batchSequence;await load();} };
+    await load(); }, async resume(){if(state.mode!=='ledger')return;state.exportDraft=null;clearNarratives();resetDateFilters();resetExtraFilters();state.search='';state.type='';state.tab='ledger';state.periodMode='all';state.detailId='';state.columnSettings=false;state.moreFilters=false;state.batchBusy=false;state.batchLoaded=false;++batchSequence;await load();} };
 }());

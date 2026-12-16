@@ -5,12 +5,12 @@ const { AiRouter } = require('../../src/main/ai-router');
 const { DocumentDraftingService } = require('../../src/main/document-drafting-service');
 const { createEmptyDatabase } = require('../../src/main/empty-database');
 
-function fixture() {
+function fixture(mode='online') {
   let data = createEmptyDatabase(), localCalls = 0;
   const calls = [];
   const router = new AiRouter({
     settingsStore: {
-      readRaw: async () => ({ mode: 'local' }),
+      readRaw: async () => ({ mode }),
       getOnlineCredentials: async () => ({ baseUrl: 'https://synthetic.invalid/v1', model: 'synthetic-online', apiKey: 'test-only' }),
     },
     authService: { mode: 'standalone' },
@@ -24,7 +24,7 @@ function fixture() {
   return { service, router, calls, get localCalls() { return localCalls; } };
 }
 
-test('report and contract drafting and later edits use configured online API even with old local mode', async () => {
+test('report and contract drafting and later edits use configured online API in online mode', async () => {
   for (const preferredKind of ['report', 'contract']) {
     const f = fixture();
     const first = await f.service.converse({ preferredKind, message: '合成测试事项' });
@@ -51,4 +51,13 @@ test('legacy generation also uses online API and an online failure never retries
   assert.equal(failedCalls, 1);
   assert.equal(after.document.workingContentHtml, before.document.workingContentHtml);
   assert.equal(after.document.conversationState.lastInstruction, '未完成的修改要求');
+});
+
+test('纯本机模式的拟写与再次生成均不向在线模型回退', async () => {
+  const f=fixture('local');
+  const {document}=await f.service.createDraft({documentKind:'report'});
+  await assert.rejects(f.service.generate({documentId:document.id}), /本地 AI/);
+  await assert.rejects(f.service.converse({documentId:document.id,message:'拟写一份报告'}), /本地 AI/);
+  assert.equal(f.localCalls,2);
+  assert.equal(f.calls.length,0);
 });

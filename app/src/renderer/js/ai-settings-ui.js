@@ -289,19 +289,37 @@ if (typeof module !== 'undefined' && module.exports) {
   async function renderAiAnomalyFindings(panel, { scan = false } = {}) {
     const content = panel?.querySelector('[data-ai-anomaly-content]');
     if (!content) return;
+    const ticket=panel.reviewTicket=(panel.reviewTicket||0)+1;
     content.innerHTML = '<p class="ai-storage-loading">正在核查业务数据，请稍候…</p>';
     try {
       if (scan) await api.scanAiAnomalies();
-      const result = await api.listAiAnomalyFindings({ status: 'open' });
+      const status=panel.querySelector('[data-review-status]').value;
+      const result = await api.listAiAnomalyFindings({ status });
+      if(ticket!==panel.reviewTicket)return;
       const findings = Array.isArray(result.findings) ? result.findings : [];
       content.innerHTML = '';
       const summary = document.createElement('div');
       summary.className = findings.length ? 'ai-anomaly-summary has-findings' : 'ai-anomaly-summary';
-      summary.textContent = findings.length
+      summary.textContent = status!=='open' ? '共 '+findings.length+' 项' : !result.scan?.lastScannedAt ? '尚未核查，点击上方按钮开始。' : findings.length
         ? `发现 ${findings.length} 项待核对内容。系统没有自动修改任何业务数据。`
         : '✓ 本次核查未发现待处理异常';
       content.appendChild(summary);
-      for (const finding of findings.slice(0, 50)) {
+      const count=Math.max(1,Math.ceil(findings.length/30));
+      const page=panel.reviewPage=Math.min(count,panel.reviewPage||1);
+      if(count>1){
+        const pager=document.createElement('div');
+        pager.className='ai-anomaly-actions';
+        for(const [delta,name] of [[-1,'上一页'],[1,'下一页']]){
+          const b=document.createElement('button');
+          b.type='button';b.className='btn btn-outline';b.textContent=name;
+          b.disabled=page+delta<1||page+delta>count;
+          b.onclick=()=>{panel.reviewPage=page+delta;void renderAiAnomalyFindings(panel);};
+          pager.append(b);
+        }
+        pager.append('第 '+page+' / '+count+' 页');
+        content.append(pager);
+      }
+      for (const finding of findings.slice((page-1)*30,page*30)) {
         const card = document.createElement('article');
         card.className = 'ai-anomaly-item';
         card.dataset.severity = finding.severity || 'warning';
@@ -316,13 +334,14 @@ if (typeof module !== 'undefined' && module.exports) {
         evidence.className = 'ai-anomaly-evidence';
         for (const item of (finding.evidence || []).slice(0, 6)) {
           const chip = document.createElement('span');
-          chip.textContent = `${item.label}：${item.value}`;
+          const masked=String(item.value??'').replace(/\d{10,}[Xx]?/g,v=>'••••'+v.slice(-4));
+          chip.textContent = item.label+'：'+masked;
           evidence.appendChild(chip);
         }
         main.appendChild(evidence);
         const actions = document.createElement('div');
         actions.className = 'ai-anomaly-actions';
-        for (const [status, label] of [['resolved', '已处理'], ['ignored', '暂时忽略'], ['not-applicable', '规则不适用']]) {
+        for (const [status, label] of (finding.status==='open'?[['resolved', '已处理'], ['ignored', '暂时忽略'], ['not-applicable', '规则不适用']]:[['open','重新核对']])) {
           const button = document.createElement('button');
           button.type = 'button'; button.className = 'btn btn-outline'; button.textContent = label;
           button.addEventListener('click', async () => {
@@ -341,7 +360,7 @@ if (typeof module !== 'undefined' && module.exports) {
       time.textContent = `最近核查：${formatStorageTime(result.scan?.lastScannedAt)}`;
       content.appendChild(time);
     } catch (error) {
-      content.innerHTML = `<div class="ai-storage-warning">核查未完成：${cleanOnlineAiError(error)}</div>`;
+      if(ticket===panel.reviewTicket) content.textContent='核查未完成，'+cleanOnlineAiError(error);
     }
   }
 
@@ -358,6 +377,7 @@ if (typeof module !== 'undefined' && module.exports) {
         <div><h4>AI 主动核查</h4><p>核查身份证、银行卡、发放金额、承包费、合同期限、证明模板和导入文件；只提醒，不自动修改。</p></div>
         <button type="button" class="btn btn-primary" data-ai-anomaly-scan>立即重新核查</button>
       </div>
+      <label>核查状态 <select data-review-status><option value="open">待核对</option><option value="resolved">已处理</option><option value="ignored">暂时忽略</option><option value="not-applicable">规则不适用</option></select></label>
       <div data-ai-anomaly-content></div>`;
     host.appendChild(panel);
     panel.querySelector('[data-ai-anomaly-scan]').addEventListener('click', async event => {
@@ -366,7 +386,8 @@ if (typeof module !== 'undefined' && module.exports) {
       try { await renderAiAnomalyFindings(panel, { scan: true }); }
       finally { button.disabled = false; button.textContent = original; }
     });
-    renderAiAnomalyFindings(panel, { scan: true });
+    panel.querySelector('[data-review-status]').onchange=()=>{panel.reviewPage=1;void renderAiAnomalyFindings(panel);};
+    void renderAiAnomalyFindings(panel);
   }
 
   function observeAiStorageSettings() {
@@ -395,6 +416,15 @@ if (typeof module !== 'undefined' && module.exports) {
     paragraph.style.cssText = 'white-space:pre-wrap;font-size:13px;line-height:1.6;margin:0;';
     paragraph.textContent = content;
     bubble.appendChild(paragraph);
+    if (content!=='正在查询…') {
+      const copy=agentButton('复制',async()=>{
+        await navigator.clipboard.writeText(paragraph.textContent);
+        copy.textContent='已复制';
+        setTimeout(()=>{copy.textContent='复制';},1300);
+      });
+      copy.className='chat-copy';
+      bubble.append(copy);
+    }
     container.appendChild(bubble);
     trimAssistantChat(container);
     container.scrollTop = container.scrollHeight;
@@ -1132,6 +1162,7 @@ if (typeof module !== 'undefined' && module.exports) {
   function renderPendingAttachments() {
     const tray = document.querySelector('[data-ai-attachment-tray]');
     if (!tray) return;
+    updateWorkspace();
     tray.replaceChildren();
     tray.hidden = pendingAttachments.length === 0;
     for (const file of pendingAttachments) {
@@ -1162,16 +1193,20 @@ if (typeof module !== 'undefined' && module.exports) {
   async function selectAssistantFiles(selectionKind = 'file') {
     if (attachmentBusy || !api.selectAiAssistantFiles) return;
     if (!conversationId) conversationId = window.crypto?.randomUUID?.() || `conversation-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    if(document.getElementById('aiDesktopSendBtn')?.disabled)return notify('请等待当前操作完成');
     const buttons = [...document.querySelectorAll('[data-ai-attachment-kind]')];
     const button = buttons.find(item => item.dataset.aiAttachmentKind === selectionKind);
     attachmentBusy = true;
     buttons.forEach(item => { item.disabled = true; });
     button?.classList.add('is-busy');
     try {
+      const selectedId=conversationId;
       const response = await api.selectAiAssistantFiles({ conversationId, selectionKind });
+      if(selectedId!==conversationId)return;
       if (response?.canceled) return;
       const files = Array.isArray(response?.files) ? response.files : [];
       pendingAttachments = [...pendingAttachments, ...files.filter(file => !pendingAttachments.some(item => item.id === file.id))];
+      restoredFileEntries=[...new Map([...restoredFileEntries,...files].map(f=>[f.id,f])).values()];
       renderPendingAttachments();
       appendFileRecognitionCard(files);
       if (files.some(file => file.archiveState === 'archived') && typeof window.loadDatabase === 'function') await window.loadDatabase();
@@ -1187,11 +1222,165 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   }
 
+  // Keep session tabs in this window only. Never put messages or files in browser storage.
+  const sessionChats = new Map();
+  let sessionRevision=0;
+  let lastMaterialIds=[];
+  function resetAssistant(){
+    document.querySelector('dialog.proof-review')?.close();
+    sessionRevision++;
+    sessionChats.clear();
+    lastMaterialIds=[];
+    conversationId='';
+    conversation=[];
+    conversationSummary='';
+    conversationRestored=false;
+    pendingAttachments=[];
+    restoredFileEntries=[];
+    currentTask=null;
+    const panel=document.getElementById('aiCopilotDrawer');
+    if(!panel)return;
+    panel.dispatchEvent(new Event('assistant-reset'));
+    panel.querySelector('#aiDesktopInputText').value='';
+    panel.querySelector('#aiDrawerModelStatus').textContent='村居业务助手';
+    panel.querySelector('#aiDesktopChatContainer').innerHTML=assistantGreeting();
+    renderPendingAttachments();
+  }
+  function chatBusy() {
+    return attachmentBusy || document.getElementById('aiDesktopSendBtn')?.disabled;
+  }
+  function rememberTab() {
+    if (!conversationId || (!conversation.length && !pendingAttachments.length && !document.getElementById('aiDesktopInputText')?.value.trim())) return;
+    const input=document.getElementById('aiDesktopInputText');
+    const chat=document.getElementById('aiDesktopChatContainer');
+    chat.querySelector('[data-ai-memory-back]')?.click();
+    sessionChats.delete(conversationId);
+    sessionChats.set(conversationId,{conversation,conversationSummary,currentTask,restoredFileEntries,pendingAttachments,lastMaterialIds,
+      input:input.value,nodes:chat.querySelector('.ai-memory-view')?null:[...chat.childNodes]});
+    if(sessionChats.size>8) sessionChats.delete(sessionChats.keys().next().value);
+  }
+  function switchChat(id) {
+    const tab=sessionChats.get(id);
+    if (!tab || chatBusy()) return;
+    sessionChats.delete(id);
+    rememberTab();
+    conversationId=id;
+    ({conversation,conversationSummary,currentTask,restoredFileEntries,pendingAttachments,lastMaterialIds}=tab);
+    const chat=document.getElementById('aiDesktopChatContainer');
+    if(tab.nodes) chat.replaceChildren(...tab.nodes);
+    else renderRestoredConversation();
+    const input=document.getElementById('aiDesktopInputText');
+    input.value=tab.input;
+    input.dispatchEvent(new Event('input'));
+    document.getElementById('aiCopilotDrawer').classList.remove('show-history');
+    document.getElementById('aiDrawerModelStatus').textContent='已切换对话';
+    renderPendingAttachments();
+    chat.scrollTop=chat.scrollHeight;
+    input.focus();
+  }
+  function updateWorkspace(progress='') {
+    const panel=document.getElementById('aiCopilotDrawer');
+    const history=panel?.querySelector('[data-chat-history]');
+    if(!history)return;
+    const chat=document.getElementById('aiDesktopChatContainer');
+    const title=items=>items.find(m=>m.role==='user')?.content?.slice(0,40)||'新对话';
+    const current=agentButton(title(conversation),()=>{
+      panel.classList.remove('show-history');
+      chat.querySelector('[data-ai-memory-back]')?.click();
+    });
+    current.setAttribute('aria-current','true');
+    history.replaceChildren(current);
+    for(const [id,tab] of [...sessionChats].reverse()) {
+      const btn=agentButton(title(tab.conversation),()=>switchChat(id));
+      btn.title=btn.textContent;
+      history.append(btn);
+    }
+    const status=panel.querySelector('[data-chat-progress]');
+    status.textContent=progress||currentTask?.summary||(conversation.length?'已回复':'等待提问');
+    const list=panel.querySelector('[data-chat-files]');
+    list.replaceChildren();
+    const files=new Map([...restoredFileEntries,...pendingAttachments].map(file=>[file.id,file]));
+    if(!files.size) list.textContent='暂未添加材料';
+    for(const file of files.values()){
+      const button=agentButton(file.fileName||'材料',()=>{
+        if (!pendingAttachments.some(item=>item.id===file.id)){
+          pendingAttachments=[...pendingAttachments,file];
+          renderPendingAttachments();
+        }
+        document.getElementById('aiDesktopInputText').focus();
+      });
+      button.title='附在下一条提问中 · '+file.fileName;
+      list.append(button);
+    }
+    const outputs=panel.querySelector('[data-chat-outputs]');
+    outputs.replaceChildren();
+    for(const button of chat.querySelectorAll('.ai-agent-results button')){
+      if(button.dataset.reviewProof){
+        outputs.prepend(agentButton('审阅 · '+button.dataset.reviewProof,()=>button.click()));
+        continue;
+      }
+      if(!button.textContent.startsWith('下载'))continue;
+      outputs.prepend(agentButton(button.textContent,()=>button.click()));
+    }
+    if(!outputs.childElementCount)outputs.textContent='暂无可下载文件';
+    else if(chat.querySelector('.ai-agent-results details')) outputs.prepend(agentButton('查看最新草稿',()=>{
+      const preview=[...chat.querySelectorAll('.ai-agent-results details')].at(-1);
+      if(preview){preview.open=true;preview.scrollIntoView({block:'center'});}
+    }));
+  }
+
+  function setupWorkspace(panel,actions,input) {
+    if(!panel.querySelector('.assistant-history') || panel.dataset.workspaceReady)return;
+    panel.dataset.workspaceReady='true';
+    const history=agentButton('对话',()=>panel.classList.toggle('show-history'));
+    history.className='ai-records-link chat-history-toggle';
+    actions.prepend(history);
+    const tools=panel.querySelector('[data-chat-tools]');
+    tools.append(agentButton('我的记忆',openAssistantMemories),agentButton('操作记录',openAssistantOperations),
+      agentButton('添加材料',()=>selectAssistantFiles()));
+    panel.querySelector('[data-workspace-new]').onclick=startNewAssistantConversation;
+    const details=agentButton('收起详情',()=>{
+      const hidden=panel.classList.toggle('hide-inspector');
+      details.textContent=hidden?'展开详情':'收起详情';
+    });
+    details.className='ai-records-link chat-details-toggle';
+    actions.append(details);
+    const menu=panel.querySelector('[data-ai-attachment-tools]');
+    const add=agentButton('＋',()=>toggleMenu(menu.hidden));
+    add.className='assistant-add';
+    add.title='上传文件、图片或扫描材料';
+    add.setAttribute('aria-label',add.title);
+    function toggleMenu(visible){
+      menu.hidden=!visible;
+      add.setAttribute('aria-expanded',String(visible));
+    }
+    toggleMenu(false);
+    panel.addEventListener('assistant-reset',()=>toggleMenu(false));
+    new MutationObserver(()=>{if(panel.getAttribute('aria-hidden')==='true')toggleMenu(false);})
+      .observe(panel,{attributes:true,attributeFilter:['aria-hidden']});
+    input.before(add);
+    menu.addEventListener('click',()=>toggleMenu(false));
+    document.addEventListener('pointerdown',e=>{
+      if(!menu.contains(e.target)&&!add.contains(e.target))toggleMenu(false);
+      if(!history.contains(e.target)&&!e.target.closest('.assistant-history'))panel.classList.remove('show-history');
+    });
+    panel.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!menu.hidden){e.preventDefault();toggleMenu(false);add.focus();}
+    });
+    updateWorkspace();
+  }
+
   function assistantGreeting() {
-    return `<div class="chat-bubble bot"><p style="font-size:13px;line-height:1.6;margin:0;color:var(--text-primary);">您好，我是 AI 助理。我会先理解您的连续对话，再核对系统中的真实资料；查询、总结和跳转可直接完成，修改前仍会请您确认。</p><p style="font-size:11.5px;line-height:1.55;margin:8px 0 0;color:var(--text-secondary);">${(globalThis.CommunityWorkModeUi?.text("虚构示例：先问“示例居民甲和示例居民乙是什么关系”，下一句可继续问“他们今年发了多少钱”。使用时请换成档案中的真实姓名；资料不足时我会追问，不会猜测。")??"虚构示例：先问“示例居民甲和示例居民乙是什么关系”，下一句可继续问“他们今年发了多少钱”。使用时请换成档案中的真实姓名；资料不足时我会追问，不会猜测。")}</p></div>`;
+    return '<div class="assistant-welcome"><span aria-hidden="true">✦</span><strong>今天要办理什么？</strong><p>可以查台账、核对材料或起草文档。涉及修改时，我会先请您确认。</p></div>';
   }
 
   function startNewAssistantConversation() {
+    if(chatBusy())return notify('请等待当前操作完成');
+    sessionRevision++;
+    rememberTab();
+    lastMaterialIds=[];
+    document.getElementById('aiCopilotDrawer')?.classList.remove('show-history');
+    document.getElementById('aiDrawerModelStatus').textContent='新对话';
     conversation = [];
     conversationSummary = '';
     currentTask = null;
@@ -1202,6 +1391,7 @@ if (typeof module !== 'undefined' && module.exports) {
     const chat = document.getElementById('aiDesktopChatContainer');
     if (chat) chat.innerHTML = assistantGreeting();
     const input = document.getElementById('aiDesktopInputText');
+    if(input){input.value="";input.dispatchEvent(new Event("input"));}
     renderPendingAttachments();
     input?.focus();
   }
@@ -1217,13 +1407,16 @@ if (typeof module !== 'undefined' && module.exports) {
         ? compactRestoredAssistantMessage(message.content) : message.content);
     }
     if (currentTask) appendTaskProgressCard(currentTask);
+    updateWorkspace();
   }
 
   async function restoreAssistantConversation() {
     if (conversationRestored || !api.getAiAssistantConversation) return;
     conversationRestored = true;
+    const revision=sessionRevision;
     try {
       const response = await api.getAiAssistantConversation({});
+      if(revision!==sessionRevision)return;
       const saved = response?.conversation;
       conversationId = saved?.id || window.crypto?.randomUUID?.() || `conversation-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       conversation = Array.isArray(saved?.messages) ? saved.messages.slice(-MAX_CONVERSATION_MESSAGES) : [];
@@ -1231,15 +1424,18 @@ if (typeof module !== 'undefined' && module.exports) {
       currentTask = response?.task || null;
       if (api.listAiAssistantFiles) {
         const files = await api.listAiAssistantFiles({ limit: 100 }).catch(() => []);
-        restoredFileEntries = Array.isArray(files) ? files : [];
+        if(revision!==sessionRevision)return;
+        restoredFileEntries = Array.isArray(files) ? files.filter(file=>file.conversationIds?.includes(conversationId)) : [];
         if (Array.isArray(files) && files.some(file => file.archiveState === 'archived') && typeof window.loadDatabase === 'function') {
           await window.loadDatabase();
         }
         const refreshed = await api.getAiAssistantConversation({ conversationId }).catch(() => null);
+        if(revision!==sessionRevision)return;
         currentTask = refreshed?.task || null;
       }
       renderRestoredConversation();
     } catch (error) {
+      if(revision!==sessionRevision)return;
       conversationId = window.crypto?.randomUUID?.() || `conversation-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       conversationRestored = false;
       if (/局域网|主电脑/u.test(String(error?.message || ''))) window.showToast?.(error.message, 'error');
@@ -1248,9 +1444,11 @@ if (typeof module !== 'undefined' && module.exports) {
 
   async function openAssistantMemories() {
     const chat = document.getElementById('aiDesktopChatContainer');
-    if (!chat || !api.listAiAssistantMemories) return;
+    if (!chat || !api.listAiAssistantMemories || chatBusy() || chat.querySelector('.ai-memory-view')) return;
+    const nodes=[...chat.childNodes];
+    document.getElementById('aiCopilotDrawer')?.classList.remove('show-history');
     chat.innerHTML = '<div class="ai-memory-view"><div class="ai-memory-view-head"><strong>AI 长期记忆</strong><button type="button" data-ai-memory-back>返回对话</button></div><p>个人习惯只属于当前账号；单位规则供本单位成员共同使用。身份证、电话和银行卡等号码不会保存到这里。</p><div data-ai-memory-list>正在读取…</div><div class="ai-memory-help">虚构示例：“记住：以后称呼我为陈主任”<br>单位管理员也可以说：“单位规则：承包费先核对各组固定总额”</div></div>';
-    chat.querySelector('[data-ai-memory-back]')?.addEventListener('click', renderRestoredConversation);
+    chat.querySelector('[data-ai-memory-back]')?.addEventListener('click', ()=>{chat.replaceChildren(...nodes);updateWorkspace();});
     const list = chat.querySelector('[data-ai-memory-list]');
     try {
       const response = await api.listAiAssistantMemories();
@@ -1279,6 +1477,18 @@ if (typeof module !== 'undefined' && module.exports) {
             notify(error.message || '删除记忆失败', 'error');
           }
         });
+        if (api.controlAiAssistant) {
+          const pref=async kind=>{
+            await api.controlAiAssistant({action:'memory',id:memory.id,kind});
+            await openAssistantMemories();
+          };
+          const actions=document.createElement('div');
+          actions.className='ai-agent-bar';
+          actions.append(agentButton(memory.pinned?'取消置顶':'置顶',()=>pref('pin')),
+            agentButton(memory.expires?'恢复长期引用':'仅引用 30 天',()=>pref(memory.expires?'always':'month')));
+          if (memory.expires) badge.textContent+=memory.inactive?' · 已停用':' · 引用至 '+new Date(memory.expires).toLocaleDateString();
+          content.appendChild(actions);
+        }
         row.append(content, remove);
         list.appendChild(row);
       }
@@ -1310,9 +1520,15 @@ if (typeof module !== 'undefined' && module.exports) {
     confirm.textContent = highRisk ? (finalConfirmation ? '确认执行' : '继续执行') : '确认执行';
     const cancel = document.createElement('button');
     cancel.type = 'button'; cancel.className = 'ai-confirmation-cancel'; cancel.textContent = '取消';
+    if (action.toolId==='duty.roster-add' && action.rosterCount) {
+      title.textContent='请核对上方姓名、组别和目标名册';
+      hint.textContent='确认后可在 AI 操作记录中查看和撤销。';
+      confirm.textContent='确认加入 '+action.rosterCount+' 人';
+    }
     const reply = (value) => {
+      if (pendingAttachments.length) return notify('请先移除输入框中的附件');
       for (const button of actions.querySelectorAll('button')) button.disabled = true;
-      sendAiMessage(value);
+      sendAiMessage(value,action.proposalId);
     };
     confirm.addEventListener('click', () => reply(highRisk ? (finalConfirmation ? '确认执行' : '继续执行') : '确认'));
     cancel.addEventListener('click', () => reply('取消'));
@@ -1325,6 +1541,10 @@ if (typeof module !== 'undefined' && module.exports) {
 
   function runAssistantAction(action) {
     if (!action || action.type !== 'navigate') return;
+    if(action.evidenceSource?.source==='年度项目'&&action.evidenceSource.batchId){
+      window.dispatchEvent(new CustomEvent('funds-open-project',{detail:{projectId:action.evidenceSource.batchId}}));
+      return;
+    }
     if (typeof window.communityFoundationNavigate === 'function') {
       window.communityFoundationNavigate(action).catch(error => notify(error.message || '未能打开目标页面', 'error'));
       return;
@@ -1404,29 +1624,326 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   }
 
-  async function sendAiMessage(preparedContent = '') {
+  function agentButton(label, handler) {
+    const button = document.createElement('button');
+    button.className = 'ai-chip';
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try { await handler(); }
+      catch (error) { notify(error.message || '操作未完成', 'error'); }
+      finally { button.disabled = false; }
+    });
+    return button;
+  }
+
+  function agentControls(drawer, footer) {
+    if (!api.controlAiAssistant || !footer || footer.querySelector('[data-agent-bar]')) return;
+    const bar = document.createElement('div');
+    bar.className = 'ai-agent-bar';
+    bar.dataset.agentBar = 'true';
+    const mode = document.createElement('select');
+    mode.setAttribute('aria-label','AI 办理模式');
+    mode.title = '只读仅查询，标准按权限确认办理，主账号全功能可结合当前物业页面查询';
+    mode.add(new Option('只读','read'));
+    mode.add(new Option('标准','standard'));
+    mode.disabled = true;
+    const sync = async () => {
+      try {
+        const state = await api.controlAiAssistant({action:'status',conversationId});
+        if (state.owner && mode.options.length===2) mode.add(new Option('主账号全功能','full'));
+        if (!state.owner && mode.options.length>2) mode.remove(2);
+        mode.value = state.mode;
+        mode.disabled = false;
+        const daily=bar.lastElementChild;
+        daily.hidden=!state.owner;
+        daily.textContent='今日巡查';
+        if (state.mode==='full'&&state.owner) {
+          const brief=await api.controlAiAssistant({action:'briefing'}).catch(()=>null);
+          if (brief?.count && mode.value==='full') {
+            daily.textContent='待核对 '+brief.count+' 项';
+            daily.title=brief.date+' 首次巡查结果，点击刷新简报';
+          }
+        }
+      } catch { mode.disabled = true; }
+    };
+    mode.addEventListener('change', async () => {
+      mode.disabled = true;
+      try {
+        await api.controlAiAssistant({action:'mode',mode:mode.value,conversationId});
+        notify('已切换办理模式，本次应用运行期间生效');
+      } catch (error) { notify(error.message, 'error'); }
+      finally { await sync(); }
+    });
+    bar.append(mode,agentButton('能力清单',()=>sendAiMessage('能力清单')),
+      agentButton('今日巡查',()=>sendAiMessage('今日巡查')));
+    footer.prepend(bar);
+    const refresh=()=>{ if (drawer.getAttribute('aria-hidden')!=='true') void sync(); };
+    new MutationObserver(refresh).observe(drawer,{attributes:true,attributeFilter:['aria-hidden']});
+    refresh();
+  }
+
+  function watchSteps(pending,id) {
+    let closed=false,timer,status;
+    if (!api.controlAiAssistant) return ()=>{};
+    const update=async()=>{
+      try {
+        const result=await api.controlAiAssistant({action:'status',conversationId:id});
+        if (closed || !result.progress) return;
+        if (!status) {
+          const line=document.createElement('div');
+          line.className='ai-agent-bar';
+          status=document.createElement('span');
+          const stop=action=>api.controlAiAssistant({action,conversationId:id});
+          line.append(status,agentButton('暂停',()=>stop('pause')),agentButton('停止',()=>stop('cancel')));
+          pending.bubble.appendChild(line);
+        }
+        const {index,total,title}=result.progress;
+        status.textContent=result.stop?'当前步骤结束后停止':index+' / '+total+' · '+title;
+        const progress=document.querySelector('[data-chat-progress]');
+        if(progress)progress.textContent=status.textContent;
+      } catch { /* Requests made against older desktop bridges have no live status. */ }
+      finally { if (!closed) timer=setTimeout(update,650); }
+    };
+    timer=setTimeout(update,400);
+    return ()=>{closed=true;clearTimeout(timer);};
+  }
+
+
+  function relationshipReviewCard(data,id,download) {
+    const draft=data.relationshipDraft;
+    let fields={title:draft.title,recipient:'',body:draft.detailed,purpose:'',unit:draft.unit,date:draft.date};
+    const box=document.createElement('section');
+    box.className='proof-card';
+    const name=document.createElement('strong');
+    const excerpt=document.createElement('p');
+    const badge=document.createElement('small');
+    badge.textContent='待审阅 · 尚未导出';
+    const review=agentButton('审阅并修改',open);
+    review.dataset.reviewProof=draft.title;
+    let exported=null;
+    function refresh(){
+      name.textContent=fields.title || draft.title;
+      excerpt.textContent=fields.body;
+      badge.textContent=JSON.stringify(fields)===exported?'已生成 Word · 待签章':'待审阅 · 尚未导出';
+    }
+    refresh();
+    box.append(name,badge,excerpt,review);
+    return box;
+
+    function open(){
+      if(id!==conversationId||document.querySelector('dialog.proof-review'))return;
+      const dialog=document.createElement('dialog');
+      dialog.className='proof-review';
+      dialog.setAttribute('aria-labelledby','proof-review-heading');
+      dialog.innerHTML=`<header><div><h2 id="proof-review-heading">审阅关系证明</h2>
+        <span>核对姓名、关系和落款。导出不会自动签章或登记开具记录。</span></div>
+        <button type="button" aria-label="关闭审阅" data-close>×</button></header>
+        <div class="proof-scroll">
+          <form>
+            <label>证明标题<input name="title" required maxlength="20"></label>
+            <label>抬头（选填）<input name="recipient" placeholder="接收单位全称" maxlength="30"></label>
+            <fieldset><legend>正文措辞</legend>
+              <label><input type="radio" name="wording" value="detailed">列明档案依据</label>
+              <label><input type="radio" name="wording" value="concise">简明版</label>
+            </fieldset>
+            <small>姓名和关系取自档案。如有出入，请返回对话重新核对。</small>
+            <label>用途说明（选填）<input name="purpose" maxlength="100" placeholder="例如，本证明仅用于办理入学手续。"></label>
+            <label>落款单位<input name="unit" required maxlength="30" placeholder="请填写单位全称"></label>
+            <label>落款日期<input name="date" required type="date"></label>
+          </form>
+          <section class="proof-sheet" tabindex="-1" aria-label="证明正文预览"></section>
+        </div>
+        <footer><span role="status"></span><div>
+          <button type="button" data-jump>看预览</button>
+          <button type="button" data-back>暂不导出</button>
+          <button type="button" data-next>确认内容</button>
+        </div></footer>`;
+      const form=dialog.querySelector('form');
+      const sheet=dialog.querySelector('.proof-sheet');
+      const status=dialog.querySelector('[role=status]');
+      const back=dialog.querySelector('[data-back]');
+      const next=dialog.querySelector('[data-next]');
+      let approval=null;
+      const revision=sessionRevision;
+      const active=()=>revision===sessionRevision && id===conversationId && dialog.open;
+      function paint(lines){
+        sheet.replaceChildren();
+        for(const [role,line] of lines){
+          if(!line)continue;
+          const el=document.createElement(role==='title'?'h3':'p');
+          el.dataset.role=role;
+          el.textContent=line;
+          sheet.append(el);
+        }
+      }
+      function edit(){
+        approval=null;
+        form.hidden=false;
+        dialog.classList.remove('confirmed');
+        const values=new FormData(form);
+        for(const key of ['title','recipient','purpose','unit','date']) fields[key]=String(values.get(key)||'').trim();
+        fields.body=values.get('wording')==='concise'?draft.concise:draft.detailed;
+        const [year,month,day]=fields.date.split('-');
+        const recipient=fields.recipient.replace(/[：:]+$/u,'');
+        paint([['title',fields.title || '请填写证明标题'],['addressee',recipient?recipient+'：':''],
+          ['body',fields.body],['body',fields.purpose],['closing',draft.closing],
+          ['signature',fields.unit||'请填写落款单位'],['date',year?year+'年'+Number(month)+'月'+Number(day)+'日':'请填写落款日期']]);
+        status.textContent='第 1 步 · 核对内容';
+        back.textContent='暂不导出';
+        next.textContent='确认内容';
+      }
+      for(const key of ['title','recipient','purpose','unit','date'])form.elements[key].value=fields[key];
+      form.elements.wording.value=fields.body===draft.concise?'concise':'detailed';
+      form.oninput=edit;
+      form.onsubmit=e=>e.preventDefault();
+      dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+      dialog.oncancel=e=>{if(next.disabled)e.preventDefault();};
+      dialog.onkeydown=e=>e.stopPropagation();
+      dialog.onclose=()=>{dialog.remove();refresh();};
+      dialog.querySelector('[data-jump]').onclick=()=>{
+        sheet.scrollIntoView({block:'start'});
+        sheet.focus({preventScroll:true});
+      };
+      back.onclick=()=>{if(approval)edit();else dialog.close();};
+      next.onclick=async event=>{
+        if(event.detail>1)return;
+        if(!approval&&!form.reportValidity())return;
+        const snapshot={...fields};
+        next.disabled=back.disabled=true;
+        dialog.querySelector('[data-close]').disabled=true;
+        form.inert=true;
+        try{
+          if(!approval){
+            const result=await api.controlAiAssistant({action:'confirm-relationship',conversationId:id,id:data.reportId,fields:snapshot});
+            if(!active())return;
+            approval=result.token;
+            paint(result.paragraphs);
+            form.hidden=true;
+            dialog.classList.add('confirmed');
+            dialog.querySelector('.proof-scroll').scrollTop=0;
+            status.textContent='第 2 步 · 内容已确认，尚未导出';
+            back.textContent='返回修改';
+            next.textContent='导出 Word';
+          } else {
+            await download('docx',{token:approval,fields:snapshot},active);
+            if(!active())return;
+            exported=JSON.stringify(snapshot);
+            updateWorkspace('证明已生成 · 待签章');
+            review.textContent='重新审阅';
+            dialog.close();
+          }
+        }catch(error){
+          edit();
+          status.textContent=error.message||'核对失败，请重新查询';
+        }finally{
+          form.inert=false;
+          next.disabled=back.disabled=false;
+          dialog.querySelector('[data-close]').disabled=false;
+        }
+      };
+      edit();
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+  }
+
+  function appendAgentResults(response,id) {
+    const data=response.data || {};
+    const card=document.createElement('div');
+    card.className='ai-agent-bar ai-agent-results';
+    if (data.scope) {
+      const source=document.createElement('small');
+      source.textContent=[data.scope.source,data.scope.period,data.scope.building?data.scope.building+'栋':''].filter(Boolean).join(' · ');
+      card.appendChild(source);
+    }
+    for (const draft of data.drafts || []) {
+      card.appendChild(agentButton('填写 · '+draft.name,()=>{
+        const input=document.getElementById('aiDesktopInputText');
+        if (!input || (input.value.trim()&&!window.confirm('替换当前未发送的问题？'))) return;
+        input.value=draft.command;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        input.focus();
+        const index=input.value.indexOf('类型=')+3;
+        input.setSelectionRange(index,index);
+      }));
+    }
+    if (data.reportId && api.controlAiAssistant) {
+      const download=async (format,options={},active=()=>true)=>{
+        const file=await api.controlAiAssistant({action:'export',id:data.reportId,conversationId:id,format,...options});
+        if(!active())return;
+        const link=document.createElement('a');
+        const url=URL.createObjectURL(new Blob([file.bytes]));
+        link.href=url;
+        link.download=file.filename;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      };
+      if(data.relationshipDraft) card.appendChild(relationshipReviewCard(data,id,download));
+      else card.appendChild(agentButton('下载 Excel',()=>download('xlsx')));
+      if (data.propertyReport?.draft) {
+        const preview=document.createElement('details');
+        const title=document.createElement('summary');
+        title.textContent='核对缴费提醒草稿';
+        const body=document.createElement('p');
+        body.textContent=data.propertyReport.draft;
+        preview.append(title,body,agentButton('下载 Word 草稿',()=>download('docx')));
+        card.appendChild(preview);
+      }
+    }
+    if (response.task?.clarification?.field==='paused') card.appendChild(agentButton('继续任务',()=>sendAiMessage('继续任务')));
+    if (response.task?.status==='failed'&&!response.task.pendingAction) card.appendChild(agentButton('重试失败步骤',()=>sendAiMessage('重试失败步骤')));
+    if (response.task?.status==='waiting-input') card.appendChild(agentButton('取消任务',()=>sendAiMessage('取消任务')));
+    if (card.childElementCount) {
+      const chat=document.getElementById('aiDesktopChatContainer');
+      chat.appendChild(card);
+      chat.scrollTop=chat.scrollHeight;
+    }
+  }
+
+  function propertyPageScope() {
+    if (!location.hash.startsWith('#/property-management')) return null;
+    const bar=document.querySelector('.property-scope-bar');
+    const site=bar?.querySelector('select')?.selectedOptions[0];
+    return site?{siteId:site.value,year:bar.querySelector('input[type=number]')?.value}:null;
+  }
+
+  async function sendAiMessage(preparedContent = '', proposalId = '') {
     const input = document.getElementById('aiDesktopInputText');
     const button = document.getElementById('aiDesktopSendBtn');
     // A DOM click handler receives PointerEvent as its first argument. Only
     // confirmation cards intentionally pass a text command; all other entry
     // points must read the value currently shown in the input box.
     const command = typeof preparedContent === 'string' ? preparedContent : '';
-    const content = String(command || input.value || '').trim();
-    if (!content || button.disabled) return;
+    const content = String(command || input.value || '').trim() || (pendingAttachments.length?'请识别并检查这些材料':'');
+    if (!content || button.disabled || attachmentBusy) return;
+    if(command && pendingAttachments.length)return notify('请先发送或移除输入框中的附件，再使用快捷操作');
+    document.querySelector('[data-ai-memory-back]')?.click();
+    currentTask=null;
     if (!conversationId) conversationId = window.crypto?.randomUUID?.() || `conversation-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    if (!command) input.value = '';
+    if (!command) {input.value = '';input.dispatchEvent(new Event('input'));}
     appendChatBubble('user', content);
     conversation.push({ role: 'user', content });
     if (conversation.length > MAX_CONVERSATION_MESSAGES) conversation = conversation.slice(-MAX_CONVERSATION_MESSAGES);
     button.disabled = true;
     const pending = appendPendingChatBubble();
+    updateWorkspace('正在办理…');
+    const requestConversation=conversationId;
+    const reuseMaterials=!command && !pendingAttachments.length &&
+      /(?:这份|这张|这些|刚才的|上面的|刚上传的)(?:材料|图片|表格|文件|合同|附件|文档)/.test(content);
+    const attachmentIds=reuseMaterials?lastMaterialIds:pendingAttachments.map(file=>file.id);
+    const stopWatching=watchSteps(pending,requestConversation);
     try {
       const response = api.converseWithAiAssistant
-        ? await api.converseWithAiAssistant({ conversationId, conversationSummary, messages: conversation, attachmentIds: pendingAttachments.map(file => file.id) })
+        ? await api.converseWithAiAssistant({ conversationId, conversationSummary, pageContext:propertyPageScope(), messages: conversation, attachmentIds, ...(proposalId ? {proposalId} : {}) })
         : await api.chatWithAi(conversation);
       pending.stop();
       pending.bubble.remove();
+      if (conversationId!==requestConversation) return;
+      if(attachmentIds.length && response.data?.fileEntries)lastMaterialIds=attachmentIds;
       appendChatBubble('bot', response.content);
+      currentTask=response.task || null;
       const assistantTask = response.task || {};
       const assistantRouting = response.routing || assistantTask.routing || {};
       window.communityAiTokenStatus?.record({
@@ -1436,29 +1953,47 @@ if (typeof module !== 'undefined' && module.exports) {
         remainingTokens: assistantTask.quotaSnapshot?.remainingTokens ?? assistantRouting.remainingTokens,
       });
       appendQueryEvidenceCard(response.data?.queryEvidence);
+      const draft=response.data?.fundsDraft;
+      if(draft?.projectId){
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='ai-query-evidence-source';
+        button.textContent='预览发放草稿';
+        button.addEventListener('click',()=>{
+          window.dispatchEvent(new CustomEvent('funds-open-project',{detail:{projectId:draft.projectId,draft}}));
+        });
+        document.getElementById('aiDesktopChatContainer')?.appendChild(button);
+      }
       appendTaskProgressCard(response.task);
+      appendAgentResults(response,requestConversation);
       if (response.data?.fileEntry?.id) {
         replacePendingAttachment(response.data.fileEntry);
         refreshFileRecognitionRows(response.data.fileEntry);
       }
       if (response.data?.documentCategoryChanged === true && typeof window.loadDatabase === 'function') {
         await window.loadDatabase();
+        if(requestConversation!==conversationId)return;
       }
       conversation.push({ role: 'assistant', content: response.content });
       if (conversation.length > MAX_CONVERSATION_MESSAGES) conversation = conversation.slice(-MAX_CONVERSATION_MESSAGES);
       if (api.saveAiAssistantConversation) {
         api.saveAiAssistantConversation({ conversationId, summary: conversationSummary, messages: conversation })
-          .then(saved => { conversationSummary = String(saved?.conversation?.summary || conversationSummary); })
+          .then(saved => { if(requestConversation!==conversationId)return; conversationSummary = String(saved?.conversation?.summary || conversationSummary); })
           .catch((error) => {
             console.error('AI 会话保存失败', error);
             notify('会话保存失败，请重试', 'error');
           });
       }
+      if (!response.needsConfirmation || response.action?.type==='confirm') {
+        document.querySelectorAll('#aiDesktopChatContainer .ai-confirmation-card button').forEach(button=>{button.disabled=true;});
+      }
       appendConfirmationCard(response.action);
       runAssistantAction(response.action);
       const drawerStatus = document.getElementById('aiDrawerModelStatus');
       if (drawerStatus) {
-        if (response.provider === 'system') drawerStatus.textContent = '系统数据已核对';
+        if (response.provider === 'system') drawerStatus.textContent = response.denied?'权限不足':
+          response.task?.status==='failed'?'办理失败':response.needsConfirmation?'等待核对':
+          response.data?.scope||response.data?.queryEvidence?'已核对查询范围':'本机已回复';
         else if (response.provider === 'local') drawerStatus.textContent = '本地 AI 已回复';
         else {
           const routing = response.routing || {};
@@ -1468,13 +2003,21 @@ if (typeof module !== 'undefined' && module.exports) {
       }
       pendingAttachments = [];
       renderPendingAttachments();
+      updateWorkspace(response.needsConfirmation?"等待核对":response.task?.summary||"已回复");
     } catch (error) {
       pending.stop();
+      if(requestConversation!==conversationId)return;
       const message = cleanOnlineAiError(error);
-      pending.bubble.querySelector('p').textContent = `本次未能完成查询：${message}。系统未进行任何修改，您可以稍后重试。`;
+      pending.bubble.querySelector('.ai-agent-bar')?.remove();
+      pending.bubble.querySelector('p').textContent = `本次未能完成查询：${message}。请先核对操作记录，再决定是否重试。`;
       const drawerStatus = document.getElementById('aiDrawerModelStatus');
+      updateWorkspace('未完成，请核对操作记录');
+      pending.bubble.append(agentButton('重新编辑',()=>{
+        if(!input.value.trim()){input.value=content;input.dispatchEvent(new Event('input'));input.focus();}
+      }));
       if (drawerStatus) drawerStatus.textContent = '服务暂不可用';
     } finally {
+      stopWatching();
       button.disabled = false;
     }
   }
@@ -1520,22 +2063,51 @@ if (typeof module !== 'undefined' && module.exports) {
     }
     restoreAssistantConversation();
     const input = document.getElementById('aiDesktopInputText');
-    if (input) input.placeholder = '例如：某位居民这年度共计发了多少钱？请填写档案中的真实姓名';
-    const chipDefinitions = [
-      ['📊 年度发放查询', '查询某位居民这年度共计发了多少钱？'],
-      ["👥 查询居民", "查询某位居民的居民档案"],
-      ['💰 资金发放', '打开资金发放中心'],
-    ];
+    if (input) input.placeholder = '输入问题，或添加材料…';
     const chips = drawer.querySelector('.ai-assistant-shortcuts') || drawer.querySelector('.ai-drawer-footer > div:first-child');
-    if (chips) {
+    function refreshChips(){
+      if(!chips)return;
+      const text=value=>window.CommunityWorkModeUi?.text?.(value)||value;
+      const year=new Date().getFullYear();
+      const propertyPrompt=kind=>{
+        const bar=document.querySelector('.property-scope-bar');
+        const site=bar?.querySelector('select')?.selectedOptions[0]?.textContent;
+        const selected=bar?.querySelector('input[type=number]')?.value;
+        return (selected||year)+'年'+(site||'请填写小区全名')+kind;
+      };
+      const chipDefinitions=[
+        ['年度发放查询',()=>text('查询某位居民这年度共计发了多少钱？')],
+        [text('查询居民'),()=>text('查询某位居民的居民档案')],
+        ['资金发放',()=> '打开资金发放中心'],
+      ];
+      if(location.hash.startsWith('#/meetings'))chipDefinitions.unshift(['提取会议待办',()=> '从今天的会议记录提取待办']);
+      if(location.hash.startsWith('#/property-management'))chipDefinitions.unshift(
+        ['欠费名单与通知',()=>propertyPrompt('物业费欠缴按楼栋分组，导出表格并起草催缴通知')],
+        ['待出账',()=>propertyPrompt('待出账房屋有多少套？')],
+        ['物业收支',()=>propertyPrompt('物业财务收入和支出是多少？')],
+        ['物业费欠缴',()=>propertyPrompt('物业费应缴、实缴和欠缴是多少？')]);
+      if(location.hash.startsWith('#/finance'))chipDefinitions.unshift(
+        ['年度收支',()=>year+'年'+(window.CommunityWorkModeUi?.mode==='village'?'村委会':'居委会')+'财务收入和支出是多少？']);
       chips.replaceChildren(...chipDefinitions.map(([label, prompt]) => {
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'ai-chip'; button.textContent = label;
-        button.addEventListener('click', () => { if (input) { input.value = prompt; input.focus(); } });
+        button.addEventListener('click', () => {
+          if(!input)return;
+          if(input.value.trim()&&!window.confirm('替换当前未发送的问题？'))return;
+          input.value=prompt();
+          input.dispatchEvent(new Event('input',{bubbles:true}));
+          input.focus();
+        });
         return button;
       }));
     }
+    refreshChips();
+    if(!drawer.dataset.chipWatcher){
+      drawer.dataset.chipWatcher='true';
+      new MutationObserver(refreshChips).observe(drawer,{attributes:true,attributeFilter:['aria-hidden']});
+    }
     const footer = drawer.querySelector('.ai-drawer-footer');
+    agentControls(drawer,footer);
     const inputRow = document.getElementById('aiDesktopInputText')?.parentElement;
     if (footer && inputRow && !footer.querySelector('[data-ai-attachment-tools]')) {
       const tools = document.createElement('div');
@@ -1562,12 +2134,14 @@ if (typeof module !== 'undefined' && module.exports) {
       input.dataset.aiAutoGrowBound = 'true';
       const resizeInput = () => {
         input.style.height = 'auto';
-        input.style.height = `${Math.min(input.scrollHeight, 92)}px`;
+        input.style.height = Math.min(input.scrollHeight+2,92)+'px';
+        input.style.overflowY=input.scrollHeight>input.clientHeight?'auto':'hidden';
       };
       input.addEventListener('input', resizeInput);
       resizeInput();
     }
-    if (!window.communityFoundationFloating) installDrawerDrag(drawer);
+    if (window.communityFoundationFloating) setupWorkspace(drawer,headerActions,input);
+    else installDrawerDrag(drawer);
   }
 
   function configureSafeDrawerToggle(toggle, drawer) {
@@ -1644,6 +2218,7 @@ if (typeof module !== 'undefined' && module.exports) {
     if (operation.type === 'resident_group_update') return `${operation.object?.name || '居民'}：居民组 ${operation.before?.group || '未填写'} → ${operation.after?.group || '未填写'}`;
     if (operation.type === 'land_parcel_create') return `登记地块：${operation.after?.record?.parcel_name || operation.object?.name || '未命名地块'}`;
     if (operation.type === 'visit_record_create') return `新增民情记录：${operation.after?.record?.content || operation.object?.name || '未填写内容'}`;
+    if (operation.type === 'duty_roster_add') return '加入名册 · '+operation.object?.name;
     if (operation.type === 'duty_schedule_add') return `新增值班安排：${operation.object?.name || '未填写人员'} · ${operation.after?.date || '未填写日期'}`;
     if (operation.type === 'work_item_create') return `新建工作：${operation.object?.name || operation.after?.record?.name || '未命名工作'}`;
     if (operation.type === 'work_item_status_update') return `工作状态：${operation.object?.name || '未命名工作'} ${operation.before?.status || '未填写'} → ${operation.after?.status || '未填写'}`;
@@ -1786,7 +2361,12 @@ if (typeof module !== 'undefined' && module.exports) {
       reference?.insertAdjacentElement('afterend', button) || menu.appendChild(button);
     }
     const section = document.createElement('section'); section.className = 'tab-content hidden'; section.id = 'tab-ai-assistant-records';
-    section.innerHTML = "<div class=\"ai-operation-center\"><header class=\"ai-operation-header\"><div class=\"ai-operation-brand\"><span class=\"ai-operation-brand-icon\" aria-hidden=\"true\">✦</span><div><span class=\"ai-operation-eyebrow\">智能与系统 · 操作留痕</span><h2>AI 助理记录</h2><p>查看 AI 实际完成的业务操作，核对变更并恢复可撤销项目。</p></div></div><button type=\"button\" class=\"btn btn-primary\" data-ai-assistant-operation-refresh>刷新记录</button></header><section class=\"ai-operation-overview\" aria-label=\"当前筛选的操作摘要\"><div class=\"ai-operation-metric is-blue\"><span>当前筛选</span><strong data-operation-count=\"total\">—</strong><small>最近 100 条实际操作</small></div><div class=\"ai-operation-metric is-green\"><span>可撤销</span><strong data-operation-count=\"recoverable\">—</strong><small>已完成且保留恢复快照</small></div><div class=\"ai-operation-metric is-amber\"><span>已撤销</span><strong data-operation-count=\"undone\">—</strong><small>本次筛选中的已恢复记录</small></div></section><div class=\"ai-operation-filter-card\"><div class=\"ai-operation-filter-caption\"><strong>筛选操作记录</strong><button type=\"button\" class=\"btn btn-text\" data-ai-assistant-operation-clear>清除筛选</button></div><div class=\"ai-operation-filters\"><input type=\"search\" placeholder=\"搜索对象名称或操作内容\" aria-label=\"搜索操作记录\" data-ai-assistant-operation-keyword><select aria-label=\"业务模块\" data-ai-assistant-operation-module><option value=\"\">全部模块</option><option value=\"电子档案柜\">电子档案柜</option><option value=\"证明管理\">证明管理</option><option value=\"居民一户一档\">居民一户一档</option><option value=\"土地承包确权\">土地承包确权</option><option value=\"民情记录\">民情记录</option><option value=\"村里值班\">村里值班</option><option value=\"工作管理\">工作管理</option><option value=\"党员管理\">党员管理</option><option value=\"证明开具\">证明开具</option><option value=\"资金发放中心\">资金发放中心</option><option value=\"财务收支\">财务收支</option><option value=\"系统设置\">系统设置</option><option value=\"系统备份\">系统备份</option><option value=\"账号权限\">账号权限</option></select><select aria-label=\"操作类型\" data-ai-assistant-operation-type><option value=\"\">全部操作</option><option value=\"document_category_assign\">档案归类</option><option value=\"document_category_create_and_archive\">创建分类并归档</option><option value=\"certificate_template_draft_create\">建立模板草稿</option><option value=\"certificate_template_update\">更新模板版本</option><option value=\"certificate_template_reuse\">复用现有模板</option><option value=\"resident_phone_update\">修改手机号</option><option value=\"resident_address_update\">修改住址</option><option value=\"resident_group_update\">调整居民组</option><option value=\"land_parcel_create\">登记地块</option><option value=\"visit_record_create\">新增民情记录</option><option value=\"duty_schedule_add\">新增值班安排</option><option value=\"work_item_create\">新建工作</option><option value=\"work_item_status_update\">调整工作状态</option><option value=\"work_item_soft_delete\">删除工作</option><option value=\"work_items_soft_delete_batch\">批量删除工作</option><option value=\"database_backup_restore\">恢复系统备份</option><option value=\"unit_member_disable\">停用成员登录</option><option value=\"certificate_record_delete\">删除证明记录</option><option value=\"document_draft_archive\">归档公文</option><option value=\"party_member_stage_update\">调整党员阶段</option><option value=\"resource_contract_create\">新建合同</option><option value=\"contract_receipt_create\">登记承包人到账</option><option value=\"finance_record_create\">登记财务收支</option><option value=\"finance_record_update\">修改财务收支</option><option value=\"finance_records_clear\">清空财务收支台账</option><option value=\"settings_village_name_update\">修改村居名称</option><option value=\"undo\">撤销操作</option></select><input type=\"date\" aria-label=\"按日期筛选\" data-ai-assistant-operation-date><select aria-label=\"记录状态\" data-ai-assistant-operation-status><option value=\"\">全部状态</option><option value=\"completed\">已完成</option><option value=\"undone\">已撤销</option><option value=\"cancelled\">已取消</option><option value=\"failed\">未执行</option></select></div></div><div class=\"ai-operation-list-heading\"><h3>操作记录</h3><span data-operation-result-count>正在读取…</span></div><div class=\"ai-operation-list\" data-ai-assistant-operation-list></div></div>";
+    section.innerHTML = "<div class=\"ai-operation-center\"><header class=\"ai-operation-header\"><div class=\"ai-operation-brand\"><span class=\"ai-operation-brand-icon\" aria-hidden=\"true\">✦</span><div><span class=\"ai-operation-eyebrow\">智能与系统 · 操作留痕</span><h2>AI 助理记录</h2><p>查看 AI 实际完成的业务操作，核对变更并恢复可撤销项目。</p></div></div><button type=\"button\" class=\"btn btn-primary\" data-ai-assistant-operation-refresh>刷新记录</button></header><section class=\"ai-operation-overview\" aria-label=\"当前筛选的操作摘要\"><div class=\"ai-operation-metric is-blue\"><span>当前筛选</span><strong data-operation-count=\"total\">—</strong><small>最近 100 条实际操作</small></div><div class=\"ai-operation-metric is-green\"><span>可撤销</span><strong data-operation-count=\"recoverable\">—</strong><small>已完成且保留恢复快照</small></div><div class=\"ai-operation-metric is-amber\"><span>已撤销</span><strong data-operation-count=\"undone\">—</strong><small>本次筛选中的已恢复记录</small></div></section><div class=\"ai-operation-filter-card\"><div class=\"ai-operation-filter-caption\"><strong>筛选操作记录</strong><button type=\"button\" class=\"btn btn-text\" data-ai-assistant-operation-clear>清除筛选</button></div><div class=\"ai-operation-filters\"><input type=\"search\" placeholder=\"搜索对象名称或操作内容\" aria-label=\"搜索操作记录\" data-ai-assistant-operation-keyword><select aria-label=\"业务模块\" data-ai-assistant-operation-module><option value=\"\">全部模块</option><option value=\"电子档案柜\">电子档案柜</option><option value=\"证明管理\">证明管理</option><option value=\"居民一户一档\">居民一户一档</option><option value=\"土地承包确权\">土地承包确权</option><option value=\"民情记录\">民情记录</option><option value=\"村里值班\">村里值班</option><option value=\"工作管理\">工作管理</option><option value=\"党员管理\">党员管理</option><option value=\"证明开具\">证明开具</option><option value=\"资金发放中心\">资金发放中心</option><option value=\"财务收支\">财务收支</option><option value=\"系统设置\">系统设置</option><option value=\"系统备份\">系统备份</option><option value=\"账号权限\">账号权限</option></select><select aria-label=\"操作类型\" data-ai-assistant-operation-type><option value=\"\">全部操作</option><option value=\"document_category_assign\">档案归类</option><option value=\"document_category_create_and_archive\">创建分类并归档</option><option value=\"certificate_template_draft_create\">建立模板草稿</option><option value=\"certificate_template_update\">更新模板版本</option><option value=\"certificate_template_reuse\">复用现有模板</option><option value=\"resident_phone_update\">修改手机号</option><option value=\"resident_address_update\">修改住址</option><option value=\"resident_group_update\">调整居民组</option><option value=\"land_parcel_create\">登记地块</option><option value=\"visit_record_create\">新增民情记录</option><option value=\"duty_roster_add\">加入人员名册</option><option value=\"duty_schedule_add\">新增值班安排</option><option value=\"work_item_create\">新建工作</option><option value=\"work_item_status_update\">调整工作状态</option><option value=\"work_item_soft_delete\">删除工作</option><option value=\"work_items_soft_delete_batch\">批量删除工作</option><option value=\"database_backup_restore\">恢复系统备份</option><option value=\"unit_member_disable\">停用成员登录</option><option value=\"certificate_record_delete\">删除证明记录</option><option value=\"document_draft_archive\">归档公文</option><option value=\"party_member_stage_update\">调整党员阶段</option><option value=\"resource_contract_create\">新建合同</option><option value=\"contract_receipt_create\">登记承包人到账</option><option value=\"finance_record_create\">登记财务收支</option><option value=\"finance_record_update\">修改财务收支</option><option value=\"finance_records_clear\">清空财务收支台账</option><option value=\"settings_village_name_update\">修改村居名称</option><option value=\"undo\">撤销操作</option></select><input type=\"date\" aria-label=\"按日期筛选\" data-ai-assistant-operation-date><select aria-label=\"记录状态\" data-ai-assistant-operation-status><option value=\"\">全部状态</option><option value=\"completed\">已完成</option><option value=\"undone\">已撤销</option><option value=\"cancelled\">已取消</option><option value=\"failed\">未执行</option></select></div></div><div class=\"ai-operation-list-heading\"><h3>操作记录</h3><span data-operation-result-count>正在读取…</span></div><div class=\"ai-operation-list\" data-ai-assistant-operation-list></div></div>";
+    for(const option of section.querySelectorAll('.ai-operation-filters option')){
+      const value=option.value;
+      option.textContent=window.CommunityWorkModeUi?.text?.(option.textContent)||option.textContent;
+      option.value=value;
+    }
     section.querySelector('[data-ai-assistant-operation-refresh]')?.addEventListener('click', renderAssistantOperations);
     section.querySelector('[data-ai-assistant-operation-clear]')?.addEventListener('click',()=>{for(const node of section.querySelectorAll('.ai-operation-filters input,.ai-operation-filters select'))node.value='';void renderAssistantOperations();});
     for (const control of section.querySelectorAll('[data-ai-assistant-operation-keyword], [data-ai-assistant-operation-module], [data-ai-assistant-operation-type], [data-ai-assistant-operation-date], [data-ai-assistant-operation-status]')) {
@@ -1863,7 +2443,7 @@ if (typeof module !== 'undefined' && module.exports) {
     }
   }
 
-  window.CommunityAiUi = { mountAssistant: async () => { await initialize({ assistantOnly: true }); observeAiStorageSettings(); },
+  window.CommunityAiUi = { resetAssistant, restoreAssistantConversation, mountAssistant: async () => { await initialize({ assistantOnly: true }); observeAiStorageSettings(); },
     mountOperations: async container => { injectAssistantOperationsDestination(container); await renderAssistantOperations(); } };
   if (!window.communityFoundation) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize);

@@ -21,13 +21,13 @@ function createReadOnlyToolRegistry() {
     readTool({
       id: 'funds.pending-summary', name: '查询待发资金', category: '资金发放',
       description: "按年度、人员、居民组或类别统计尚未发放的资金。", permission: { module: 'finance', action: 'view' },
-      sourceCollections: ['disbursementBatches', 'contractFeeBatches'],
+      sourceCollections: ['disbursementBatches', 'contractFeeBatches', 'fundsWorkbookProjects'],
       handle: ({ service, database, message }) => service.answerPendingFundingQuestion(database, message),
     }),
     readTool({
       id: 'funds.paid-summary', name: '查询已发资金', category: '资金发放',
       description: "按年度、人员、居民组或类别统计已发放资金。", permission: { module: 'finance', action: 'view' },
-      sourceCollections: ['disbursementBatches', 'contractFeeBatches'],
+      sourceCollections: ['disbursementBatches', 'contractFeeBatches', 'fundsWorkbookProjects'],
       handle: ({ service, database, message }) => service.answerDirectQuestion(database, message),
     }),
     readTool({
@@ -60,11 +60,7 @@ function createReadOnlyToolRegistry() {
       id: 'resident.relationship-query', name: '查询家庭关系', category: '居民档案',
       description: '根据一户一档中已登记的户号和与户主关系核对两位居民关系。', permission: { module: 'personnel', action: 'view' },
       sourceCollections: ['personnel', 'households'],
-      handle: async ({ service, database, message, messages, conversation, plan }) => {
-        const localAnswer = service.answerResidentRelationshipQuestion(database, message);
-        if (!localAnswer) return null;
-        return service.explainVerifiedFacts({ messages: conversation || messages, request: message, database, plan, localAnswer });
-      },
+      handle: ({service, database, message}) => service.answerResidentRelationshipQuestion(database, message),
     }),
     readTool({
       id: 'land.total-area-query', name: '查询土地总面积', category: '土地与合同',

@@ -12,6 +12,7 @@ const WRITE_TOOL_DEFINITIONS = Object.freeze([
   ['resident_group_update', 'resident.group-update', '调整居民所属小组', "居民档案", 'R1', 'personnel', 'update', ['personnel', 'villageGroups']],
   ['land_parcel_create', 'land.parcel-create', '新增土地地块', '土地管理', 'R1', 'land', 'create', ['landParcel']],
   ['visit_record_create', 'visit.record-create', '新增民情记录', '民情记录', 'R1', 'visit', 'create', ['visitRecords']],
+  ['duty_roster_add', 'duty.roster-add', '从人员档案加入干部或公益岗名册', '村务值班', 'R1', 'work', 'create', ['personnel','dutyCadres','dutyPublicPosts']],
   ['duty_schedule_add', 'duty.schedule-add', '新增值班安排', '村务值班', 'R1', 'work', 'create', ['dutyFlexible']],
   ['work_item_create', 'work.item-create', '新增工作事项', '工作管理', 'R1', 'work', 'create', ['workItems']],
   ['work_item_status_update', 'work.item-status-update', '调整工作状态', '工作管理', 'R1', 'work', 'update', ['workItems']],

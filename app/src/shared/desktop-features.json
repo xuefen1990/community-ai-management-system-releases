@@ -70,6 +70,11 @@
       ]
     },
     {
+      "key": "property-management",
+      "route": "/property-management",
+      "files": ["src/main/property-fees.js", "src/main/property-operations.js", "src/main/property-finance.js", "src/main/property-reconciliation.js", "src/main/property-directory.js", "src/renderer/foundation/property-directory-panel.mjs", "src/renderer/foundation/property-print.mjs", "src/renderer/foundation/property-reconciliation-panel.mjs", "src/renderer/foundation/housing-workbench.mjs", "src/renderer/foundation/housing-controls.mjs", "src/renderer/foundation/property-operations-panel.mjs", "src/renderer/foundation/property-finance-panel.mjs"]
+    },
+    {
       "key": "community-housing",
       "route": "/community-housing",
       "files": ["src/main/foundation-community-records.js", "src/renderer/foundation/vendor/community350.mjs"]
@@ -115,10 +120,12 @@
         "src/renderer/js/funds-finance-ui.js",
         "src/renderer/css/funds-finance.css",
         "src/shared/funds-workbook-model.js",
+        "src/shared/funds-delivery.js",
         "src/shared/funds-workbook-reuse.js",
         "src/shared/funds-workbook-print.js",
         "src/main/funds-workbook-service.js",
         "src/main/funds-workbook-files.js",
+        "src/main/funds-material-pdf.js",
         "src/renderer/js/funds-workbook-ui.js",
         "src/renderer/js/funds-workbook-preview.js",
         "src/renderer/css/funds-workbooks.css"
@@ -132,6 +139,7 @@
         "src/main/finance-account-balance.js",
         "src/main/finance-bank-statement.js",
         "src/main/finance-excel-parser.js",
+        "src/main/finance-ledger-export.js",
         "src/shared/finance-workspace-presentation.js",
         "src/shared/funds-finance-links.js",
         "src/renderer/js/funds-finance-ui.js",
@@ -187,6 +195,7 @@
         "src/main/ai-assistant/helpers.js",
         "src/main/ai-assistant/action-proposals.js",
         "src/main/ai-assistant/payment-queries.js",
+        "src/main/ai-assistant/funds-draft.js",
         "src/main/ai-assistant/record-queries.js"
       ]
     },

@@ -7,7 +7,7 @@ module.exports=async function({js,win,directory,store,fs,path,assert}){
   const pause=window.__fwbPause,wait=async(fn,label)=>{for(let i=0;i<300;i++){if(fn())return;await pause(30)}throw Error('Template timeout '+label+' '+document.body.innerText.slice(-800));};
   const node=s=>{const n=document.querySelector(s);if(!n)throw Error('Missing '+s);return n;},click=async s=>{node(s).click();await pause(80);},check=(v,m)=>{if(!v)throw Error(m);};
   const change=(s,v)=>{const n=node(s);n.value=v;n.dispatchEvent(new Event('change',{bubbles:true}));},get=async id=>(await window.api.businessRequest({path:'/api/v3/funds-workbooks?id='+id})).data.project;
-  await window.FundsWorkbookUI.start();await wait(()=>document.querySelector('[data-fwb="catalog-copy"]'),'catalog');
+  await window.FundsWorkbookUI.start();await click('[data-fwb="nav-all"]');await wait(()=>document.querySelector('[data-fwb="catalog-copy"]'),'catalog');
   await click('[data-fwb="catalog-copy"][data-id="'+window.__fwbProjectId+'"]');await wait(()=>document.querySelector('[data-copy-form]'),'copy form');
   change('[data-copy-form] [name="category"]','straw');check(node('[data-copy-form] [name="name"]').value==='2026年秸秆还田补贴','Copy name not updated');check(node('[data-copy-form] [name="includeRoster"]').checked,'Roster not defaulted');
   await click('[data-fwb="confirm-copy"]');await wait(()=>!document.querySelector('.fwb-modal-backdrop'),'copy saved');

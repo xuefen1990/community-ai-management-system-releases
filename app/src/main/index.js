@@ -140,7 +140,10 @@ app.whenReady().then(async () => {
   const mapService = new MapService({ userDataPath: app.getPath('userData'), safeStorage, fetchImpl: (...args) => net.fetch(...args) });
   const onlineClient = new OpenAiCompatibleClient();
   const localAiRuntime = new LocalAiRuntime();
-  const aiRouter = new AiRouter({ settingsStore: aiSettingsStore, localRuntime: localAiRuntime, onlineClient, authService, confirmCredits: async estimate => { const result = await dialog.showMessageBox(mainWindow, {type:'question',title:'确认 AI 积分消耗',message:`本次操作预计消耗 ${estimate.estimatedCredits} 积分`,detail:`本次最多扣除 ${estimate.approvedMaxCredits} 积分，完成后按实际用量结算。超出上限会停止后续步骤。`,buttons:['取消','确认继续'],defaultId:0,cancelId:0}); return result.response===1; } });
+  const aiRouter = new AiRouter({ settingsStore: aiSettingsStore, localRuntime: localAiRuntime, onlineClient, authService, confirmOnline: async messages => {
+    return require('./ai-assistant/online-preview').confirmMessages(messages,
+      options => dialog.showMessageBox(mainWindow, options));
+  }, confirmCredits: async estimate => { const result = await dialog.showMessageBox(mainWindow, {type:'question',title:'确认 AI 积分消耗',message:`本次操作预计消耗 ${estimate.estimatedCredits} 积分`,detail:`本次最多扣除 ${estimate.approvedMaxCredits} 积分，完成后按实际用量结算。超出上限会停止后续步骤。`,buttons:['取消','确认继续'],defaultId:0,cancelId:0}); return result.response===1; } });
   if (standalone) lanWorkspaceService.directAiChat = async (user, messages, options) => {
     const account = (await authService.getStatus()).account;
     if (!account || String(user.mainAccountId || user.id) !== String(account.id) || user.aiAccessEnabled === false || user.mustChangePassword) throw new Error('主电脑当前账号未授权此 AI 请求');
@@ -169,11 +172,11 @@ app.whenReady().then(async () => {
     businessService: aiFileBusinessService, backupService: aiFileBackupService, contractFeeFileService, ocrService, visionService: aiVisionService });
   const aiStorageService = new AiStorageService({ databaseStore, aiFileTaskService });
   const aiAnomalyService = new AiAnomalyService({ databaseStore });
-  const aiAssistantService = new AiAssistantService({ databaseStore, aiRouter, authService, taskService: aiTaskService, aiFileTaskService });
+  const aiAssistantService = new AiAssistantService({ preferencesDirectory: app.getPath("userData"), databaseStore, aiRouter, authService, taskService: aiTaskService, aiFileTaskService });
   const getCurrentAccount = async () => (await authService.getStatus()).account;
   const documentDraftingService = new DocumentDraftingService({ databaseStore, getCurrentAccount, aiRouter });
   const writingProfileService = new WritingProfileService({ databaseStore, getCurrentAccount });
-  const documentExportService = new DocumentExportService({ documentDraftingService, dialog, BrowserWindow });
+  const documentExportService = new DocumentExportService({ documentDraftingService, ocrService, dialog, BrowserWindow });
   const certificateDocumentService = new CertificateDocumentService({ store: databaseStore, dialog, BrowserWindow,
     artifactRecorder: value => aiFileTaskService.archiveGeneratedArtifact(value) });
   const updateService = new UpdateService({
@@ -238,7 +241,9 @@ app.whenReady().then(async () => {
   // A scan writes metadata. Before login that would create an unowned local
   // database and prevent a genuinely fresh installation from registering.
   authService.getStatus().then(status => {
-    if (status.authenticated) return aiAnomalyService.scan();
+    const account=status.account;
+    if (status.authenticated && account?.id && !account.mustChangePassword && ['main_account','unit_admin'].includes(account.role)
+        && String(account.mainAccountId||account.id)===String(account.id)) return aiAnomalyService.scan();
   }).catch(error => {
     if (development) console.warn('[AI anomaly scan]', error.message);
   });

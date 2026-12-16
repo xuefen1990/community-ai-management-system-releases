@@ -23,6 +23,25 @@ test('local AI also requires a signed-in community account', async () => {
   await assert.rejects(() => router.chat({ messages: [{ role: 'user', content: '你好' }] }), /请先登录村居账号/u);
 });
 
+test('explicit local mode reports setup problems before attempting either model', async () => {
+  const settings = { mode: 'local', localModelPath: '' };
+  const status = { running: false, loading: false };
+  const router = new AiRouter({
+    settingsStore: { readRaw: async () => settings },
+    localRuntime: { getStatus: () => status, chat: async () => ({ content: '本机回复' }) },
+    onlineClient: { chat: async () => assert.fail('Explicit local mode must not call the provider') },
+  });
+  const input = { messages: [{ role: 'user', content: '测试' }] };
+  await assert.rejects(router.estimate(input), /还没有选择 GGUF 模型.*系统设置 → 智能助理/u);
+  settings.localModelPath = '/fixture/model.gguf';
+  await assert.rejects(router.chat(input), /本机 AI 模型尚未启动/u);
+  status.loading = true;
+  await assert.rejects(router.estimate(input), /正在加载/u);
+  status.running = true;
+  assert.equal((await router.estimate(input)).provider, 'local');
+  assert.equal((await router.chat(input)).content, '本机回复');
+});
+
 test('auto mode falls back to configured online AI when local is stopped', async () => {
   const router = new AiRouter({
     settingsStore: {
@@ -122,7 +141,7 @@ test('普通在线问答估算不会因任务被归为深度而自动打断', as
 test('AI text integrity rejects replacement characters in local and online output without deleting ordinary question marks',async()=>{
   for(const mode of ['local','online']){
     let content='兹证明：信息属实，是否用于申请？';
-    const router=new AiRouter({settingsStore:{readRaw:async()=>({mode}),getOnlineCredentials:async()=>({apiKey:'test-only'})},localRuntime:{chat:async()=>({content})},onlineClient:{chat:async()=>({content})}});
+    const router=new AiRouter({settingsStore:{readRaw:async()=>({mode}),getOnlineCredentials:async()=>({apiKey:'test-only'})},localRuntime:{getStatus:()=>({running:true}),chat:async()=>({content})},onlineClient:{chat:async()=>({content})}});
     assert.equal((await router.chat({messages:[{role:'user',content:'脱敏证明测试'}]})).content,content);
     content='兹证明：居\uFFFD民信息属实';
     await assert.rejects(router.chat({messages:[{role:'user',content:'脱敏证明测试'}]}),/损坏字符.*重新生成/u);
@@ -200,4 +219,34 @@ test('writing estimate and dispatch have the same mode and output budget', async
   assert.equal(estimate.taskTier, dispatch.taskTier);
   assert.equal(estimate.maxTokens, dispatch.maxTokens);
   assert.equal(dispatch.maxTokens, 4096);
+});
+
+test('local mode blocks forced online calls and LAN fallback even with online credentials',async()=>{
+  let sent=0;
+  const router=new AiRouter({settingsStore:{readRaw:async()=>({mode:'local'})},
+    authService:{mode:'standalone',hostClient:{config:async()=>true,chat:async()=>sent++}},
+    localRuntime:{getStatus:()=>({running:true}),chat:async()=>({content:'本机'})},
+    onlineClient:{chat:async()=>sent++}});
+  await assert.rejects(router.onlineChat([]),/纯本机/);
+  assert.equal((await router.chat({messages:[]})).content,'本机');
+  assert.equal(sent,0);
+});
+
+test('在线识别先显示脱敏文本，取消后不发送附件',async()=>{
+  let shown=0;
+  const router=new AiRouter({settingsStore:{readRaw:async()=>({mode:'online'})},
+    confirmOnline:async messages=>{shown++;assert.equal(messages[0].content[0].text,'[手机号已脱敏]');return false;},
+    onlineClient:{chat:async()=>assert.fail('不应发送附件')}});
+  await assert.rejects(router.onlineChat([{role:'user',content:[{type:'text',text:'13900000000'},{type:'image_url',image_url:{url:'data:...'}}]}]),/已取消/);
+  assert.equal(shown,1);
+});
+
+test('raw archive payloads cannot reach confirmation or a model even with multipart messages',async()=>{
+  let calls=0;
+  const router=new AiRouter({settingsStore:{readRaw:async()=>({mode:'online'})},
+    confirmOnline:async()=>{calls++;return true;},onlineClient:{chat:async()=>{calls++;}}});
+  for(const content of ['已核对本机资料：\n{"personnel":[{}]}',[{type:'text',text:'{"household_id":"1"}'}]]){
+    await assert.rejects(router.onlineChat([{role:'user',content}]),/阻止发送原始档案/);
+  }
+  assert.equal(calls,0);
 });

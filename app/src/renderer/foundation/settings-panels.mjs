@@ -68,6 +68,7 @@ export function installCommunitySettings() {
         if (!await dialogs.confirm(`切换为${workModes[mode].label}？本工作区界面与新开证明将使用对应称呼，手机在下一次同步后生效。`, '切换工作模式')) return;
         await saveWorkMode(mode);
         for (const row of rows.value) {
+          if (row.key === 'property-management') row.visible = mode === 'community';
           if (row.key === 'land' || row.key === 'community-housing') row.visible = row.key !== workModes[mode].defaultHiddenMenu;
         }
         await save();

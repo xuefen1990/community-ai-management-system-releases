@@ -190,7 +190,9 @@ function parseOnlinePlan(content) {
   if (start < 0 || end < start) return null;
   try {
     const plan = JSON.parse(raw.slice(start, end + 1));
-    const canonicalMessage = text(plan?.canonicalMessage);
+    if (!plan || typeof plan.canonicalMessage!=='string' ||
+        (plan.intent && !['query','navigate','create','update','delete','chat'].includes(plan.intent))) return null;
+    const canonicalMessage = text(plan.canonicalMessage);
     if (!canonicalMessage || canonicalMessage.length > 2000) return null;
     return {
       canonicalMessage,
@@ -258,8 +260,8 @@ function sanitizeFactValue(value, depth = 0) {
 
 function relationChildGender(relation) {
   const value = text(relation);
-  if (/(?:子|儿子)$/u.test(value)) return 'male';
-  if (/(?:女|女儿)$/u.test(value)) return 'female';
+  if (/^(?:[长次幼独二三四五六七八九十]?(?:子|儿子))$/u.test(value)) return 'male';
+  if (/^(?:[长次幼独二三四五六七八九十]?(?:女|女儿))$/u.test(value)) return 'female';
   return '';
 }
 

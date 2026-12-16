@@ -42,7 +42,10 @@ export function installGreenSkin(document, platform) {
       if (group && group !== previousGroup) button.dataset.skinGroupStart = group;
       else delete button.dataset.skinGroupStart;
       if (menu) {
-        button.setAttribute('aria-label', menu.label);
+        const label = menu.customAlias || globalThis.CommunityWorkModeUi?.text(menu.label) || menu.label;
+        const caption = button.querySelector('.menu-item-label');
+        if (caption && !caption.childElementCount && caption.textContent.trim() === menu.label && label !== menu.label) caption.textContent = label;
+        button.setAttribute('aria-label', label);
         button.setAttribute('aria-description', group ? `${group}分类` : '');
       }
       previousGroup = group;

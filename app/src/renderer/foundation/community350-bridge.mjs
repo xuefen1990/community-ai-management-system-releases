@@ -1,5 +1,5 @@
 import { router, useAppStore, useDialogStore, usePersonnelStore, createElementVNode as h, onMounted, onBeforeUnmount, ref } from './vendor/assets/foundation-runtime.mjs';
-import { requestReference, setReferenceContext } from './reference300-api.mjs';
+import { requestReference, referenceCan, setReferenceContext } from './reference300-api.mjs';
 import { createMobileInterop } from './mobile-interop.mjs';
 
 const attachmentTypes = new Map(Object.entries({
@@ -14,6 +14,9 @@ const maxAttachmentBytes = 8 * 1024 * 1024;
 const previewUrls = new Map();
 let zipLibrary;
 
+const housingOrder = new Intl.Collator('zh-CN', { numeric: true });
+export const compareHousingLabels = (left, right) => housingOrder.compare(String(left || ''), String(right || ''));
+
 export function useCommunityApp() {
   const shell = useAppStore();
   return { get villageName() { return shell.villageName || ''; },
@@ -21,6 +24,18 @@ export function useCommunityApp() {
 }
 
 export const useCommunityPeople = () => usePersonnelStore();
+export function propertyRepairAction(record, siteId, readOnly) {
+  if (!record?.id || !referenceCan('view')) return null;
+  const repairId = record.propertyRepairId;
+  if (!repairId && (readOnly || !referenceCan('create') || !referenceCan('update', 'visit') ||
+    ['已处理','已办结','已完成','已办理'].includes(record.status))) return null;
+  const query = { tab: 'repairs', siteId: record.propertyRepairSiteId || siteId };
+  if (repairId) query.repairId = repairId;
+  else query.sourceId = record.id;
+  return h('button', { class: 'btn btn-outline', type: 'button', onClick: () => router.push({ path: '/property-management', query }) },
+    repairId ? '查看物业工单' : '转派物业');
+}
+
 export const useCommunityRouter = () => router;
 export const useCommunityRoute = () => new Proxy({}, { get: (_target, key) => router.currentRoute.value[key] });
 

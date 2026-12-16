@@ -6,9 +6,10 @@ const { createHash, randomUUID } = require('node:crypto');
 const XLSX = require('xlsx');
 const { bankHeader } = require('./finance-bank-statement');
 const { parseFinanceGrid, emptyBusinessRow, resolvesNonBusinessRow } = require('./finance-excel-parser');
+const { exportFinanceLedger } = require('./finance-ledger-export');
 
 class FinanceWorkbookService {
-  constructor({ dialog }) { this.dialog = dialog; this.previews = new Map(); }
+  constructor({ dialog, BrowserWindow }) { this.dialog = dialog; this.BrowserWindow = BrowserWindow; this.previews = new Map(); }
 
   async select(categoryCatalog) {
     const choice = await this.dialog.showOpenDialog({ title: '选择财务收支 Excel 表格', properties: ['openFile'],
@@ -97,17 +98,8 @@ class FinanceWorkbookService {
     return result;
   }
 
-  async export(records) {
-    const choice = await this.dialog.showSaveDialog({ title: '导出财务收支', defaultPath: '财务收支.xlsx', filters: [{ name: 'Excel 表格', extensions: ['xlsx'] }] });
-    if (choice.canceled || !choice.filePath) return { canceled: true };
-    const rows = records.map(row => ({ 日期: row.recordDate || row.date || '', 类型: row.recordType === 'income' || row.type === 'income' ? '收入' : '支出',
-      科目: row.category || '', 摘要: row.summary || '', 金额: Number.isSafeInteger(row.amountCents) ? row.amountCents / 100 : Number(row.amount || 0),
-      余额: Number.isSafeInteger(row.calculatedBalanceCents) ? row.calculatedBalanceCents / 100 : '', 原表余额: Number.isSafeInteger(row.sourceBalanceCents) ? row.sourceBalanceCents / 100 : '', 余额核对: ({matched:'核对一致',mismatch:'余额不一致，待审核','order-review':'交易顺序待审核','invalid-source':'原表余额格式异常','no-source':'无原表余额',unavailable:'暂无法核对'})[row.balanceStatus] || '',
-      经办人: row.handler || '', 对方户名: row.counterparty || '', 对方账号: row.counterpartyAccount || '', 交易时间: row.transactionTime || '', 交易信息: row.transactionInfo || '', 交易流水号: row.bankTransactionNo || '', 凭证号: row.voucherNo || row.voucherNumber || '', 备注: row.remarks || '' }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), '财务收支');
-    XLSX.writeFile(book, choice.filePath);
-    return { canceled: false, filePath: choice.filePath };
+  async export(records, options, authorize) {
+    return exportFinanceLedger(this, records, options, authorize);
   }
 }
 

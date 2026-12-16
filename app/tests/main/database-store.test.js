@@ -151,3 +151,15 @@ test('corrupt data is quarantined and replaced with an empty database', async (t
   const names = await fs.readdir(store.dataDirectory);
   assert.ok(names.some((name) => name.startsWith('community-data.corrupt-')));
 });
+
+test('versioned reads detect same-size replacements made by another writer', async t => {
+  const store = await makeStore(t);
+  await store.write({ personnel: [{ id: 'a' }] });
+  const initial = await store.readIfChanged();
+  assert.deepEqual(await store.readIfChanged(initial.token), { unchanged: true });
+  const other = new JsonDatabaseStore({ userDataPath: path.dirname(store.dataDirectory) });
+  await other.write({ personnel: [{ id: 'b' }] });
+  const updated = await store.readIfChanged(initial.token);
+  assert.deepEqual(updated.database.personnel, [{ id: 'b' }]);
+  assert.notEqual(initial.token, updated.token);
+});

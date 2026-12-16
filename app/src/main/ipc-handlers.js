@@ -364,7 +364,8 @@ function registerCompatibilityHandlers({
       if (authService.mode === 'standalone' && !result.account?.mustChangePassword) {
         void updateService?.check({ quiet: true }).catch(() => {});
       }
-      if (!result.account?.mustChangePassword) await aiAnomalyService?.scan().catch(() => {});
+      if (result.account?.id && !result.account.mustChangePassword && ['main_account','unit_admin'].includes(result.account.role)
+        && String(result.account.mainAccountId||result.account.id)===String(result.account.id)) await aiAnomalyService?.scan().catch(() => {});
       return result;
     });
     handle(INVOKE_CHANNELS.changeLocalAccountPassword, async (_event, value) => {
@@ -451,7 +452,15 @@ function registerCompatibilityHandlers({
     handle(INVOKE_CHANNELS.testOnlineAi, async () => aiRouter.onlineChat([{ role: 'user', content: '请只回复：连接成功' }]));
   }
   if (aiAssistantService) {
-    handle(INVOKE_CHANNELS.converseWithAiAssistant, async (_event, value) => { await requireAiAccess(); return aiRouter?.withBillingTask ? aiRouter.withBillingTask({messages:value?.messages||[],maxTokens:1200,taskTier:require('./ai-model-routing').classifyAiTask({messages:value?.messages||[]}),taskKind:'assistant-operation'},()=>aiAssistantService.converse(value)) : aiAssistantService.converse(value); });
+    handle(INVOKE_CHANNELS.controlAiAssistant, async (_event, value) => {
+      // Progress polling exposes only locally registered step labels.
+      if (value?.action!=='status') await requireAiAccess();
+      return require('./ai-assistant/agent').control(aiAssistantService,value);
+    });
+    handle(INVOKE_CHANNELS.converseWithAiAssistant, async (_event, value) => {
+      await requireAiAccess();
+      return aiAssistantService.converse(value);
+    });
     handle(INVOKE_CHANNELS.listAiAssistantOperations, async (_event, value) => aiAssistantService.listOperations(value));
     handle(INVOKE_CHANNELS.undoAiAssistantOperation, async (_event, value) => aiAssistantService.undoOperation(value));
     handle(INVOKE_CHANNELS.getAiAssistantConversation, async (_event, value) => aiAssistantService.getConversation(value || {}));
@@ -481,9 +490,18 @@ function registerCompatibilityHandlers({
     handle(INVOKE_CHANNELS.rebuildAiFileIndex, async () => aiStorageService.rebuildIndex());
   }
   if (aiAnomalyService) {
-    handle(INVOKE_CHANNELS.scanAiAnomalies, async () => aiAnomalyService.scan());
-    handle(INVOKE_CHANNELS.listAiAnomalyFindings, async (_event, value) => aiAnomalyService.list(value || {}));
-    handle(INVOKE_CHANNELS.updateAiAnomalyFinding, async (_event, value) => aiAnomalyService.update(value || {}));
+    handle(INVOKE_CHANNELS.scanAiAnomalies, async () => {
+      await requireModuleAction('finance','view');
+      return aiAnomalyService.scan();
+    });
+    handle(INVOKE_CHANNELS.listAiAnomalyFindings, async (_event, value) => {
+      await requireModuleAction('finance','view');
+      return aiAnomalyService.list(value || {});
+    });
+    handle(INVOKE_CHANNELS.updateAiAnomalyFinding, async (_event, value) => {
+      await requireModuleAction('finance','view');
+      return aiAnomalyService.update(value || {});
+    });
   }
 
   function documentResult(callback) {
@@ -512,7 +530,7 @@ function registerCompatibilityHandlers({
   handle(INVOKE_CHANNELS.listDocumentTemplates, documentResult(async (_event, value = {}) => requireDraftingService().listTemplates(value.documentKind)));
   handle(INVOKE_CHANNELS.getDraftLayoutDefaults, documentResult(async (_event, value = {}) => requireDraftingService().getLayoutDefaults(value)));
   handle(INVOKE_CHANNELS.saveDraftLayoutDefaults, documentResult(async (_event, value = {}) => requireDraftingService().saveLayoutDefaults(value)));
-  handle(INVOKE_CHANNELS.selectDraftReference, documentResult(async () => { await store.requireHostFileOperation?.(); return requireExportService().selectReference(); }));
+  handle(INVOKE_CHANNELS.selectDraftReference, documentResult(async (_event,dropped) => { await store.requireHostFileOperation?.(); return requireExportService().selectReference(dropped); }));
   handle(INVOKE_CHANNELS.previewDraftDocument, documentResult(async (_event, value = {}) => requireExportService().preview(value)));
   handle(INVOKE_CHANNELS.listDraftDocuments, documentResult(async (_event, value = {}) => requireDraftingService().listDocuments(value)));
   handle(INVOKE_CHANNELS.getDraftDocument, documentResult(async (_event, value) => requireDraftingService().getDocument(value?.documentId)));
@@ -522,7 +540,7 @@ function registerCompatibilityHandlers({
   handle(INVOKE_CHANNELS.restoreDraftVersion, documentResult(async (_event, value) => requireDraftingService().restoreVersion(value || {})));
   handle(INVOKE_CHANNELS.finalizeDraftDocument, documentResult(async (_event, value) => requireDraftingService().finalize(value || {})));
   handle(INVOKE_CHANNELS.reopenDraftDocument, documentResult(async (_event, value) => requireDraftingService().reopen(value?.documentId)));
-  handle(INVOKE_CHANNELS.archiveDraftDocument, documentResult(async (_event, value) => requireDraftingService().archive(value?.documentId)));
+  handle(INVOKE_CHANNELS.archiveDraftDocument, documentResult(async (_event, value) => requireDraftingService().archive(value?.documentId,value?.restore===true)));
   handle(INVOKE_CHANNELS.recommendDraftReferences, documentResult(async (_event, value) => requireDraftingService().recommend(value || {})));
   handle(INVOKE_CHANNELS.listDraftBusinessSources, documentResult(async (_event, value) => requireDraftingService().listBusinessSources(value || {})));
   handle(INVOKE_CHANNELS.generateDraftDocument, documentResult(async (_event, value) => requireDraftingService().generate(value || {})));

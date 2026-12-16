@@ -11,7 +11,18 @@ const { readBuildings, mutateBuildings } = require('./map-buildings');
 const { randomUUID } = require('node:crypto');
 const { buildPersonnelView, settingsView, upsertPeople, checkVersion, revision, derivedId, personRecordId, fail } = require('./foundation-data-model');
 const { domainRows, mutateDomain } = require('./foundation-domains');
-const { readCommunityRecords, mutateCommunityRecords } = require('./foundation-community-records');
+const { readCommunityRecords, mutateCommunityRecords, communityReadCollections } = require('./foundation-community-records');
+const { previewHousingImport } = require('./housing-import');
+const { issuePreview, historyPreview, routes: feeRoutes } = require('./property-fees');
+const { previewPath: propertyFinancePreviewPath, propertyFinancePreview } = require('./property-finance');
+const { previewPath: propertyReconciliationPreviewPath, preview: propertyReconciliationPreview, storageKeys: propertyReconciliationKeys } = require('./property-reconciliation');
+const housingDisposal = require('./housing-disposal');
+const housingPreviews = new Map([
+  [housingDisposal.previewPath, housingDisposal.preview],
+  ['/community-housing/import-preview', previewHousingImport], [feeRoutes.issuePreview, issuePreview], [feeRoutes.historyPreview, historyPreview],
+  [propertyFinancePreviewPath, propertyFinancePreview],
+  [propertyReconciliationPreviewPath, propertyReconciliationPreview],
+]);
 const WorkMode = require('../shared/work-mode');
 const communityPath = /^\/(?:community-housing|meetings|service-records)(?:\/|$)/u;
 const { analyzeFinanceRecords } = require('./finance-ledger-analysis');
@@ -32,20 +43,31 @@ const str = (value) => value == null ? '' : String(value);
 const collection = (db, primary, fallback) => list(db[primary]).length ? db[primary] : list(db[fallback || primary]);
 const residentCollections = ['/people', '/households', '/village-groups', '/special-categories', '/household-link-groups', '/system-settings'];
 
-function collectionViews(db, personnel) {
-  const versioned = (record) => ({ ...structuredClone(record), version: revision(record) });
-  return new Map([
-    ['/people', personnel.people], ['/households', personnel.households], ['/village-groups', personnel.villageGroups],
-    ['/system-settings', settingsView(db)], ['/special-categories', list(db.specialCategories).map(versioned)],
-    ['/household-link-groups', householdLinks(db, personnel)],
-    ['/dictionaries', [...list(db.foundationDictionaries).filter(item => item.category !== 'duty_category').map(versioned), ...dutyTasks(db)]],
-    ['/finance-records', domainRows(db, '/finance-records')], ['/land-parcels', domainRows(db, '/land-parcels')], ['/service-records', domainRows(db, '/service-records')],
-    ['/documents', documentRows(db)],
-    ['/certificate-templates', certificateTemplateRows(db)], ['/certificate-records', certificateRecordRows(db)],
-    ...['/duty/people', '/party/branches', '/party/members', '/party/meetings', '/import-jobs'].map(path => [path, domainRows(db, path)]),
-    ['/duty/plans', dutyPlans(db)], ['/party/dues', partyDues(db)],
-    ['/audit-logs', list(db.residentOperationLog).map(versioned)], ['/operation-logs', list(db.operationLogs).map(versioned)],
+function collectionViews(db, getPersonnel) {
+  const versioned = record => ({ ...structuredClone(record), version: revision(record) });
+  const loaders = new Map([
+    ['/people', () => getPersonnel().people], ['/households', () => getPersonnel().households],
+    ['/village-groups', () => getPersonnel().villageGroups], ['/system-settings', () => settingsView(db)],
+    ['/special-categories', () => list(db.specialCategories).map(versioned)],
+    ['/household-link-groups', () => householdLinks(db, getPersonnel())],
+    ['/dictionaries', () => [...list(db.foundationDictionaries).filter(item => item.category !== 'duty_category').map(versioned), ...dutyTasks(db)]],
+    ['/documents', () => documentRows(db)], ['/certificate-templates', () => certificateTemplateRows(db)],
+    ['/certificate-records', () => certificateRecordRows(db)], ['/duty/plans', () => dutyPlans(db)],
+    ['/party/dues', () => partyDues(db)], ['/audit-logs', () => list(db.residentOperationLog).map(versioned)],
+    ['/operation-logs', () => list(db.operationLogs).map(versioned)],
   ]);
+  for (const path of ['/finance-records', '/land-parcels', '/service-records', '/duty/people',
+    '/party/branches', '/party/members', '/party/meetings', '/import-jobs']) {
+    loaders.set(path, () => domainRows(db, path));
+  }
+  const loaded = new Map();
+  return {
+    has: path => loaders.has(path),
+    get(path) {
+      if (!loaded.has(path)) loaded.set(path, loaders.get(path)());
+      return loaded.get(path);
+    },
+  };
 }
 
 function page(items, params) {
@@ -92,8 +114,10 @@ class FoundationBusinessService {
           this.derivedCache = { ...previous, token };
           return previous.value;
         }
-        const personnel = buildPersonnelView(database);
-        const value = { fingerprint, database, personnel, views: collectionViews(database, personnel), residentRevisions: null, balances: null };
+        let personnel;
+        const getPersonnel = () => personnel ??= buildPersonnelView(database);
+        const value = { fingerprint, database, get personnel() { return getPersonnel(); },
+          views: collectionViews(database, getPersonnel), residentRevisions: null, balances: null };
         this.derivedCache = { fingerprint, value, token };
         return value;
       });
@@ -109,16 +133,24 @@ class FoundationBusinessService {
       const url = new URL(input.path, 'http://foundation.local');
       const path = url.pathname.slice('/api/v3'.length).replace(/\/$/, '');
       const method = str(input.method || 'GET').toUpperCase();
-      const actionMethod = method === 'POST' && ['/service-records/batch-delete', '/community-housing/clear-all'].includes(path) ? 'DELETE'
+      const disposalRequest = [housingDisposal.previewPath, '/community-housing/batch-delete', '/community-housing/recycle-bin'].includes(path) || /^\/community-housing\/properties\/[^/]+\/deactivate$/u.test(path);
+      const actionMethod = disposalRequest ? 'DELETE' : method === 'POST' && housingPreviews.has(path) ? 'GET'
+        : method === 'POST' && ['/service-records/batch-delete', '/community-housing/clear-all'].includes(path) ? 'DELETE'
         : method === 'POST' && (path === '/land-parcels/batch-patch' || path === '/land-parcels/import-row' && input.body?.id) ? 'PATCH' : method;
       const scope = { method: actionMethod, path, domain: input.domain || input.body?.domain || url.searchParams.get('domain') || '', workspaceContext: input.body?.workspaceContext, personId: url.searchParams.get('personId') };
-      await this.authorize(scope);
+      const access = await this.authorize(scope);
       if (communityPath.test(path) && this.store.requestCommunityBusiness) {
         const forwarded = await this.store.requestCommunityBusiness(input);
         if (forwarded) {
           if (method !== 'GET') { this.readPromise = null; this.derivedCache = null; }
           return forwarded;
         }
+      }
+      if (method === 'POST' && housingPreviews.has(path)) {
+        await this.mutationQueue.catch(() => {});
+        const database = path === propertyReconciliationPreviewPath && this.store.readCollections
+          ? await this.store.readCollections(propertyReconciliationKeys) : await this.store.read();
+        return { ok: true, data: housingPreviews.get(path)(database, input.body || {}) };
       }
       if (method === 'GET' && (path === '/work-mode' || path === '/dashboard/member-overview' || /^\/certificate-archive(?:\/[^/]+)?$/u.test(path))) {
         const forwarded = await this.store.requestSharedRead?.(input);
@@ -137,7 +169,7 @@ class FoundationBusinessService {
       if(/^\/certificate-(?:templates|records|residents|ai-drafts?)(?:\/|$)/.test(path)&&this.store.requestCertificateBusiness){const forwarded=await this.store.requestCertificateBusiness(input);if(forwarded){this.readPromise=null;if(method!=='GET'||!this.store.readIfChanged)this.derivedCache=null;return forwarded;}}
       if (method === 'GET') {
         await this.mutationQueue.catch(() => {});
-        return { ok: true, data: await this.read(path, url.searchParams) };
+        return { ok: true, data: await this.read(path, url.searchParams, access) };
       }
       if (method === 'POST' && path === '/people/merge-preview') {
         await this.mutationQueue.catch(() => {});
@@ -178,8 +210,8 @@ class FoundationBusinessService {
           await this.store.createBackup();
         }
         const outcome = await this.store.update(async database => {
-          await this.authorize(scope);
-          const result = await this.mutate(database, method, path, input.body || {}, { ...authorization, remoteChild });
+          const currentAuthorization = await this.authorize(scope);
+          const result = await this.mutate(database, method, path, input.body || {}, { ...authorization, ...currentAuthorization, remoteChild });
           if (referenceWrite && !remoteChild) database.foundationPartyDutyCompatibilityVersion = 1;
           return result;
         });
@@ -192,10 +224,20 @@ class FoundationBusinessService {
     } catch (error) { return { ok: false, error: { code: error.code || 'BUSINESS_ERROR', message: error.message || '业务操作失败' } }; }
   }
 
-  async read(path, params) {
+  async read(path, params, access) {
+    if (path === '/dashboard/owner-search') {
+      const {searchCounts,searchKeys}=require('./dashboard-queue');
+      const db=this.store.readCollections ? await this.store.readCollections(searchKeys) : await this.store.read();
+      return searchCounts(db,params.get('q'));
+    }
+    if (path === '/dashboard/owner-queue') {
+      const {dashboardQueue,keys} = require('./dashboard-queue');
+      const db = this.store.readCollections ? await this.store.readCollections(keys) : await this.store.read();
+      return dashboardQueue(db,localToday(this.now()));
+    }
     if (path === '/work-mode') {
       const database = this.store.readCollections ? await this.store.readCollections(['foundationSettings','settings']) : await this.store.read();
-      return { mode: WorkMode.fromDatabase(database), configured: Object.hasOwn(WorkMode.modes, database.foundationSettings?.[WorkMode.setting]) };
+      return { mode: WorkMode.fromDatabase(database), configured: Object.hasOwn(WorkMode.modes, database.foundationSettings?.[WorkMode.setting] ?? database.settings?.[WorkMode.setting]) };
     }
     if (/^\/certificate-archive(?:\/[^/]+)?$/u.test(path)) return readCertificateArchive(await this.store.read(), path, params);
     if (path === '/dashboard/member-overview') {
@@ -213,9 +255,14 @@ class FoundationBusinessService {
         documents: documentRows(database).filter(row => row.storageArea === 'archives').length, certificates: monthCertificates.length,
       } };
     }
+    const keys = communityReadCollections(path);
+    if (keys) {
+      const database = this.store.readCollections ? await this.store.readCollections(keys) : (await this.load()).database;
+      return readCommunityRecords(database, path, params, [], { now: this.now, ...access });
+    }
     const snapshot = await this.load();
-    const { database, personnel, views } = snapshot;
-    if (communityPath.test(path)) return readCommunityRecords(database, path, params, personnel.people, { now: this.now });
+    const { database, views } = snapshot;
+    if (communityPath.test(path)) return readCommunityRecords(database, path, params, snapshot.personnel.people, { now: this.now });
     if (path === '/statistics/revision') return { revision: snapshot.fingerprint };
     if (path === '/people/collection-revisions') {
       snapshot.residentRevisions ??= Object.fromEntries(residentCollections.map(key => [key, revision(views.get(key))]));
@@ -224,16 +271,16 @@ class FoundationBusinessService {
     if (path === '/map-buildings') return readBuildings(database);
     if((path.endsWith('/residents-preview')||['preview','review'].includes(params.get('residentLinks'))) && path.startsWith('/funds-workbooks'))await this.authorize({method:'GET',path:'/people'});
     const funds=readFunds(database,path,params);if(funds)return funds;
-    const land = readLand(database,path,personnel);
+    const land = path.startsWith('/land-parcels') && readLand(database, path, path.startsWith('/land-parcels/context/') ? snapshot.personnel : null);
     if (land) return land;
     if (path === '/duty/tasks') return page(dutyTasks(database), params);
-    if (['/party/context/people', '/duty/context/people'].includes(path)) return page(personnel.people.map(person => ({
+    if (['/party/context/people', '/duty/context/people'].includes(path)) return page(snapshot.personnel.people.map(person => ({
       id: person.id, version: person.version, name: person.name, idCard: person.idCard, phone: person.phone,
       villageGroupId: person.villageGroupId, villageGroupName: person.villageGroupName,
       registryStatus: person.registryStatus, registryType: person.registryType, includeInPop: person.includeInPop,
       tags: person.tags, ...(path.startsWith('/party/') ? { party_info: person.party_info || person.customFields?.party_info } : {}),
     })), params);
-    if (['/party/context/village-groups', '/duty/context/village-groups'].includes(path)) return page(personnel.villageGroups, params);
+    if (['/party/context/village-groups', '/duty/context/village-groups'].includes(path)) return page(snapshot.personnel.villageGroups, params);
     if (path === '/party/context/special-categories') return page(list(database.specialCategories).filter(row => /党员|党组织|积极分子|申请人|发展对象/.test(row.name || '')), params);
     if (path === '/finance-categories') return { categories: catalogOf(database) };
     if (path === '/finance-opening-balance') return { openingBalance: structuredClone(database.financeOpeningBalance || null) };
@@ -255,9 +302,9 @@ class FoundationBusinessService {
     if (path === '/people/editor') return editorSnapshot(database, params.get('id'));
     const householdRegistration = path.match(/^\/households\/([^/]+)\/member-registration$/);
     if (householdRegistration) return householdRegistrationContext(database, decodeURIComponent(householdRegistration[1]));
-    if (path === '/people/revision') return { revision: personnel.revision };
+    if (path === '/people/revision') return { revision: snapshot.personnel.revision };
     if (path === '/dashboard/overview') {
-      const active = personnel.people.filter(person => person.registryStatus !== '已注销');
+      const active = snapshot.personnel.people.filter(person => person.registryStatus !== '已注销');
       return { overview: { totalActivePeople: active.length, totalHouseholds: new Set(active.map(p => p.householdId).filter(Boolean)).size,
         totalLandCount: views.get('/land-parcels').length, totalDocs: views.get('/documents').length,
         monthCertCount: views.get('/certificate-records').filter(record => str(record.createdAt || record.created_at).startsWith(this.now().toISOString().slice(0, 7))).length } };
@@ -276,7 +323,7 @@ class FoundationBusinessService {
 
   mutate(database, method, path, body, authorization) {
     if (communityPath.test(path)) return mutateCommunityRecords(database, method, path, body, {
-      authorize: this.authorize, now: this.now, uuid: this.uuid,
+      authorize: this.authorize, now: this.now, uuid: this.uuid, actor: authorization?.actor,
       getPeople: () => buildPersonnelView(database).people,
       createBackup: () => this.store.createBackup?.(),
     }).then(result => {

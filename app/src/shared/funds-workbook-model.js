@@ -131,11 +131,71 @@
     const groups=new Map();for(const e of rows){const group=text(e.values.businessGroupName)||'未分组';if(!groups.has(group))groups.set(group,{id:group,values:{businessGroupName:group,name:group,quantity:0,householdPopulation:0,count:0},amountCents:0,attempts:[]});const sum=groups.get(group);sum.values.quantity+=Number(e.values.quantity||0);sum.values.householdPopulation+=Number(e.values.householdPopulation||0);sum.values.count++;sum.amountCents+=e.amountCents;}for(const sum of groups.values())for(const key of ['quantity','householdPopulation'])sum.values[key]=Number(sumNumbers(rows.filter(e=>(text(e.values.businessGroupName)||'未分组')===sum.id).map(e=>e.values[key]||0)));return [...groups.values()];}
   function controlResults(p,s){if(s.kind==='reference')return [];return list(s.controls).map((control,index)=>{const rows=rowsFor(p,s).filter(e=>!control.groupContext||e.sources.some(source=>source.sheetId===s.id&&source.groupContext===control.groupContext&&(!control.rowStart||source.row>=control.rowStart&&source.row<=control.row)));let quantityScaled=0;for(const e of rows){try{quantityScaled+=decimal(e.values.quantity||0,1000000);}catch{}}const amountCents=rows.reduce((sum,e)=>sum+e.amountCents,0),signature=JSON.stringify([s.filter,control.groupContext||'',rows.length,quantityScaled,amountCents]);const mismatch=control.amountCents!==undefined&&control.amountCents!==amountCents||control.quantityScaled!==undefined&&control.quantityScaled!==quantityScaled;return {sheetId:s.id,index,control,rows:rows.length,quantityScaled,amountCents,signature,mismatch,reviewed:s.controlReviews?.[index]?.signature===signature};});}
   function reviewControl(current,sheetId,index,reason){if(!text(reason))throw Error('请填写控制数核对说明');const p=copy(current),s=p.template.sheets.find(s=>s.id===sheetId);if(!s)throw Error('工作表不存在');const control=controlResults(p,s)[index];if(!control)throw Error('原表控制数不存在');(s.controlReviews||={})[index]={signature:control.signature,reason:text(reason),at:now()};return p;}
-  function checks(p){const issues=[];const ids=new Set();for(const e of p.entries){if(!text(e.values.name))issues.push({entryId:e.id,message:'缺少姓名'});if(p.template.formula.mode==='product'&&(blank(e.values[p.template.formula.quantity])||blank(e.values[p.template.formula.price])))issues.push({entryId:e.id,message:'请填写本期计发数量和标准'});if(p.template.formula.mode==='sum'&&p.template.formula.addFields.every(key=>blank(e.values[key])))issues.push({entryId:e.id,message:'请填写本期工资或增加项'});if(!e.personId)issues.push({entryId:e.id,message:'尚未关联居民'});if(['parcel','work'].includes(p.unit)&&!text(e.values.unitKey))issues.push({entryId:e.id,message:'请填写地块或用工明细标识'});const k=`${card(e.values.idCard)}|${['parcel','work'].includes(p.unit)?text(e.values.unitKey):''}`;if(card(e.values.idCard)&&ids.has(k))issues.push({entryId:e.id,message:'同一对象/明细重复'});ids.add(k);if(!Number.isSafeInteger(e.amountCents)||e.amountCents<0)issues.push({entryId:e.id,message:'金额不正确'});if(paid(e)>e.amountCents)issues.push({entryId:e.id,message:'已付金额大于当前应发金额，请核对更正'});}
+  function checks(p){const issues=[];const ids=new Set();for(const e of p.entries){if(!text(e.values.name))issues.push({entryId:e.id,message:'缺少姓名'});if(p.template.formula.mode==='product'&&(blank(e.values[p.template.formula.quantity])||blank(e.values[p.template.formula.price])))issues.push({entryId:e.id,message:'请填写本期计发数量和标准'});if(p.template.formula.mode==='sum'&&p.template.formula.addFields.every(key=>blank(e.values[key])))issues.push({entryId:e.id,message:'请填写本期工资或增加项'});if(!e.personId)issues.push({entryId:e.id,message:'尚未关联居民'});if(['parcel','work'].includes(p.unit)&&!text(e.values.unitKey))issues.push({entryId:e.id,message:'请填写地块或用工明细标识'});
+      const unit=['parcel','work'].includes(p.unit)?text(e.values.unitKey):'';
+      const keys=[['person',text(e.personId)],['id',card(e.values.idCard)]]
+        .filter(([,value])=>value).map(pair=>JSON.stringify([...pair,unit]));
+      if(keys.some(k=>ids.has(k)))issues.push({entryId:e.id,message:'同一对象/明细重复'});
+      keys.forEach(k=>ids.add(k));
+      if(!Number.isSafeInteger(e.amountCents)||e.amountCents<0)issues.push({entryId:e.id,message:'金额不正确'});if(paid(e)>e.amountCents)issues.push({entryId:e.id,message:'已付金额大于当前应发金额，请核对更正'});}
     for(const sheet of p.template.sheets)for(const control of controlResults(p,sheet))if(control.mismatch&&!control.reviewed)issues.push({message:`${sheet.name} ${control.control.groupContext||''}原表控制数与明细有差异`,control});for(const r of list(p.unmatchedSources).filter(r=>!r.resolved))issues.push({message:r.reason,unmatchedId:r.id});for(const d of p.differences.filter(d=>!d.resolved))issues.push({entryId:d.entryId,message:`来源差异：${known.get(d.key)?.label||d.key}`,differenceId:d.id});return {issues,count:p.entries.length,totalCents:p.entries.reduce((s,e)=>s+e.amountCents,0),paidCents:p.entries.reduce((s,e)=>s+paid(e),0),sheets:p.template.sheets.filter(s=>!s.deletedAt).map(s=>({id:s.id,name:s.name,count:rowsFor(p,s).length,totalCents:rowsFor(p,s).reduce((n,e)=>n+e.amountCents,0)}))};}
   function confirm(current){editable(current);const c=checks(current);if(!c.count||c.issues.length)throw Error(`请先完成名单核对：${c.issues.length?c.issues[0].message:'名单为空'}`);const p=copy(current);p.snapshots.push({id:id(),at:now(),template:copy(p.template),entries:copy(p.entries),totalCents:c.totalCents});return refresh(p);}
-  function resultsSignature(items){return JSON.stringify(items.map(item=>[item.entryId,item.status,item.status==='paid'||item.status==='returned'?cents(item.amount):0,text(item.date),text(item.reason)]));}
-  function results(current,items,operationId){if(!current.snapshots.length)throw Error('请先确认报送名单');const p=copy(current);const prior=p.audit.find(a=>a.operationId===operationId);if(prior){if(prior.signature!==resultsSignature(items))throw Error('该登记编号已用于其他内容，请刷新查看已保存结果');return p;}if(!operationId)throw Error('缺少结果登记编号');for(const input of items){const e=p.entries.find(e=>e.id===input.entryId);if(!e)throw Error('未找到本次结果对应人员');if(!['paid','failed','returned'].includes(input.status))throw Error('发放结果不正确');const amount=input.status==='paid'||input.status==='returned'?cents(input.amount):0;if(input.status==='returned'&&(!amount||amount>paid(e)||!text(input.reason)))throw Error('银行退回金额不能超过已发金额，且必须填写反馈说明');if(input.status==='paid'&&(!amount||paid(e)+amount>e.amountCents))throw Error('本次实付金额必须大于零且不超过剩余应发金额');const date=text(input.date);if(date&&(!/^20\d{2}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))throw Error('发放日期格式不正确');e.attempts.push({id:id(),operationId,status:input.status,amountCents:amount,date,reason:text(input.reason),bankCard:text(e.values.bankCard),bankName:text(e.values.bankName),at:now()});}p.audit.push({id:id(),operationId,signature:resultsSignature(items),action:'登记发放结果',at:now()});return refresh(p);}
+  // Preserve old operation signatures when the caller supplied no transaction reference.
+  function resultsSignature(items){
+    return JSON.stringify(items.map(item=>[item.entryId,item.status,
+      item.status==='paid'||item.status==='returned'?cents(item.amount):0,text(item.date),text(item.reason),
+      ...(item.originalPaymentId?[item.originalPaymentId]:[]),...(item.bankTransactionId?[{tx:item.bankTransactionId}]:[])]));
+  }
+  function refundablePayments(entry){
+    const payments=[];
+    for(const a of list(entry.attempts)){
+      if(a.status==='paid')payments.push({...a,remainingCents:a.amountCents});
+      if(a.status!=='returned')continue;
+      const eligible=payments.filter(p=>p.remainingCents>0&&
+        (a.originalPaymentId?p.id===a.originalPaymentId:true));
+      // Older returns have no link. Only attribute them when the original is unambiguous.
+      if(eligible.length!==1||eligible[0].remainingCents<a.amountCents)return [];
+      eligible[0].remainingCents-=a.amountCents;
+    }
+    return payments.filter(p=>p.remainingCents>0);
+  }
+  function results(current,items,operationId){
+    if(!current.snapshots.length)throw Error('请先确认报送名单');
+    const prior=current.audit.find(a=>a.operationId===operationId);
+    if(!operationId||!Array.isArray(items)||!items.length)throw Error('缺少结果登记编号或明细');
+    const signature=resultsSignature(items);
+    if(prior){
+      if(prior.signature!==signature)throw Error('该登记编号已用于其他内容，请刷新查看已保存结果');
+      return current;
+    }
+    const p=copy(current),entries=new Map(p.entries.map(e=>[e.id,e])),seen=new Set();
+    for(const input of items){
+      const e=entries.get(input.entryId);
+      if(!e)throw Error('未找到本次结果对应人员');
+      if(seen.has(e.id))throw Error('同一条明细本次不能重复登记');
+      seen.add(e.id);
+      const {status}=input,date=text(input.date),reason=text(input.reason);
+      if(!['paid','failed','returned'].includes(status))throw Error('发放结果不正确');
+      const amount=status==='failed'?0:cents(input.amount);
+      if(date&&(!/^20\d{2}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))throw Error('发放日期格式不正确');
+      let original;
+      if(status==='returned'){
+        if(!reason||!(amount>0)||amount>paid(e))throw Error('银行退回金额不能超过已发金额，且必须填写反馈说明');
+        const available=refundablePayments(e);
+        original=input.originalPaymentId?available.find(a=>a.id===input.originalPaymentId):available.length===1?available[0]:null;
+        if(!original?.id)throw Error('请选择原成功流水，历史退回归属不明时请先核对原始记录');
+        if(amount>original.remainingCents)throw Error('退回金额超过所选流水可退金额');
+      }else if(status==='paid'&&(!(amount>0)||paid(e)+amount>e.amountCents)){
+        throw Error('本次实付金额必须大于零且不超过剩余应发金额');
+      }
+      const account=original||e.values;
+      e.attempts.push({id:id(),operationId,status,amountCents:amount,date,reason,
+        ...(original?{originalPaymentId:original.id}:{}),
+        ...(input.bankTransactionId?{bankTransactionId:text(input.bankTransactionId)}:{}),bankCard:text(account.bankCard),bankName:text(account.bankName),at:now()});
+    }
+    p.audit.push({id:id(),operationId,signature,action:'登记发放结果',at:now()});
+    return refresh(p);
+  }
   function correct(current,entryId,changes,reason){if(!text(reason))throw Error('请填写更正原因');const p=copy(current),e=p.entries.find(e=>e.id===entryId);if(!e)throw Error('人员明细不存在');const before=copy(e);for(const [k,v]of Object.entries(changes||{})){if(badKeys.has(k))throw Error('该字段不能从更正入口修改');e.values[k]=v;}Object.assign(e,recalc(e,p.template.formula));if(paid(e)>e.amountCents)throw Error('更正后应发金额小于已付金额，请先核实实际退款或冲正，原发放记录保留');p.corrections.push({id:id(),entryId,reason:text(reason),before,after:copy(e),at:now()});return refresh(p);}
   function resolveSource(current,sourceId,{choice,entryId,reason}={}){editable(current);if(!text(reason))throw Error('请填写附表核对说明');const p=copy(current),s=list(p.unmatchedSources).find(s=>s.id===sourceId);if(!s||s.resolved)throw Error('附表待核对行不存在');
     if(choice==='add'){const e=recalc({id:id(),personId:'',values:copy(s.values),sources:[copy(s)],attempts:[],localValues:{}},p.template.formula);p.entries.push(e);s.entryId=e.id;}
@@ -144,5 +204,5 @@
   function resolveDifference(current,differenceId,adopt){editable(current);const p=copy(current),d=p.differences.find(d=>d.id===differenceId);if(!d||d.resolved)throw Error('该差异已处理或不存在');if(d.kind==='identity'&&adopt)throw Error('身份差异请先核实原表，不能自动替换姓名');if(d.kind==='identity'&&!adopt){const e=p.entries.find(e=>e.id===d.entryId);if(d.source&&!e.sources.some(s=>s.fingerprint===d.source.fingerprint&&s.sheetId===d.source.sheetId&&s.row===d.source.row))e.sources.push(copy(d.source));}if(adopt){const e=p.entries.find(e=>e.id===d.entryId);e.values[d.key]=d.incoming;Object.assign(e,recalc(e,p.template.formula));}d.resolved=true;d.choice=adopt?'incoming':'original';d.resolvedAt=now();return p;}
   function reuse(current,year,people=[]){const p=create({year,name:`${year}年${current.template.name}`},current.template),peopleById=new Map(people.map(x=>[text(x.id),x]));p.template.formula.amount='';for(const s of p.template.sheets)if(s.headerRows)s.headerRows=s.headerRows.map(row=>row.map(v=>typeof v==='string'?v.replaceAll(current.year,String(year)):v));p.template.sourceYear=current.template.sourceYear||current.year;for(const s of p.template.sheets)if(s.kind==='reference')s.independentRows=s.independentRows.map(r=>({...r,values:Object.fromEntries(Object.keys(r.values).map(k=>[k,''])),amountCents:0}));const reset=new Set(['amount','unitPrice',p.template.formula.price,...list(p.template.formula.addFields),...list(p.template.formula.subtractFields),...entryFields(p.template).filter(c=>c.type==='money').map(c=>c.key)]);p.entries=current.entries.map(e=>{const next={...copy(e),id:id(),attempts:[],sources:copy(e.sources),amountCents:0,values:{...copy(e.values),amount:'',unitPrice:''}};for(const key of reset){if(Object.hasOwn(next.values,key))next.values[key]='';for(const local of Object.values(next.localValues||{}))if(Object.hasOwn(local,key))local[key]='';}return next;});p.changeReview=current.entries.map(e=>{const person=peopleById.get(e.personId);return {name:e.values.name,personId:e.personId,message:!person?'关联居民需重新核实':/死亡|注销|迁出/.test(text(person.registry_status||person.registryStatus))?'居民户籍状态有变化':text(person.phone)&&text(person.phone)!==text(e.values.phone)?'联系电话需核对':'请重新确认数量与年度标准'};});return p;}
   function recycle(current,kind,targetId,reason,restore=false,sheetId=''){if(!text(reason))throw Error('请填写操作原因');const p=copy(current);if(restore){const i=p.recycle.findIndex(r=>r.id===targetId);if(i<0)throw Error('回收记录不存在');const r=p.recycle.splice(i,1)[0];if(r.kind==='entry')p.entries.push(r.value);else if(r.kind==='sheet')p.template.sheets.push(r.value);else if(r.kind==='reference'){const s=p.template.sheets.find(s=>s.id===r.sheetId);if(!s)throw Error('请先恢复对应工作表');s.independentRows.push(r.value);}else delete p.deletedAt;p.audit.push({action:'恢复',reason,at:now()});return refresh(p);}if(kind==='project')p.deletedAt=now();else {editable(p);if(!['entry','sheet','reference'].includes(kind))throw Error('回收类型不正确');const s=kind==='reference'?p.template.sheets.find(s=>s.id===sheetId&&s.kind==='reference'):null;if(kind==='reference'&&!s)throw Error('独立附表不存在');const rows=kind==='sheet'?p.template.sheets:kind==='reference'?s.independentRows:p.entries;if(kind==='sheet'&&rows.length<=1)throw Error('至少保留一张工作表');const i=rows.findIndex(r=>r.id===targetId);if(i<0)throw Error('记录不存在');p.recycle.push({id:id(),kind,sheetId,value:rows.splice(i,1)[0],reason,at:now()});}p.audit.push({action:'移入回收站',reason,at:now()});return p;}
-  return {categories,fields,profile,rosterColumns,entryFields,formula,validateFormula,sumNumbers,printSheet,printKeys,infer,sectionGroup,nonDataRow,blank,text,copy,list,id,now,money,cents,decimal,column,sheet,template,defaults,create,recalc,value,paid,paymentStatus,normalizeDraft,importRows,rowsFor,controlResults,reviewControl,checks,confirm,results,correct,resolveSource,resolveDifference,reuse,recycle};
+  return {categories,fields,profile,rosterColumns,entryFields,formula,validateFormula,sumNumbers,printSheet,printKeys,infer,sectionGroup,nonDataRow,blank,text,copy,list,id,now,money,cents,decimal,column,sheet,template,defaults,create,recalc,value,paid,paymentStatus,normalizeDraft,importRows,rowsFor,controlResults,reviewControl,checks,confirm,refundablePayments,results,correct,resolveSource,resolveDifference,reuse,recycle};
 });

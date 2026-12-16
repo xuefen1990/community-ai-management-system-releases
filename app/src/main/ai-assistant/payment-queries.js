@@ -3,6 +3,24 @@
 const { dutySchedule } = require('../../shared/duty-schedule');
 const { text, yearFrom, cents, formatMoney, personId, personName, personGroup, paymentYear, plannedPaymentYear, localDate, paymentPeriodLabel, isCountQuestion } = require('./helpers');
 
+const Workbook = require('../../shared/funds-workbook-model');
+
+// Project year is the business period. A partial line contributes the net paid part and only its balance.
+function* annualPayments(database) {
+  for (const p of database.fundsWorkbookProjects || []) {
+    if (p.deletedAt || p.isTest || p.recycleInfo || !p.snapshots?.length) continue;
+    const batch = { id: p.id, period: p.year+'年', categoryName: p.template?.name || p.name };
+    for (const entry of p.entries || []) {
+      const v = entry.values || {}, paid = Workbook.paid(entry);
+      const item = { personId: entry.personId, name: v.recipientName || v.name, groupName: v.businessGroupName };
+      if (paid > 0) yield {batch, item: {...item,paymentStatus:'paid'},source:'年度项目',amountCents:paid};
+      if (p.mode!=='historical' && entry.amountCents > paid) yield {
+        batch, item: {...item,paymentStatus:entry.attempts?.at(-1)?.status==='failed'?'failed':'pending'},
+        source:'年度项目',amountCents:entry.amountCents-paid
+      };
+    }
+  }
+}
 module.exports = {
 currentYear() {
     return this.now().getFullYear();
@@ -52,6 +70,7 @@ collectRecipients(database) {
     };
     for (const batch of database.disbursementBatches || []) for (const item of batch.items || []) add(item);
     for (const batch of database.contractFeeBatches || []) for (const item of batch.items || []) add(item);
+    for (const {item} of annualPayments(database)) add(item);
     const distinct = new Map();
     for (const recipient of recipients) {
       const key = `${recipient.id}|${recipient.name}|${recipient.groupName}`;
@@ -101,6 +120,7 @@ collectPaidPayments(database, { recipient = null, year = null, groupName = '', c
     for (const batch of database.contractFeeBatches || []) {
       for (const item of batch.items || []) append({ batch, item, source: '合同发放批次', amountCents: item.finalAmountCents ?? item.amountCents });
     }
+    for (const row of annualPayments(database)) append(row);
     return records;
   },
 
@@ -136,6 +156,7 @@ collectUnpaidPayments(database, { recipient = null, year = null, groupName = '',
     for (const batch of database.contractFeeBatches || []) {
       for (const item of batch.items || []) append({ batch, item, source: '合同发放批次', amountCents: item.finalAmountCents ?? item.amountCents });
     }
+    for (const row of annualPayments(database)) append(row);
     return records;
   },
 
@@ -155,6 +176,9 @@ specifiedCategory(database, message) {
     for (const batch of database.disbursementBatches || []) if (text(batch.categoryName)) categories.add(text(batch.categoryName));
     for (const batch of database.contractFeeBatches || []) if (text(batch.contractName)) categories.add(text(batch.contractName));
     for (const category of database.disbursementCategories || []) if (text(category.name)) categories.add(text(category.name));
+    for (const p of database.fundsWorkbookProjects || []) {
+      if (!p.deletedAt && !p.isTest && !p.recycleInfo && p.snapshots?.length) categories.add(text(p.template?.name||p.name));
+    }
     const matches = [...categories].filter((name) => text(message).includes(name));
     return matches.length === 1 ? matches[0] : null;
   },
@@ -177,7 +201,7 @@ formatHighestGroupAnswer(year, records, { allYears = false } = {}) {
     if (!totals.size) return `${period}已发放记录中没有可识别的居民组，暂时无法比较哪个组发放最多。`;
     const sorted = [...totals.entries()].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'zh-CN'));
     const [groupName, amount] = sorted[0];
-    return `${period}已登记发放金额最高的是${groupName}，共 ${formatMoney(amount)}。统计范围：通用发放批次和合同发放批次中状态为“已发放”的记录。`;
+    return `${period}已登记发放金额最高的是${groupName}，共 ${formatMoney(amount)}。统计范围：通用及合同批次已发记录、年度项目净实发。`;
   },
 
 formatPendingFundingAnswer({ year, allYears = false, records, subject, scope }) {
@@ -187,7 +211,7 @@ formatPendingFundingAnswer({ year, allYears = false, records, subject, scope }) 
     const byStatus = new Map();
     for (const record of records) byStatus.set(record.status, (byStatus.get(record.status) || 0) + 1);
     const statusText = [...byStatus.entries()].map(([status, count]) => `${labels[status] || status}${count}笔`).join('、');
-    const fixedScope = '仅统计状态为“待发放”“发放失败”“本次未发放”的明细，不包含未知状态或已发放记录';
+    const fixedScope = '年度项目只计已报送未付余额，其他批次仅统计状态为“待发放”“发放失败”“本次未发放”的明细，不包含未知状态或已发放记录';
     if (!records.length) return `${period}未查到${subject}尚未登记为“已发放”的资金明细。统计范围：${scope}，${fixedScope}。`;
     return `${period}${subject}尚未登记为“已发放”的资金共 ${formatMoney(total)}，共 ${records.length} 笔（${statusText}）。统计范围：${scope}，${fixedScope}。`;
   },
@@ -232,7 +256,7 @@ formatAnnualAnswer({ recipient, records, year, allYears = false, subsidyNotice }
     const categories = new Map();
     for (const record of records) categories.set(record.categoryName, (categories.get(record.categoryName) || 0) + 1);
     const sourceText = [...categories.entries()].map(([name, count]) => `${name}${count}笔`).join('、');
-    return `${period}“${recipient.name}”已登记发放共计 ${formatMoney(total)}，共 ${records.length} 笔（${sourceText}）。统计范围：通用发放批次和合同发放批次，按实际登记的发放日期计入。${subsidyNotice}`;
+    return `${period}“${recipient.name}”已登记发放共计 ${formatMoney(total)}，共 ${records.length} 笔（${sourceText}）。统计范围：通用和合同批次按登记日期计入，年度项目按业务年度计入净实发。${subsidyNotice}`;
   },
 
 paymentStatusLabel(status) {

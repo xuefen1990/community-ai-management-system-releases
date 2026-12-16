@@ -22,7 +22,7 @@
         const status=Htext(row.paymentStatus)||(batch.status==='completed'?'paid':'pending');
         const paid=attempts.length?attempts.reduce((n,a)=>n+(a.status==='paid'?Hcents(a.amountCents):a.status==='returned'?-Hcents(a.amountCents):0),0):status==='paid'?amount:0;
         const lastPaid=[...attempts].reverse().find(a=>a.status==='paid');
-        return {...row,name:Htext(v.recipientName||row.recipientName||v.name||row.name||row.householderName),householderName:Htext(v.householderName||row.householderName),groupName:Htext(v.businessGroupName||row.groupName||row.businessGroupName),bankCard:Htext(lastPaid?.bankCard||v.bankCard||row.bankCard),bankName:Htext(lastPaid?.bankName||v.bankName||row.bankName),quantity:v.quantity??row.quantity??row.acreage??row.population,unitPrice:v.unitPrice??row.unitPrice??(row.unitPriceCents==null?'':(row.unitPriceCents/100).toFixed(2)),amountCents:amount,paidAmountCents:Math.max(0,paid),paymentStatus:paid>=amount&&amount>0?'paid':paid>0?'partial':attempts.length?Htext(attempts.at(-1).status)||'pending':status,attempts,paidAt:paid>0?(lastPaid?.date||row.paidAt||batch.completedAt||''):''};
+        return {...row,name:Htext(v.recipientName||row.recipientName||v.name||row.name||row.householderName),householderName:Htext(v.householderName||row.householderName),groupName:Htext(v.businessGroupName||row.groupName||row.businessGroupName),bankCard:Htext(lastPaid?lastPaid.bankCard:v.bankCard||row.bankCard),bankName:Htext(lastPaid?lastPaid.bankName:v.bankName||row.bankName),quantity:v.quantity??row.quantity??row.acreage??row.population,unitPrice:v.unitPrice??row.unitPrice??(row.unitPriceCents==null?'':(row.unitPriceCents/100).toFixed(2)),amountCents:amount,paidAmountCents:Math.max(0,paid),paymentStatus:paid>=amount&&amount>0?'paid':paid>0?'partial':attempts.length?Htext(attempts.at(-1).status)||'pending':status,attempts,paidAt:paid>0?(lastPaid?.date||row.paidAt||batch.completedAt||''):''};
       });
       const date=items.map(r=>Htext(r.paidAt)).filter(Boolean).sort().at(-1)||Htext(batch.completedAt);
       const cancelled=Boolean(batch.voidedAt||batch.status==='cancelled'||batch.status==='voided');
@@ -54,7 +54,7 @@
     for(const p of Hlist(db.fundsWorkbookProjects)){
       if(p.isTest||p.deletedAt||p.recycleInfo)continue;
       const lastSnapshot=Hlist(p.snapshots).at(-1);
-      records.push(normalize('fundsWorkbookProjects',p,Hlist(p.entries),{projectKey:'workbook:'+p.id,projectName:p.name,categoryName:labels[p.category]||p.template?.name||'其他款项',printed:false,templateSnapshot:lastSnapshot?.template||p.template,corrections:Hlist(p.corrections),snapshots:Hlist(p.snapshots)}));
+      records.push(normalize('fundsWorkbookProjects',p,Hlist(p.entries),{externalPayment:lastSnapshot?.externalPayment===true,projectKey:'workbook:'+p.id,projectName:p.name,categoryName:labels[p.category]||p.template?.name||'其他款项',printed:false,templateSnapshot:lastSnapshot?.template||p.template,corrections:Hlist(p.corrections),snapshots:Hlist(p.snapshots)}));
     }
     for(const r of records)if(!r.categoryId){const category=Hlist(db.disbursementCategories).find(c=>c.name===r.categoryName||r.categoryName==='承包费'&&c.code==='contract_fee'||['地力保护补贴','秸秆还田补贴','水稻补贴'].includes(r.categoryName)&&c.code==='subsidy');if(category)r.categoryId=category.id;}
     return records.filter(r=>r.items.length).sort((a,b)=>(b.actualDate||Htext(b.batchDate||b.createdAt)).localeCompare(a.actualDate||Htext(a.batchDate||a.createdAt))||a.historyKey.localeCompare(b.historyKey));
@@ -192,6 +192,7 @@ function renderHistoryPeople(b, formal, peopleOnly) {
     const allLabor = labor && state.historyPeopleScope === 'labor';
     const needle = text(state.historyPeopleQuery).replace(/\s+/g,'');
     const matches = (allLabor ? formal.filter(isLabor) : [b]).flatMap(batch => batch.items
+      .filter(item => !state.historyEntryId || text(item.id)===state.historyEntryId)
       .filter(item => !needle || [item.name,item.householderName].some(name => text(name).replace(/\s+/g,'').includes(needle)))
       .map(item => ({batch,item})));
     const peoplePager = fundsPagination(matches.length,'people','条'), ps = state.historyPeoplePageSize;
@@ -246,6 +247,8 @@ function renderHistoryPeople(b, formal, peopleOnly) {
     return `<aside class="cf-history-detail" role="region" aria-label="批次人员明细">
       <section class="cf-panel cf-history-batch-overview">
         <button type="button" class="cf-history-back" data-cf-action="close-history-detail">← 返回发放历史</button>
+        ${b.collection==='fundsWorkbookProjects'?`<button class="btn btn-outline" data-cf-action="history-original" data-id="${escapeHtml(b.historyKey)}">打开原项目</button>`:''}
+        ${state.canFinance&&!b.externalPayment&&b.collection==='fundsWorkbookProjects'?`<button class="btn btn-outline" data-cf-action="finance-link" data-collection="fundsWorkbookProjects" data-id="${escapeHtml(b.sourceId)}">核对财务流水</button>`:''}
         <header class="cf-history-detail-heading">
           <div><h3 id="cf-history-detail-title" tabindex="-1">${escapeHtml(title)}</h3>
           ${b.categoryName && b.categoryName !== title ? `<span>${escapeHtml(b.categoryName)}</span>` : ''}</div>
@@ -256,7 +259,7 @@ function renderHistoryPeople(b, formal, peopleOnly) {
         </dl>
         <dl class="cf-history-batch-metrics">
           <div><dt>应发金额</dt><dd>${money(p.totalCents)}</dd><span>共 ${p.count} ${unit}</span></div>
-          <div><dt>实发金额</dt><dd class="cf-paid-money">${money(p.paidCents)}</dd><span>已发 ${p.paidCount} ${unit}</span></div>
+          <div><dt>实发金额</dt><dd class="cf-paid-money">${money(p.paidCents)}</dd><span>已足额发放 ${p.paidCount} ${unit}</span></div>
           <div><dt>待发金额</dt><dd class="${p.remainingCents ? 'cf-pending-money' : ''}">${money(p.remainingCents)}</dd><span>待发 ${p.remainingCount} ${unit}</span></div>
         </dl>
         ${root.FundsDuplicateReview?.historyHtml(b) || ''}
@@ -264,6 +267,7 @@ function renderHistoryPeople(b, formal, peopleOnly) {
       </section>
       <section class="cf-panel cf-history-people">
         <div class="cf-history-people-toolbar"><h4>人员明细</h4>
+          ${state.historyEntryId?'<button id="cf-selected-entry" class="btn btn-outline" data-cf-action="clear-history-person">已定位原记录 · 查看全批次</button>':''}
           <div class="cf-history-people-search">
             <input type="search" id="cf-history-person-query" aria-label="人员姓名" placeholder="搜索人员姓名" value="${escapeHtml(state.historyPeopleQuery || '')}">
             ${labor ? `<select id="cf-history-person-scope" aria-label="姓名搜索范围"><option value="batch">当前批次</option><option value="labor"${allLabor ? ' selected' : ''}>历次杂工发放</option></select>` : ''}
@@ -290,8 +294,9 @@ function renderFundsHistory({ peopleOnly = false, batchesOnly = false } = {}) {
     const statusNames={pending:'待发放',partial:'部分发放',completed:'已发放',cancelled:'已撤销'};
     const rows=batches.slice((state.disbursementPage-1)*size,state.disbursementPage*size).map(batch=>{
       const p=fundsProgress(batch),id=escapeHtml(batch.historyKey),isRegular=batch.collection==='disbursementBatches';
-      const financeStatus=state.canFinance&&root.FundsFinanceLinks&&isRegular?root.FundsFinanceLinks.summary(state.database,{collection:batch.collection,batchId:batch.id}).status:'';
-      return `<tr data-cf-action="history-batch" data-id="${id}" tabindex="0" class="${selectedBatch?.historyKey===batch.historyKey?'cf-history-selected':''}"><td>${escapeHtml(batch.actualDate||'尚未登记')}<small>期间：${escapeHtml(batch.period||batch.year||'未填')}</small></td><td><strong>${escapeHtml(batch.projectName||batch.title||batch.categoryName)}</strong><small>${escapeHtml(batch.categoryName)}</small></td><td>${escapeHtml(batch.groups.join('、')||'未分组')}</td><td>${p.paidCount} / ${p.count} ${batch.planId||batch.contractFeeDistributionBatchId?'户':'人'}</td><td class="cf-money-cell">${money(p.totalCents)}</td><td class="cf-money-cell cf-paid-money">${money(p.paidCents)}</td><td class="cf-money-cell cf-pending-money">${money(p.remainingCents)}</td><td><span class="cf-badge ${batch.historyStatus==='completed'?'ok':'warn'}">${statusNames[batch.historyStatus]}</span><small>${batch.printed?'已打印':'未记录打印'}</small></td>${state.canFinance?`<td>${isRegular?`<button data-cf-action="finance-link" data-id="${escapeHtml(batch.id)}">${escapeHtml(root.FundsFinanceUI?.labels?.[financeStatus]||'未关联')}</button>`:'—'}</td>`:''}<td><div class="cf-row-actions"><button data-cf-action="history-batch" data-id="${id}">查看详情</button><button data-cf-action="history-original" data-id="${id}">原表 / 打印</button>${isRegular?`<button data-cf-action="copy-disbursement-batch" data-id="${escapeHtml(batch.id)}">${['position_salary','public_service'].includes(batch.templateKey)||categoryEntryMode(state.database.disbursementCategories.find(c=>c.id===batch.categoryId)||{})==='recurring'?'复用人员及金额':'复用本期人员'}</button>`:''}${batch.historyStatus==='pending'&&isRegular?`<button data-cf-action="recycle-disbursement-batch" data-id="${escapeHtml(batch.id)}">移入回收站</button>`:''}</div></td></tr>`;
+      const canLink=isRegular||!batch.externalPayment&&batch.collection==='fundsWorkbookProjects';
+      const financeStatus=state.canFinance&&root.FundsFinanceLinks&&canLink?root.FundsFinanceLinks.summary(state.database,{collection:batch.collection,batchId:batch.id}).status:'';
+      return `<tr data-cf-action="history-batch" data-id="${id}" tabindex="0" class="${selectedBatch?.historyKey===batch.historyKey?'cf-history-selected':''}"><td>${escapeHtml(batch.actualDate||'尚未登记')}<small>期间：${escapeHtml(batch.period||batch.year||'未填')}</small></td><td><strong>${escapeHtml(batch.projectName||batch.title||batch.categoryName)}</strong><small>${escapeHtml(batch.categoryName)}</small></td><td>${escapeHtml(batch.groups.join('、')||'未分组')}</td><td>${p.paidCount} / ${p.count} ${batch.planId||batch.contractFeeDistributionBatchId?'户':'人'}</td><td class="cf-money-cell">${money(p.totalCents)}</td><td class="cf-money-cell cf-paid-money">${money(p.paidCents)}</td><td class="cf-money-cell cf-pending-money">${money(p.remainingCents)}</td><td><span class="cf-badge ${batch.historyStatus==='completed'?'ok':'warn'}">${statusNames[batch.historyStatus]}</span><small>${batch.printed?'已打印':'未记录打印'}</small></td>${state.canFinance?`<td>${batch.externalPayment?'上级直发':canLink?`<button data-cf-action="finance-link" data-collection="${escapeHtml(batch.collection)}" data-id="${escapeHtml(batch.id)}">${escapeHtml(root.FundsFinanceUI?.labels?.[financeStatus]||'未关联')}</button>`:'—'}</td>`:''}<td><div class="cf-row-actions"><button data-cf-action="history-batch" data-id="${id}">查看详情</button><button data-cf-action="history-original" data-id="${id}">原表 / 打印</button>${isRegular?`<button data-cf-action="copy-disbursement-batch" data-id="${escapeHtml(batch.id)}">${['position_salary','public_service'].includes(batch.templateKey)||categoryEntryMode(state.database.disbursementCategories.find(c=>c.id===batch.categoryId)||{})==='recurring'?'复用人员及金额':'复用本期人员'}</button>`:''}${batch.historyStatus==='pending'&&isRegular?`<button data-cf-action="recycle-disbursement-batch" data-id="${escapeHtml(batch.id)}">移入回收站</button>`:''}</div></td></tr>`;
     }).join('');
     const totals=batches.reduce((n,b)=>{const p=fundsProgress(b);return {paid:n.paid+p.paidCents,remaining:n.remaining+p.remainingCents};},{paid:0,remaining:0});
     const list = `<section class="cf-panel cf-history cf-history-list"><div class="cf-panel-head"><div><h3>${escapeHtml(activeCategory?.name||'全部类别')} · 历史批次</h3><span role="status">${state.historyYear?escapeHtml(state.historyYear)+' 年':'全部年度'} · 共 ${batches.length} 笔 · 已发 <b class="cf-paid-money">${money(totals.paid)}</b> · 待发 <b class="cf-pending-money">${money(totals.remaining)}</b></span></div></div><div class="cf-table-wrap"><table class="cf-table cf-history-table"><thead><tr><th>实际发放日期 / 期间</th><th>项目 / 类型</th><th>小组</th><th>已发 / 总数</th><th>应发金额</th><th>实发金额</th><th>待发金额</th><th>状态 / 打印</th>${state.canFinance?'<th>流水核对</th>':''}<th>操作</th></tr></thead><tbody>${rows || `<tr><td colspan="${state.canFinance ? 10 : 9}" class="cf-empty">当前筛选条件下暂无记录。</td></tr>`}</tbody></table></div>${pager}</section>`;

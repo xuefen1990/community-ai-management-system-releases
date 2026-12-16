@@ -31,9 +31,9 @@ function metricCards(stats) {
     { title: '出租屋与在期租约', tone: due ? 'amber' : 'emerald', badge: due ? `临期/超期 ${fmt(due)}` : '租约稳定',
       value: t.rented, unit: `套 / ${fmt(t.activeLeases)} 份租约`, filter: 'rented',
       detail: ['出租占比 ', strong(percent(t.rented, t.propertyCount)), ' · 45天内到期/超期 ', strong(due), ' 份'] },
-    { title: '三小场所与经营商铺', tone: 'purple', badge: '专项监管',
-      value: t.threeSmall, unit: `家三小 / ${fmt(t.shops)} 商铺`, filter: 'three_small',
-      detail: ['三小占商铺比例 ', strong(percent(t.threeSmall, t.shops))] },
+    { title: '九小场所与经营商铺', tone: 'purple', badge: '专项监管',
+      value: t.threeSmall, unit: `家九小 / ${fmt(t.shops)} 商铺`, filter: 'three_small',
+      detail: ['九小占商铺比例 ', strong(percent(t.threeSmall, t.shops))] },
     { title: '以房管人与巡查隐患', tone: overview.roomsWithPending ? 'danger' : 'emerald',
       badge: overview.roomsWithPending ? `待处理 ${fmt(t.pending)} 项` : '无待办隐患',
       value: rate(t.linkedRooms, t.propertyCount), unit: '% 已绑人员', filter: 'pending_rectification',
@@ -70,7 +70,7 @@ function siteTable(sites, search) {
   const visible = sites.filter(site => site.name.toLocaleLowerCase().includes(query));
   const columns = [
     ['小区名称', 'name'], ['楼栋数', 'buildingCount'], ['总套数', 'propertyCount'], ['总面积（㎡）', 'area'], ['空置', 'vacant'], ['出租', 'rented'],
-    ['经营房屋', 'shops'], ['三小场所', 'threeSmall'], ['在期租约', 'activeLeases'], ['关联住户的房屋', 'linkedRooms'],
+    ['经营房屋', 'shops'], ['九小场所', 'threeSmall'], ['在期租约', 'activeLeases'], ['关联住户的房屋', 'linkedRooms'],
     ['巡查', 'inspections'], ['待整改', 'pending'],
   ];
   return h('section', { class: 'housing-stat-card housing-stat-sites' }, [
@@ -136,7 +136,7 @@ export const HousingStatistics = {
           h('div', { class: 'housing-stat-charts' }, [
             distribution('房屋用途分布', stats.propertyTypes.map(([key, value]) => [Object.hasOwn(propertyLabels, key) ? propertyLabels[key] : key, value]), '暂无房屋登记'),
             distribution('房屋使用状态分布', Object.entries(useLabels).map(([key, label]) => [label, stats.useStatus[key]]), '暂无房屋登记'),
-            distribution('三小场所类别分布', stats.threeSmallTypes, '暂无三小场所登记'),
+            distribution('九小场所类别分布', stats.threeSmallTypes, '暂无九小场所登记'),
             distribution('租约到期时间分布', Object.entries(leaseLabels).map(([key, label]) => [label, stats.leaseExpiry[key]]), '暂无租约登记'),
           ]),
           siteTable(stats.sites, search),

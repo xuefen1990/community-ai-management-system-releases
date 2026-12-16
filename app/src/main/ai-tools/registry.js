@@ -30,6 +30,7 @@ class AiToolRegistry {
   async executeFirst(context = {}, { stage = 'post-plan' } = {}) {
     for (const tool of this.tools) {
       if (!tool.stages.includes(stage)) continue;
+      if (context.canReadTool && !context.canReadTool(tool)) continue;
       const result = await tool.handle(context);
       if (result === null || result === undefined || result === false) continue;
       const response = typeof result === 'string'

@@ -4,7 +4,7 @@
   const text = value => String(value ?? '').trim();
   const list = value => Array.isArray(value) ? value : [];
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const collections = ['disbursementBatches', 'contractFeeBatches'];
+  const collections = ['disbursementBatches', 'contractFeeBatches', 'fundsWorkbookProjects'];
   const key = ref => JSON.stringify([ref.collection, text(ref.batchId)]);
   const fail = message => { throw Object.assign(new Error(message), { code: 'FUNDS_RECONCILIATION_CONFLICT', status: 409 }); };
   function parseMoney(value) {
@@ -32,10 +32,26 @@
   const allocated = row => links(row).reduce((sum, link) => sum + (Number.isSafeInteger(link.amountCents) ? link.amountCents : 0), 0);
   function batchFor(database, ref) {
     if (!collections.includes(ref.collection) || !text(ref.batchId)) fail('发放批次来源不正确');
-    return list(database[ref.collection]).find(batch => text(batch.id) === text(ref.batchId));
+    const batch = list(database[ref.collection]).find(batch => text(batch.id) === text(ref.batchId));
+    if (!batch || ref.collection !== 'fundsWorkbookProjects') return batch;
+    // Reconcile confirmed receipts net of returns. Never post a ledger entry from a draft.
+    const items = list(batch.entries).map(entry => {
+      const attempts = list(entry.attempts);
+      const amountCents = attempts.reduce((sum, attempt) => {
+        if (!['paid', 'returned'].includes(attempt.status)) return sum;
+        if (!Number.isSafeInteger(attempt.amountCents) || attempt.amountCents <= 0) return NaN;
+        return sum + (attempt.status === 'paid' ? attempt.amountCents : -attempt.amountCents);
+      }, 0);
+      return { id: entry.id, personId: entry.personId, name: entry.values?.name,
+        paymentStatus: 'paid', amountCents, attemptIds: attempts.map(a => a.id) };
+    });
+    return { id: batch.id, title: batch.name, period: batch.year, status: batch.status,
+      workbook: true, externalPayment:list(batch.snapshots).at(-1)?.externalPayment===true, isTest: batch.isTest, deletedAt: batch.deletedAt, recycleInfo: batch.recycleInfo,
+      items: list(batch.snapshots).length ? items : [] };
+
   }
   function paidCents(batch) {
-    if (!batch || batch.isTest || batch.recycleInfo || batch.deletedAt) return 0;
+    if (!batch || batch.externalPayment || batch.isTest || batch.recycleInfo || batch.deletedAt) return 0;
     let total = 0;
     for (const row of list(batch.items)) if (row.paymentStatus === 'paid' || (!row.paymentStatus && batch.status === 'completed')) {
       const value = row.amountCents ?? row.finalAmountCents;
@@ -48,6 +64,8 @@
     return JSON.stringify([row.recordType || row.type, row.recordDate || row.date, cents(row), row.summary || '', row.counterparty || row.counterpartyName || row.counterparty_name || '', row.counterpartyAccount || row.counterparty_account || '', row.bankTransactionNo || row.bank_transaction_no || '', row.transactionInfo || row.transaction_info || '', row.transactionTime || row.transaction_time || '', row.voucherNo || row.voucherNumber || row.voucher_no || '']);
   }
   function batchBasis(batch) {
+    if (batch?.workbook) return JSON.stringify([batch.status,batch.period,batch.items.map(row =>
+      [row.id,row.personId,row.name,row.amountCents,row.attemptIds])]);
     return JSON.stringify([batch?.status, Boolean(batch?.isTest || batch?.recycleInfo || batch?.deletedAt), list(batch?.items).map(row => [row.id, row.personId, row.name, row.paymentStatus || '', row.amountCents ?? row.finalAmountCents])]);
   }
   function issue(database, row, link) {
@@ -84,6 +102,7 @@
   }
   function setLink(database, ref, financeId, amountCents, reason, at = new Date().toISOString()) {
     const batch = batchFor(database, ref), paid = paidCents(batch);
+    if (batch?.externalPayment) fail('上级直发不能关联本级支出');
     if (!paid) fail('只能关联已经登记已发金额的正式批次');
     const row = financeRows(database).find(item => text(item.id) === text(financeId));
     if (!row || !expense(row)) fail('请选择现有的有效支出流水');

@@ -26,7 +26,9 @@ if (typeof window.api?.bootstrapProductAuth !== 'function' || typeof window.api?
   throw new Error('Community foundation bridge is required');
 }
 
+import {installDisplayPreferences} from './display-preferences.mjs';
 const shell = useAppStore();
+installDisplayPreferences();
 globalThis.CommunityWorkModeUi.sectionVisible = key => shell.allowedMenus.some(menu => menu.key === key);
 const auth = useAuthStore();
 const refreshMode = () => reloadWorkMode({ reloadOnChange: true }).catch(() => {});
@@ -62,3 +64,6 @@ installSidebarFooter({ document, router, shell });
 loadScript('js/update-ui.js').catch(error => window.showToast(error.message, 'error'));
 
 export const foundation = { app, router, shell, personnel: useReferencePeopleStore(), overview: useOverviewStore() };
+
+import {installQuickNavigation} from './quick-navigation.mjs';
+installQuickNavigation({shell,router,auth});

@@ -18,7 +18,10 @@ const communityPage = name => async () => {
   loadStyle('foundation/vendor/community350.css');
   const [components, bridge] = await Promise.all([import('./vendor/community350.mjs'), import('./community350-bridge.mjs')]);
   await bridge.startCommunityContext();
-  return components[name];
+  if (name !== 'HousingPage') return components[name];
+  loadStyle('foundation/housing-workbench.css');
+  const { withHousingWorkbench } = await import('./housing-workbench.mjs');
+  return withHousingWorkbench(components[name]);
 };
 export function loadScript(src) {
   if (!scripts.has(src)) scripts.set(src, new Promise((resolve, reject) => {
@@ -44,7 +47,7 @@ async function fundsAssets() {
     loadScript('../shared/contract-fee-model.js'),loadScript('../shared/funds-workbook-model.js'),
     loadScript('js/funds-duplicate-review.js'),fundsFinanceAssets(),
   ]);
-  await Promise.all([loadScript('js/funds-resident-linking.js'),loadScript('js/contract-fee-navigation.js'),loadScript('js/contract-fee-actions.js'),loadScript('../shared/funds-workbook-reuse.js'),loadScript('../shared/funds-workbook-print.js')]);
+  await Promise.all([loadScript('js/funds-resident-linking.js'),loadScript('js/contract-fee-navigation.js'),loadScript('js/contract-fee-actions.js'),loadScript('../shared/funds-delivery.js'),loadScript('../shared/funds-workbook-reuse.js'),loadScript('../shared/funds-workbook-print.js')]);
   await loadScript('js/contract-fee-ledger-ui.js');
   await loadScript('js/funds-workbook-preview.js');
   await loadScript('js/funds-workbook-ui.js');
@@ -64,6 +67,12 @@ async function openWorkbenchItem(path, open) {
 const definitions = [
   {key:'village-map',iconKey:'land',label:(globalThis.CommunityWorkModeUi?.text("地图与村界")??"地图与村界"),path:'/village-map',component:VillageMapPage},
   { key: 'community-housing', iconKey: 'land', label: '房屋管理', path: '/community-housing', component: communityPage('HousingPage') },
+  { key: 'property-management', iconKey: 'land', label: '物业管理', path: '/property-management', component: async () => {
+    loadStyle('foundation/housing-workbench.css');
+    const { startCommunityContext } = await import('./community350-bridge.mjs');
+    await startCommunityContext();
+    return (await import('./housing-workbench.mjs')).PropertyManagementPage;
+  } },
   { key: 'meetings', iconKey: 'document', label: '会议记录', path: '/meetings', component: communityPage('MeetingsPage') },
   { key: 'visits', menuKey: 'visit-records', tab: 'tab-visit-records', label: '诉求与巡查', path: '/visits', routePath: '/visits/:id?',
     insertMenu: false, component: communityPage('AppealsPage') },
@@ -107,10 +116,12 @@ const definitions = [
   },async activate(){if(window.communityPendingFundsReminder){const detail=window.communityPendingFundsReminder;delete window.communityPendingFundsReminder;await window.ContractFeeWorkspace.openReminder(detail);}else if(!await openWorkbenchItem('/funds',window.ContractFeeWorkspace.openWorkbook))await window.ContractFeeWorkspace.resume();} },
   { key: 'work-management', iconKey: 'tasks', label: '工作事项', path: '/work', async mount(host) {
     await loadScript('js/modules/work-management-model.js'); await loadScript('js/modules/work-management.js');
-    window.WorkManagement.mount(host); await window.WorkManagement.open();
+    window.WorkManagement.mount(host); await window.WorkManagement.open(); await openWorkbenchItem('/work', window.WorkManagement.openWork);
   } },
   { key: 'document-drafting', iconKey: 'document', label: '公文拟写', path: '/drafting', async mount(host) {
     loadStyle('foundation/document-extension.css');
+    loadStyle('foundation/document-workbench.css');
+    await loadScript('../shared/document-review.js');
     await loadScript('js/core/purify.min.js');
     await loadScript('js/document-drafting-ui.js');
     await window.DocumentDrafting.mount(host);
@@ -195,7 +206,7 @@ export function installExtensions({ router, shell }) {
   window.communityMenuIcon = resolveMenuIcon;
   const menuModules = {
     'village-map': 'personnel', statistics: 'statistics', personnel: 'personnel', party: 'party', 'visit-records': 'visit',
-    'community-housing': 'personnel', meetings: 'work',
+    'community-housing': 'personnel', 'property-management': 'personnel', meetings: 'work',
     'village-duty': 'work', finance: 'finance', land: 'land', 'certificate-workspace': 'certificate',
     'certificate-management': 'certificate', documents: 'archive', 'contract-fees': 'funds',
     'work-management': 'work', 'document-drafting': 'document', 'custom-ledgers': 'workspace', settings: 'settings',

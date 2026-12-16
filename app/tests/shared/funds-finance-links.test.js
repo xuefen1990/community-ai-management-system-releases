@@ -69,3 +69,27 @@ test('最终事务检查拦截跨流水批次超额、依据变化、镜像冲�
   const mirror = structuredClone(a); mirror.financeRecords = [db.finances[0]];
   assert.throws(() => M.assertTransition(db, mirror), /镜像资料/);
 });
+test('年度项目只按净实发关联社区支出，退回后需复核，不动物业流水',()=>{
+  const ref={collection:'fundsWorkbookProjects',batchId:'project'};
+  const entry={id:'a',personId:'p',values:{name:'合成甲'},amountCents:30000,
+    attempts:[{id:'paid',status:'paid',amountCents:20000},{id:'return',status:'returned',amountCents:5000}]};
+  const p={id:ref.batchId,name:'补贴',year:'2026',entries:[entry],snapshots:[],status:'partial'};
+  const db={fundsWorkbookProjects:[p],financeRecords:[{id:'expense',recordType:'expense',amount:'200'}],
+    propertyFinanceRecords:[{id:'property',recordType:'expense',amount:'150'}]};
+  const property=structuredClone(db.propertyFinanceRecords);
+  assert.equal(M.summary(db,ref).paidCents,0);
+  p.snapshots.push({id:'snapshot',externalPayment:true});
+  assert.throws(()=>M.setLink(db,ref,'expense',15000,'测试'),/上级直发/);
+  assert.equal(M.summary(db,ref).paidCents,0);
+  p.snapshots[0].externalPayment=false;
+  assert.equal(M.summary(db,ref).paidCents,15000);
+  assert.throws(()=>M.setLink(db,ref,'property',15000,'测试'),/有效支出/);
+  assert.throws(()=>M.setLink(db,ref,'expense',15001,'测试'),/超过/);
+  const before=structuredClone(db);
+  M.setLink(db,ref,'expense',15000,'实发金额已核实');
+  M.assertTransition(before,db);
+  assert.equal(M.summary(db,ref).status,'matched');
+  entry.attempts.push({id:'return2',status:'returned',amountCents:5000});
+  assert.equal(M.summary(db,ref).status,'review');
+  assert.deepEqual(db.propertyFinanceRecords,property);
+});

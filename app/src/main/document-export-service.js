@@ -250,8 +250,9 @@ function printableHtml({ title, contentHtml, contentText, layout }) {
 }
 
 class DocumentExportService {
-  constructor({ documentDraftingService, dialog, BrowserWindow = null, temporaryDirectory = os.tmpdir(), createId = crypto.randomUUID }) {
+  constructor({ documentDraftingService, dialog, ocrService, BrowserWindow = null, temporaryDirectory = os.tmpdir(), createId = crypto.randomUUID }) {
     this.documentDraftingService = documentDraftingService;
+    this.ocrService=ocrService;
     this.dialog = dialog;
     this.BrowserWindow = BrowserWindow;
     this.temporaryDirectory = temporaryDirectory;
@@ -262,6 +263,11 @@ class DocumentExportService {
   async selectedVersion({ documentId, versionId }) {
     const result = await this.documentDraftingService.getDocument(documentId);
     const selectedId = versionId || result.document.currentVersionId;
+    const draft=result.document;
+    if(!versionId && draft.status==='draft' && typeof draft.workingContentHtml==='string'){
+      if(!draft.workingContentText?.trim())throw Error('草稿正文为空，请先完成拟写');
+      return {document:draft,version:{contentHtml:draft.workingContentHtml,contentText:draft.workingContentText,layoutSnapshot:draft.layout,versionNumber:'草稿'}};
+    }
     const version = result.versions.find((item) => item.id === selectedId);
     if (!version) throw new Error('导出版本不存在');
     return { document: result.document, version };
@@ -270,7 +276,7 @@ class DocumentExportService {
   async export(value) {
     const { document, version } = await this.selectedVersion(value);
     const format = value.format === 'pdf' ? 'pdf' : 'docx';
-    const defaultPath = `${safeFilename(document.title)}-v${version.versionNumber}.${format}`;
+    const defaultPath = safeFilename(document.title)+(document.status==='draft'?'-草稿':'-v'+version.versionNumber)+'.'+format;
     const selection = await this.dialog.showSaveDialog({
       title: format === 'pdf' ? '导出 PDF' : '导出 Word',
       defaultPath,
@@ -304,21 +310,64 @@ class DocumentExportService {
     }
   }
 
-  async selectReference() {
-    const selection=await this.dialog.showOpenDialog({title:'选择公文参考资料',properties:['openFile'],filters:[{name:'Word 或文本资料',extensions:['docx','txt','md']}]});
+  async selectReference(dropped) {
+    const extensions=['docx','txt','md','xls','xlsx','csv','pdf','png','jpg','jpeg'];
+    if(dropped){
+      const {name,bytes}=dropped;
+      const extension=path.extname(String(name)).toLowerCase();
+      if(!extensions.includes(extension.slice(1))||!(bytes instanceof Uint8Array)||bytes.byteLength>20*1024*1024)throw Error('不支持此文件类型或文件超过 20 MB');
+      const dir=await fs.mkdtemp(path.join(this.temporaryDirectory,'draft-ref-'));
+      try{
+        const file=path.join(dir,'reference'+extension);
+        await fs.writeFile(file,bytes,{mode:0o600});
+        return {...await this.readReference(file),name:path.basename(name)};
+      }finally{await fs.rm(dir,{recursive:true,force:true});}
+    }
+    const selection=await this.dialog.showOpenDialog({title:'选择公文参考资料',properties:['openFile','multiSelections'],filters:[{name:'文档、表格、图片或文本',extensions}]});
     if(selection.canceled||!selection.filePaths?.length)return {ok:true,canceled:true};
-    const file=selection.filePaths[0],stat=await fs.stat(file);
-    if(!stat.isFile()||stat.size>20*1024*1024)throw new Error('请选择 20 MB 以内的 Word 或文本文件');
-    const extension=path.extname(file).toLowerCase();if(!['.docx','.txt','.md'].includes(extension))throw new Error('请选择 Word（.docx）或文本文件');
+    if(selection.filePaths.length>20)throw Error('一次最多选取 20 份材料');
+    const files=[];
+    for(const file of selection.filePaths)files.push(await this.readReference(file));
+    return {...files[0],files};
+  }
+
+  async readReference(file){
+    const stat=await fs.stat(file);
+    if(!stat.isFile()||stat.size>20*1024*1024)throw Error('请选择 20 MB 以内的文件');
+    const extension=path.extname(file).toLowerCase();
+    let truncated=false;
     let content;
     if(path.extname(file).toLowerCase()==='.docx'){
       const zip=new (require('pizzip'))(await fs.readFile(file));
       const entry=zip.file('word/document.xml');if(entry?._data?.uncompressedSize>5*1024*1024)throw new Error('Word 正文过大，请先精简参考材料');
       const xml=entry?.asText();if(!xml)throw new Error('Word 文件中没有可读取的正文');
       content=decodeHtml(xml.replace(/<w:tab\b[^>]*\/>/gu,'\t').replace(/<w:br\b[^>]*\/>/gu,'\n').replace(/<\/w:p>/gu,'\n').replace(/<[^>]*>/gu,''));
-    }else content=await fs.readFile(file,'utf8');
+    }else if(['.xls','.xlsx'].includes(extension)){
+      const XLSX=require('xlsx');
+      const workbook=XLSX.read(await fs.readFile(file),{type:'buffer',sheetRows:1001,cellHTML:false,cellFormula:false});
+      const parts=[];
+      for(const [i,name] of workbook.SheetNames.entries()){
+        const sheet=workbook.Sheets[name];
+        if(!sheet?.['!ref']||workbook.Workbook?.Sheets?.[i]?.Hidden)continue;
+        const range=XLSX.utils.decode_range(sheet['!fullref']||sheet['!ref']);
+        if(range.e.r>999||range.e.c>79)truncated=true;
+        const bounded={...sheet,'!ref':XLSX.utils.encode_range({s:range.s,e:{r:Math.min(999,range.e.r),c:Math.min(79,range.e.c)}})};
+        const rows=XLSX.utils.sheet_to_csv(bounded,{blankrows:false,FS:'\t'}).trim();
+        if(rows)parts.push('【'+name+'】\n'+rows);
+        if(parts.join('').length>30000){truncated=true;break;}
+      }
+      content=parts.join('\n');
+    }else if(['.jpg','.jpeg','.png','.pdf'].includes(extension)){
+      if(!this.ocrService)throw Error('本机文字识别不可用，请改用 Word 或文本');
+      try{
+        const result=await this.ocrService.recognize(file,{maximumPages:30});
+        content=result.pages.map(page=>page.text).filter(Boolean).join('\n\n');
+        truncated=result.pages.length>=30;
+      }catch{throw Error('本机无法识别此文件，请检查图片、PDF 或改用 Word 和文本');}
+    }else if(['.md','.txt','.csv'].includes(extension))content=await fs.readFile(file,'utf8');
+    else throw Error('不支持此参考文件类型');
     if(!String(content).trim())throw new Error('文件中没有可读取文字');
-    return {ok:true,name:path.basename(file),text:String(content).trim().slice(0,30000),truncated:content.length>30000};
+    return {ok:true,name:path.basename(file),text:String(content).trim().slice(0,30000),truncated:truncated||content.length>30000};
   }
 
   async preview(value = {}) {

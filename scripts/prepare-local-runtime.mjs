@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import payload from './lib/runtime-payload.cjs';
 import { chmod, cp, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -138,6 +139,9 @@ if (!templateAppArgument || !projectAppArgument) {
       { recursive: true, preserveTimestamps: true, verbatimSymlinks: true },
     );
   }
+  await payload.compactResources(resourcesDirectory);
+  await payload.verifyPayload(resourcesDirectory);
+  await payload.verifyBackendPayload(resourcesDirectory);
   const verifyApplicationDependencies = spawnSync(process.execPath, [
     '-e',
     `

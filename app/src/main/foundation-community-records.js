@@ -2,6 +2,14 @@
 
 const { fail, revision, checkVersion } = require('./foundation-data-model');
 const { domainRows, mutateDomain } = require('./foundation-domains');
+const { acceptedHousingRows, batchSource } = require('./housing-import');
+const { getPropertyFees, mutatePropertyFees, routes: feeRoutes } = require('./property-fees');
+const operations = require('./property-operations');
+const propertyFinance = require('./property-finance');
+const propertyReconciliation = require('./property-reconciliation');
+
+const directory = require('./property-directory');
+const disposal = require('./housing-disposal');
 
 const housing = '/community-housing';
 const meetings = '/meetings';
@@ -11,7 +19,7 @@ const structure = {
   buildings: { key: 'communityBuildings', title: '楼栋', required: 'name', parent: ['sites', 'siteId'], fields: ['name', 'code', 'siteId'] },
   units: { key: 'communityUnits', title: '单元', required: 'name', parent: ['buildings', 'buildingId'], fields: ['name', 'code', 'buildingId'] },
   properties: { key: 'communityProperties', title: '房屋', required: 'roomNo', parent: ['units', 'unitId'],
-    fields: ['name', 'unitId', 'roomNo', 'gridId', 'propertyType', 'useStatus', 'floorLabel', 'area', 'address', 'threeSmallType', 'remarks', 'isThreeSmall'] },
+    fields: ['name', 'unitId', 'roomNo', 'gridId', 'propertyType', 'useStatus', 'floorLabel', 'area', 'address', 'threeSmallType', 'remarks', 'isThreeSmall', 'ownerName', 'ownerPhone'] },
 };
 const related = {
   people: { key: 'communityPropertyPeople', title: '住户', required: 'personId', fields: ['personId', 'relationType', 'startDate', 'endDate', 'remarks', 'isCurrent'] },
@@ -98,17 +106,18 @@ function housingList(db, tableKey, params) {
   const table = structure[tableKey];
   let items = rows(db, table);
   if (table.parent && params.get(table.parent[1])) items = items.filter(item => item[table.parent[1]] === params.get(table.parent[1]));
-  if (params.get('keyword')) items = items.filter(item => [item.name, item.roomNo, item.address].some(value => contains(value, params.get('keyword'))));
+  if (params.get('keyword')) items = items.filter(item => [item.name, item.roomNo, item.address, item.ownerName, item.ownerPhone].some(value => contains(value, params.get('keyword'))));
   if (tableKey !== 'properties') return page(items, params);
 
   const knownProperties = new Map(items.map(item => [item.id, {
     visitCount: 0, pendingRectificationCount: 0, merchantCount: 0, activeLeaseCount: 0,
-    residentNames: [], ownerNames: [], tenantNames: [], merchantNames: [], leaseEndDates: [],
+    residentNames: [], ownerNames: item.ownerName ? [item.ownerName] : [], tenantNames: [], merchantNames: [], leaseEndDates: [],
   }]));
   for (const item of rows(db, related.people)) {
     const stats = knownProperties.get(item.propertyId);
     if (!stats || item.isCurrent === false) continue;
-    stats[item.relationType === 'tenant' ? 'tenantNames' : item.relationType === 'owner' ? 'ownerNames' : 'residentNames'].push(item.personName || '');
+    const names = stats[item.relationType === 'tenant' ? 'tenantNames' : item.relationType === 'owner' ? 'ownerNames' : 'residentNames'];
+    if (item.personName && !names.includes(item.personName)) names.push(item.personName);
   }
   for (const item of rows(db, related.merchants)) {
     const stats = knownProperties.get(item.propertyId);
@@ -229,6 +238,15 @@ function readHousingStatistics(db, year, people, context) {
 }
 
 function readHousing(db, path, params, people, context) {
+  if (path === directory.root) return directory.list(db, params, context);
+  if (path === housing + '/recycle-bin') return disposal.recycledHomes(db);
+  if (path === propertyFinance.root) return propertyFinance.readPropertyFinance(db, params, context);
+  if (path === propertyReconciliation.root + '/evidence') return propertyReconciliation.evidenceChoices(db, params);
+  if (path === propertyReconciliation.root + '/legacy-candidates') return propertyReconciliation.legacyCandidates(db, params);
+  if (path === propertyReconciliation.root + '/transfer-candidates') return propertyReconciliation.transferCandidates(db, params);
+  if (is(path, propertyReconciliation.root)) return propertyReconciliation.read(db, path, params);
+  if (path === operations.base) return operations.readOperations(db, params);
+  if (path === feeRoutes.ledger) return getPropertyFees(db, params);
   const [type, id, sub] = convertPath(path, housing);
   if (type === 'field-defs' && !id) return { items: list(db.communityHousingFields) };
   if (type === 'scope-stats' && !id) return scopeStats(db, people, params.get('scopeType'), params.get('scopeId'), context);
@@ -264,8 +282,11 @@ function visitScene(item) {
   return item.recordKind === 'work' || item.scene === 'work' ? 'work' : 'visit';
 }
 
+const inspectionLabel = value => typeof value === 'string' ? value.replaceAll('三小场所', '九小场所') : value;
+
 function visitRows(db) {
   return domainRows(db, visits).filter(active).map(item => ({ ...item, recordDate: item.recordDate || item.visitDate,
+    matterType: inspectionLabel(item.matterType), workType: inspectionLabel(item.workType), visitType: inspectionLabel(item.visitType),
     propertyId: item.propertyId || item.property_id || null, record_kind: item.recordKind }));
 }
 
@@ -276,7 +297,7 @@ function scopedVisits(db, all, params, today) {
   const status = params.get('status');
   const urgency = params.get('urgency');
   const cadre = params.get('cadre');
-  const filter = params.get('typeFilter');
+  const filter = inspectionLabel(params.get('typeFilter'));
   const start = params.get('startDate');
   const end = params.get('endDate');
   const keyword = params.get('keyword');
@@ -323,6 +344,25 @@ function readVisits(db, path, params, today) {
   const filtered = scopedVisits(db, all, params, today);
   filtered.sort((left, right) => text(right.recordDate).localeCompare(text(left.recordDate)));
   return page(filtered, params);
+}
+
+// Queries in this list can be answered without materializing the resident directory.
+const houseStructureKeys = Object.values(structure).map(table => table.key);
+const communityCollections = new Map([
+  [directory.root, directory.storageKeys],
+  [housing + '/recycle-bin', houseStructureKeys],
+  ...['sites', 'buildings', 'units'].map(type => [housing + '/' + type, [structure[type].key]]),
+  [housing + '/field-defs', ['communityHousingFields']],
+  [housing + '/properties', [structure.properties.key, ...Object.values(related).map(table => table.key), 'visitRecords']],
+  [feeRoutes.ledger, [...houseStructureKeys, 'propertyFeeRates', 'propertyFeeBills', 'propertyFeeImportBatches', 'propertyCompanies']],
+  [propertyFinance.root, ['communitySites', 'propertyFinanceEntries', 'propertyFinanceImports', propertyReconciliation.collection]],
+  [operations.base, ['communitySites', 'propertyFacilities', 'propertyRepairs']],
+]);
+function communityReadCollections(path) {
+  if (is(path, propertyReconciliation.root)) return propertyReconciliation.storageKeys;
+  if (is(path, meetings)) return [meeting.key];
+  if (is(path, visits)) return ['visitRecords', ...houseStructureKeys];
+  return communityCollections.get(path);
 }
 
 function readCommunityRecords(db, path, params, people, context) {
@@ -386,7 +426,7 @@ function findOrCreate(db, tableName, name, hierarchy, context) {
 
 function importHousing(db, body, context) {
   if (!Array.isArray(body.rows) || !body.rows.length || body.rows.length > 10000) fail('INVALID_INPUT', '每次可导入 1 至 10000 行房屋资料');
-  const mode = body.mode || 'overwrite';
+  const mode = body.mode || 'supplement';
   if (!['overwrite', 'supplement', 'insert_only'].includes(mode)) fail('INVALID_INPUT', '导入方式不正确');
   const mapped = new Set(list(body.mappedFields));
   const result = { createdProperties: 0, updatedProperties: 0, skippedExisting: 0, skippedRows: 0, failedRows: 0, createdMerchants: 0, linkedPeople: 0, details: [] };
@@ -431,7 +471,51 @@ function importHousing(db, body, context) {
   return result;
 }
 
+async function applyHousingImport(db, body, context) {
+  const accepted = acceptedHousingRows(db, body);
+  if (!accepted.length) return { count: 0 };
+  if (accepted.some(item => item.existingId)) await context.authorize({ method: 'PATCH', path: housing });
+  if (!(await context.createBackup?.())?.ok) fail('BACKUP_UNAVAILABLE', '备份失败，房屋资料未修改');
+  const batch = { id: context.uuid(), siteId: body.siteId, ...batchSource(body), importedAt: timestamp(context), rows: [] };
+  const people = new Map();
+  for (const person of context.people.values()) {
+    const key = JSON.stringify([text(person.name), text(person.phone)]);
+    if (!people.has(key)) people.set(key, []);
+    people.get(key).push(person);
+  }
+  const existingOwnerLinks = new Set(rows(db, related.people).filter(row => row.relationType === 'owner' && row.isCurrent !== false)
+    .map(row => row.propertyId));
+  const newBuildings = new Map(), newUnits = new Map();
+  for (const item of accepted) {
+    const buildingId = item.buildingId || newBuildings.get(item.buildingKey)
+      || findOrCreate(db, 'buildings', item.buildingName, { siteId: body.siteId }, context).id;
+    newBuildings.set(item.buildingKey, buildingId);
+    const unitKey = JSON.stringify([buildingId, item.unitKey]);
+    const unitId = item.unitId || newUnits.get(unitKey) || findOrCreate(db, 'units', item.unitName, { buildingId }, context).id;
+    newUnits.set(unitKey, unitId);
+    const saved = saveRow(db, structure.properties, { unitId, roomNo: item.roomNo, ...item.changes }, item.existingId, context);
+    const matches = people.get(JSON.stringify([text(saved.ownerName), text(saved.ownerPhone)])) || [];
+    if (saved.ownerName && saved.ownerPhone && matches.length === 1 && !existingOwnerLinks.has(saved.id)) {
+      saveRow(db, related.people, { propertyId: saved.id, personId: matches[0].id, relationType: 'owner' }, null, context);
+    }
+    batch.rows.push({ id: saved.id, sourceRows: item.sourceRows, action: item.existingId ? 'updated' : 'created' });
+  }
+  (db.housingImportBatches ||= []).push(batch);
+  return { count: accepted.length, batch };
+}
+
 function deleteHousing(db, type, id, context) {
+  // Include inactive descendants so that historical billing locations survive hierarchy cleanup.
+  const protectedIds = disposal.financialPropertyIds(db);
+  const bindingHomes = new Set(list(db.propertyDirectory).filter(row => row.kind === 'bindings').map(row => row.propertyId));
+  const buildings = new Map(list(db.communityBuildings).map(row => [row.id, row]));
+  const units = new Map(list(db.communityUnits).map(row => [row.id, row]));
+  for (const home of list(db.communityProperties)) {
+    if (!home.recycledAt && !protectedIds.has(home.id) && !bindingHomes.has(home.id)) continue;
+    const buildingId = units.get(home.unitId)?.buildingId;
+    const keys = { properties: home.id, units: home.unitId, buildings: buildingId, sites: buildings.get(buildingId)?.siteId };
+    if (!type || keys[type] === id) fail('CONFLICT', home.recycledAt ? '范围内有回收站房屋，请先恢复并核对' : bindingHomes.has(home.id) ? '范围内有业主认证记录，只能单独停用房屋' : '范围内有物业账单或缴费记录，只能单独停用房屋');
+  }
   const counts = {};
   const names = { sites: 'siteCount', buildings: 'buildingCount', units: 'unitCount', properties: 'propertyCount' };
   let parentIds;
@@ -453,6 +537,9 @@ function deleteHousing(db, type, id, context) {
 }
 
 async function mutateCommunityRecords(db, method, path, body, context) {
+  if (is(path, directory.root)) return directory.save(db, path, method, body, context);
+  if (path === housing + '/batch-delete' && method === 'POST') return disposal.recycle(db, body, context.now);
+  if (path === housing + '/recycle-bin' && method === 'PATCH') return disposal.restore(db, body.id);
   const seen = context.getPeople();
   context.people = new Map(seen.map(person => [String(person.id), person]));
   if (is(path, meetings)) {
@@ -479,14 +566,43 @@ async function mutateCommunityRecords(db, method, path, body, context) {
     return { affectedCount: selection.length };
   }
   if (is(path, visits)) {
-    const changes = body.changes || body;
+    const changes = { ...(method === 'PATCH' ? body.changes : body) };
+    for (const key of ['propertyRepairId', 'propertyRepairSiteId', 'propertyRepairCompany', 'propertyRepairHandler', 'propertyRepairCompleted']) {
+      delete changes[key];
+    }
+    if (method === 'PATCH' && (Object.hasOwn(changes, 'result') || Object.hasOwn(changes, 'handling_result'))) {
+      const id = convertPath(path, visits)[0];
+      if ((db.propertyRepairs || []).some(ticket => ticket.sourceId === id)) {
+        if (Object.hasOwn(changes, 'result')) changes.handling_result = changes.result;
+        else changes.result = changes.handling_result;
+      }
+    }
     if (changes.propertyId || changes.property_id) rowOf(db, structure.properties, changes.propertyId || changes.property_id);
-    return mutateDomain(db, method, path, body, context);
+    const result = mutateDomain(db, method, path, method === 'PATCH' ? { ...body, changes } : changes, context);
+    if (method === 'PATCH' && result.record.propertyRepairId) {
+      const saved = db.visitRecords.find(row => String(row.id) === String(result.record.id));
+      operations.reflectVisitEdit(db, saved, changes, context);
+      result.record.propertyRepairCompleted = saved.propertyRepairCompleted;
+      result.record.version = revision(saved);
+    }
+    return result;
   }
+  if (is(path, operations.base)) return operations.writeOperations(db, method, path, body, context);
+  if (is(path, propertyReconciliation.root)) return propertyReconciliation.write(db, method, path, body, context);
+  if (is(path, propertyFinance.root)) return propertyFinance.mutatePropertyFinance(db, method, path, body, context);
   const [type, id, sub, subId, more] = convertPath(path, housing);
   if (more) fail('NOT_FOUND', '房屋管理项目不存在');
+  if (path === housing + '/reviewed-import' && method === 'POST') return applyHousingImport(db, body, context);
+  if (path === feeRoutes.company && ((method === 'POST' && !body.id) || (method === 'PATCH' && body.id))) return mutatePropertyFees(db, path, body, context);
+  if ((path === feeRoutes.rate && method === 'PATCH') ||
+      (method === 'POST' && [feeRoutes.issue, feeRoutes.payment, feeRoutes.history].includes(path))) {
+    if (path === feeRoutes.history && Object.values(body.decisions || {}).includes('replace')) {
+      await context.authorize({ method: 'PATCH', path: feeRoutes.ledger });
+    }
+    return mutatePropertyFees(db, path, body, context);
+  }
   if (type === 'import' && method === 'POST') {
-    if (['overwrite', 'supplement'].includes(body.mode)) await context.authorize({ method: 'PATCH', path: housing });
+    if (['overwrite', 'supplement'].includes(body.mode || 'supplement')) await context.authorize({ method: 'PATCH', path: housing });
     return importHousing(db, body, context);
   }
   if (type === 'clear-all' && method === 'POST') {
@@ -502,6 +618,12 @@ async function mutateCommunityRecords(db, method, path, body, context) {
       return { ...field, id: field.id || context.uuid() };
     });
     return { items: db.communityHousingFields };
+  }
+  if (type === 'properties' && sub === 'deactivate' && !subId && method === 'POST') {
+    const home = rowOf(db, structure.properties, id);
+    disposal.financialPropertyIds(db, id);
+    home.disabledAt = home.deletedAt = timestamp(context);
+    return { id };
   }
   if (!Object.hasOwn(structure, type)) fail('NOT_FOUND', '房屋管理项目不存在');
   const table = structure[type];
@@ -548,4 +670,4 @@ async function mutateCommunityRecords(db, method, path, body, context) {
   fail('METHOD_NOT_ALLOWED', '不支持此房屋操作');
 }
 
-module.exports = { readCommunityRecords, mutateCommunityRecords };
+module.exports = { communityReadCollections, readCommunityRecords, mutateCommunityRecords };

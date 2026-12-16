@@ -22,11 +22,13 @@ const MODULES = {
   mapBuildings: 'personnel', settings: 'settings', personnel: 'personnel', specialPersonnelProfiles: 'personnel', households: 'personnel',
   communitySites: 'personnel', communityBuildings: 'personnel', communityUnits: 'personnel', communityProperties: 'personnel',
   communityPropertyPeople: 'personnel', communityMerchants: 'personnel', communityLeases: 'personnel', communityHousingFields: 'personnel',
+  housingImportBatches: 'personnel', propertyRepairs: 'personnel', propertyFacilities: 'personnel', propertyCompanies: 'personnel', propertyFeeRates: 'personnel', propertyFeeBills: 'personnel', propertyFeeImportBatches: 'personnel',
   communityMeetings: 'work',
   partyMembers: 'party', partyActivists: 'party', partyBranches: 'party', partyDues: 'party', partyMeetings: 'party', visitRecords: 'visit',
   dutyRecords: 'work', dutyCadres: 'work', dutyPublicPosts: 'work', dutyFlexible: 'work', workItems: 'work', workEvidence: 'work', workProgressRecords: 'work',
   workResourceEntries: 'work', workAcceptances: 'work', lands: 'land', landParcel: 'land', landOperationReceipts: 'land', landImportRecords: 'land',
   financeCategories: 'finance', financeOpeningBalance: 'finance', finances: 'finance', financeRecords: 'finance', financeImportBatches: 'finance', resourceContracts: 'finance', contractFeeLedgers: 'finance',
+  propertyFinanceEntries: 'finance', propertyFinanceImports: 'finance', propertyReconciliation: 'finance',
   contractFeeBatches: 'finance', contractFeeReceipts: 'finance', contractFeeAdvances: 'finance',
   contractFeeDistributionPlans: 'finance', contractFeeDistributionBatches: 'finance',
   disbursementCategories: 'funds', disbursementBatches: 'funds', disbursementProfiles: 'funds',
@@ -121,10 +123,31 @@ class LanWorkspaceService {
     await fs.rename(temporary, file);
   }
 
-  async readWorkspace() {
-    const value = JSON.parse(await fs.readFile(this.dataPath, 'utf8'));
+  async readWorkspace(file = this.dataPath) {
+    const value = JSON.parse(await fs.readFile(file, 'utf8'));
     if (!Number.isInteger(value.version) || !value.data || typeof value.data !== 'object' || Array.isArray(value.data)) throw new Error('主电脑共享数据格式无效');
     return value;
+  }
+
+  async readWorkspaceCollections(keys) {
+    // All application writers publish by rename. The descriptor ties the version
+    // check and the bytes to the same file even if a write finishes mid-read.
+    const file = await fs.open(this.dataPath, 'r');
+    try {
+      const stat = await file.stat({ bigint: true });
+      const token = [this.dataPath, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+      if (this.collectionSnapshot?.token !== token) {
+        const snapshot = { token, read: this.readWorkspace(file) };
+        this.collectionSnapshot = snapshot;
+        snapshot.read.catch(() => {
+          if (this.collectionSnapshot === snapshot) this.collectionSnapshot = null;
+        });
+      }
+      const { data } = await this.collectionSnapshot.read;
+      return structuredClone(Object.fromEntries(keys.filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]])));
+    } finally {
+      await file.close();
+    }
   }
 
   async prepareLocal({ ownerId, cloudBaseUrl }) {
@@ -414,6 +437,7 @@ class LanWorkspaceService {
   }
 
   can(user, key, action) {
+    if (key === 'propertyDirectory') return mainOwner(user, this.config?.ownerId);
     if (MODULES[key] === 'finance') return mainOwner(user, this.config?.ownerId);
     if (ADMIN_ROLES.has(user.role)) return true;
     if (key === 'financeOpeningBalance' && action !== 'view') return false;
@@ -526,7 +550,8 @@ class LanWorkspaceService {
         const auth = new FoundationAuthService({ authService: { getStatus: async () => ({ authenticated: true, mode: this.config?.authMode, account: fundsWorkbook||certificate||sharedRead||community ? await this.authorize(req) : user, entitlement: { type: 'licensed' } }) } });
         const store = {
           dataDirectory: path.join(this.userDataPath, 'data'),
-          read: async () => structuredClone((await this.readWorkspace()).data),
+          read: async () => (await this.readWorkspace()).data,
+          readCollections: keys => this.readWorkspaceCollections(keys),
           createBackup: async () => {
             const backup = fundsWorkbook
               ? path.join(this.userDataPath, 'data', 'backups', `funds-workbook-${Date.now()}-${randomUUID()}.json`)
@@ -570,7 +595,20 @@ class LanWorkspaceService {
           for (const [key, value] of Object.entries(patch.data)) {
             if (['__proto__', 'constructor', 'prototype'].includes(key)) throw Object.assign(new Error('字段名不正确'), { status: 400 });
             if (isDeepStrictEqual(data[key], value)) continue;
+            if (['communityProperties', 'communityUnits', 'communityBuildings', 'communitySites'].includes(key)) {
+              const next = new Map((Array.isArray(value) ? value : []).map(row => [row.id, row]));
+              const changed = (data[key] || []).some(row => {
+                const after = next.get(row.id);
+                return !after || ['deletedAt', 'deleted_at', 'recycledAt', 'disabledAt'].some(field => after[field] !== row[field]);
+              });
+              if (changed) throw Object.assign(new Error('删除、停用或恢复房屋请通过房屋管理入口办理'), { status: 403 });
+            }
+            if (key === 'propertyDirectory') throw Object.assign(new Error('物业实名档案请通过物业管理入口保存'), { status: 403 });
             if (key==='fundsWorkbookProjects'||key==='fundsWorkbookTemplates') throw Object.assign(new Error('年度项目请通过专用办理入口保存'),{status:403});
+            if (['propertyFinanceEntries', 'propertyFinanceImports', 'propertyReconciliation'].includes(key)) throw Object.assign(new Error('请通过物业财务入口保存'), { status: 403 });
+            if (!ADMIN_ROLES.has(user.role) && ['housingImportBatches', 'propertyRepairs', 'propertyFacilities', 'propertyCompanies', 'propertyFeeRates', 'propertyFeeBills', 'propertyFeeImportBatches'].includes(key)) {
+              throw Object.assign(new Error('请通过房屋导入和物业收费入口保存'), { status: 403 });
+            }
             if (MODULES[key] === 'finance' && !this.can(user, key, 'view')) throw Object.assign(new Error('财务仅限主账号使用'), { status: 403 });
             if (key === 'foundationDeletedRecords' && !ADMIN_ROLES.has(user.role)) {
               if (!Array.isArray(value) || !value.length || value.some(entry => entry?.domain !== '/finance-records'
@@ -624,6 +662,7 @@ class LanWorkspaceService {
   }
 
   async stop() {
+    this.collectionSnapshot = null;
     await this.mobile.stop();
     if (this.discoveryResponder) { const responder = this.discoveryResponder; this.discoveryResponder = null; await responder.close(); }
     if (!this.server) return;

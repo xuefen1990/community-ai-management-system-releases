@@ -100,6 +100,7 @@ const INVOKE_CHANNELS = Object.freeze({
   getAiModels: 'get-ai-models',
   estimateAiUsage: 'estimate-ai-usage',
   chatWithAi: 'chat-with-ai',
+  controlAiAssistant: 'control-ai-assistant',
   converseWithAiAssistant: 'converse-with-ai-assistant',
   listAiAssistantOperations: 'list-ai-assistant-operations',
   undoAiAssistantOperation: 'undo-ai-assistant-operation',

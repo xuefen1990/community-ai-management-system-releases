@@ -6,7 +6,8 @@ const test = require('node:test');
 const { INVOKE_CHANNELS, SEND_CHANNELS, EVENT_CHANNELS } = require('../../src/shared/ipc-contract');
 
 test('compatibility contract retains all original preload API entries', () => {
-  assert.equal(Object.keys(INVOKE_CHANNELS).length, 155);
+  assert.equal(Object.keys(INVOKE_CHANNELS).length, 156);
+  assert.equal(INVOKE_CHANNELS.controlAiAssistant,'control-ai-assistant');
   assert.equal(INVOKE_CHANNELS.selectFundsWorkbook,'select-funds-workbook');
   assert.equal(INVOKE_CHANNELS.exportFundsWorkbook,'export-funds-workbook');
   assert.equal(INVOKE_CHANNELS.openFundsWorkbookSource,'open-funds-workbook-source');

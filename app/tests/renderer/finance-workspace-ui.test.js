@@ -467,7 +467,7 @@ test('default ledger keeps analysis separate; tab switching never calls AI autom
 test('extra filters combine with totals, invalid ranges are visible and export uses the same complete result',async()=>{
  const ui=fixture({records:[{id:'a',category:'水费',counterparty:'测试甲',amountCents:100,balanceStatus:'matched'},{id:'b',category:'水费',counterparty:'测试乙',amountCents:200,balanceStatus:'mismatch'},{id:'c',category:'电费',counterparty:'测试乙',amountCents:300,balanceStatus:'mismatch'}]});await ui.mount();
  for(const [key,value] of Object.entries({categoryFilter:'水费',counterpartyFilter:'乙',amountMin:'2.00',amountMax:'2.00',balanceFilter:'pending'}))ui.events.get('change')({target:{dataset:{extraFilter:key},value}});
- assert.match(ui.results.innerHTML,/data-ledger-row="b"/);assert.doesNotMatch(ui.results.innerHTML,/data-ledger-row="a"|data-ledger-row="c"/);await ui.action('export');assert.deepEqual(Array.from(ui.calls.find(c=>c.method==='EXPORT').ids),['b']);ui.events.get('change')({target:{dataset:{extraFilter:'amountMin'},value:'3'}});assert.match(ui.results.innerHTML,/最低金额不能大于最高金额/);assert.doesNotMatch(ui.results.innerHTML,/data-filter-totals/);await ui.action('export');assert.equal(ui.calls.filter(c=>c.method==='EXPORT').length,1);await ui.action('clear-ledger-filters');assert.match(ui.host.innerHTML,/3 笔/);
+ assert.match(ui.results.innerHTML,/data-ledger-row="b"/);assert.doesNotMatch(ui.results.innerHTML,/data-ledger-row="a"|data-ledger-row="c"/);await ui.action('export');await ui.action('save-export');assert.deepEqual(Array.from(ui.calls.find(c=>c.method==='EXPORT').ids),['b']);ui.events.get('change')({target:{dataset:{extraFilter:'amountMin'},value:'3'}});assert.match(ui.results.innerHTML,/最低金额不能大于最高金额/);assert.doesNotMatch(ui.results.innerHTML,/data-filter-totals/);await ui.action('export');await ui.action('save-export');assert.equal(ui.calls.filter(c=>c.method==='EXPORT').length,1);await ui.action('close-export');await ui.action('clear-ledger-filters');assert.match(ui.host.innerHTML,/3 笔/);
 });
 test('readonly detail preserves source balance, zeros, complete bank values and does not write',async()=>{
  const row={id:'detail',version:1,summary:'测试<script>不能执行</script>',category:'水费',categorySource:'ai',counterpartyAccount:'000000001234567890',transactionInfo:'完整附言',calculatedBalanceCents:0,sourceBalanceCents:0,originalSourceBalanceCents:0,balanceDifferenceCents:0,balanceStatus:'matched',sourceRaw:['原始行',0,false]};const ui=fixture({records:[row]});await ui.mount();const before=JSON.stringify(row);await ui.click({detailId:'detail'});assert.match(ui.host.innerHTML,/aria-modal="true"/);assert.match(ui.host.innerHTML,/000000001234567890/);assert.match(ui.host.innerHTML,/&lt;script&gt;/);assert.match(ui.host.innerHTML,/银行原表余额.*¥ 0.00/s);assert.match(ui.host.innerHTML,/AI 建议/);ui.events.get('keydown')({key:'Escape',preventDefault(){},target:{}});assert.doesNotMatch(ui.host.innerHTML,/aria-modal="true"/);assert.equal(JSON.stringify(row),before);assert.equal(ui.calls.filter(c=>['POST','PATCH','DELETE'].includes(c.method)).length,0);
@@ -495,4 +495,43 @@ test('财务详情显示关联批次，主账号可进入核对且查看不写�
  assert.match(ui.host.innerHTML,/关联的模拟工资批次/);await ui.click({ffBatch:'salary',ffCollection:'disbursementBatches'});
  assert.equal(opened.length,1);assert.equal(opened[0].batchId,'salary');assert.equal(ui.calls.filter(c=>['POST','PATCH','DELETE'].includes(c.method)).length,0);
  const member=fixture({fundsUi,role:'member'});await member.mount();await member.click({ffBatch:'salary',ffCollection:'disbursementBatches'});assert.equal(opened.length,1);
+});
+
+test('ledger export supports all rows or an independent period, with field selection and PDF printing', async () => {
+  const ui = fixture({ records: [{ id: '1', summary: '测试收支' }] });
+  await ui.mount();
+  const option = (name, value) => ui.events.get('change')({ target: { dataset: { exportOption: name }, value } });
+  await ui.action('export');
+  option('scope', 'all');
+  await ui.action('clear-export-fields');
+  await ui.action('save-export');
+  assert.match(ui.host.innerHTML, /请至少选择一个 Excel 字段/);
+  ui.events.get('change')({ target: { dataset: { exportField: 'amount' }, checked: true } });
+  await ui.action('save-export');
+  const excel = ui.calls.find(c => c.method === 'EXPORT');
+  assert.equal(excel.scope, 'all');
+  assert.equal(excel.ids, undefined);
+  assert.deepEqual(Array.from(excel.fields), ['amount']);
+  await ui.action('export');
+  option('scope', 'range');
+  option('format', 'pdf');
+  option('startDate', '2024-02-01');
+  option('endDate', '2024-02-29');
+  assert.match(ui.host.innerHTML, /PDF（A4 横向）/);
+  await ui.action('print-export');
+  const pdf = ui.calls.filter(c => c.method === 'EXPORT').at(-1);
+  assert.deepEqual({ ...pdf }, { method: 'EXPORT', scope: 'range', format: 'pdf', print: true, startDate: '2024-02-01', endDate: '2024-02-29' });
+});
+
+test('finance brief shows a setup link and hides IPC method names for an unavailable local model', async () => {
+  const ui = fixture({ records: [{ id: 'diagnostic', summary: '合成台账' }], narrativeResponder: () => {
+    throw new Error("Error invoking remote method 'foundation-generate-finance-narrative': Error: 当前使用本机 AI，但还没有选择 GGUF 模型。请到「系统设置 → 智能助理」启动本机模型");
+  } });
+  await ui.mount();
+  await ui.action('narrative');
+  assert.match(ui.host.innerHTML, /还没有选择 GGUF 模型/u);
+  assert.match(ui.host.innerHTML, /data-action="open-narrative-ai-settings"/u);
+  assert.doesNotMatch(ui.host.innerHTML, /Error invoking remote method|foundation-generate-finance-narrative/u);
+  await ui.action('open-narrative-ai-settings');
+  assert.equal(ui.location.hash, '/settings?tab=ai-assistant');
 });

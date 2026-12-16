@@ -19,11 +19,11 @@ test('本机模式仍拒绝未登录及被停用 AI 的成员', async () => {
   await assert.rejects(router.chat({ messages: [] }), /请先登录/);
   authService.session = { user: {} }; await assert.rejects(router.chat({ messages: [] }), /未授权/);
 });
-test('成员电脑不读取本机模型或密钥，使用主电脑选定的 AI 服务', async () => {
+test('自动模式的成员电脑不读取本机模型或密钥，使用主电脑选定的 AI 服务', async () => {
   const calls = [];
   const hostClient = { config: async () => ({ ownerId: 'owner' }), chat: async (messages, options) => { calls.push({ messages, options }); return { content: '主电脑生成结果' }; }, capabilities: async () => ({ supportsVision: true }) };
   const authService = { mode: 'standalone', hostClient, session: { token: 'member-token' }, request: async () => ({ user: { role: 'member', aiAccessEnabled: true } }) };
-  const router = new AiRouter({ authService, settingsStore: { readRaw: async () => ({ mode: 'local' }), getOnlineCredentials: () => { throw Error('child must not read keys'); } }, localRuntime: { chat: () => { throw Error('child must not run own model'); } } });
+  const router = new AiRouter({ authService, settingsStore: { readRaw: async () => ({ mode: 'auto' }), getOnlineCredentials: () => { throw Error('child must not read keys'); } }, localRuntime: { chat: () => { throw Error('child must not run own model'); } } });
   assert.equal((await router.chat({ messages: [{ role: 'user', content: '测试' }] })).content, '主电脑生成结果');
   assert.equal(calls.length, 1); assert.equal(calls[0].options.token, 'member-token');
   assert.equal(calls[0].options.hostMode, 'auto');
