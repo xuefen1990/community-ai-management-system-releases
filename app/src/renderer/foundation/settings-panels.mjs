@@ -1,8 +1,8 @@
 import { backupPanel, accountPanel, aiSettingsPanel, lanPanel, menuPanel, createElementVNode as h, createVNode as component, ref, onMounted, useAppStore, useAuthStore, useDialogStore } from './vendor/assets/foundation-runtime.mjs';
 import { StandaloneAiSettings } from './standalone-ai-settings.mjs';
 import { loadScript } from './extensions.mjs';
-import { readMenuConfiguration, sortMenuItems, moveMenuRow, menuRows, menuConfigFromRows, orderDefaultMenus } from './menu-configuration.mjs';
-import { modeLabel, workMode, workModes, reloadWorkMode, saveWorkMode } from './work-mode-ui.mjs';
+import { readMenuConfiguration, sortMenuItems, orderDefaultMenus } from './menu-configuration.mjs';
+import { createMenuPanel } from './settings-menu.mjs';
 let defaultMenuOrder = [];
 export function initializeMenuConfiguration(shell) {
   defaultMenuOrder = orderDefaultMenus(shell.allMenus);
@@ -23,94 +23,8 @@ function taskState() {
   return { busy, status, run };
 }
 export function installCommunitySettings() {
-  menuPanel.setup = () => {
-    const shell = useAppStore();
-    const status = ref('');
-    const canSwitch = ref(false);
-    const switching = ref(false);
-    const dialogs = useDialogStore();
-    const rows = ref(menuRows(shell.allMenus, shell.menuVisibilityConfig));
-    onMounted(() => {
-      void Promise.all([window.api.getLocalAuthStatus(), reloadWorkMode()]).then(([auth]) => {
-        const account = auth.account || {};
-        canSwitch.value = ['main_account','unit_admin'].includes(account.role) && (account.mainAccountId || account.id) === account.id;
-        rows.value = menuRows(shell.allMenus, shell.menuVisibilityConfig);
-      }).catch(error => { status.value = error.message; });
-      void window.api.getAccountPreferences().then(async preferences => {
-        let config = preferences?.menu || {};
-        const server = await window.api.getRemoteServerConfig();
-        if (server.mode === 'standalone' && !preferences?.updatedAt && Object.keys(shell.menuVisibilityConfig || {}).length) {
-          config = shell.menuVisibilityConfig; await window.api.saveAccountPreferences({ menu: config });
-        }
-        rows.value = menuRows(sortMenuItems(shell.allMenus, config, defaultMenuOrder), config);
-      }).catch(error => { status.value = error.message || '暂时无法读取账号菜单设置'; });
-    });
-    const move = (key, value) => { rows.value = moveMenuRow(rows.value, key, value); };
-    const save = async () => {
-      const config = { ...shell.menuVisibilityConfig, ...menuConfigFromRows(rows.value) };
-      await window.api.saveAccountPreferences({ menu: config });
-      shell.allMenus.splice(0, shell.allMenus.length, ...sortMenuItems(shell.allMenus, config, defaultMenuOrder));
-      shell.setMenuVisibilityConfig(config);
-      status.value = '菜单名称、显示状态和顺序已保存，左侧菜单已同步。';
-    };
-    const reset = async () => {
-      await window.api.saveAccountPreferences({ menu: {} });
-      shell.allMenus.splice(0, shell.allMenus.length, ...sortMenuItems(shell.allMenus, {}, defaultMenuOrder));
-      shell.resetMenuVisibilityConfig();
-      rows.value = menuRows(shell.allMenus);
-      status.value = '已恢复默认菜单顺序、名称和显示状态。';
-    };
-    const switchMode = async mode => {
-      if (switching.value || workMode.value.configured && workMode.value.mode === mode) return;
-      switching.value = true;
-      status.value = '';
-      try {
-        if (!await dialogs.confirm(`切换为${workModes[mode].label}？本工作区界面与新开证明将使用对应称呼，手机在下一次同步后生效。`, '切换工作模式')) return;
-        await saveWorkMode(mode);
-        for (const row of rows.value) {
-          if (row.key === 'property-management') row.visible = mode === 'community';
-          if (row.key === 'land' || row.key === 'community-housing') row.visible = row.key !== workModes[mode].defaultHiddenMenu;
-        }
-        await save();
-        status.value = `已切换为${workModes[mode].label}。手机同步主电脑后生效。`;
-        location.reload();
-      } catch (error) {
-        status.value = error.message || '切换失败，请刷新后重试。';
-      } finally { switching.value = false; }
-    };
-    return () => h('section', { class: 'settings-card foundation-menu-settings', 'data-testid': 'menu-settings-panel' }, [
-      h('div', { class: 'card-header' }, [h('h3', {}, '系统工作模式')]),
-      h('div', { class: 'card-body' }, [
-        h('p', {}, '本工作区的界面用语和新开证明使用同一模式。姓名、地址、单位名称和已归档文书按原文保存。'),
-        h('div', { class: 'foundation-work-mode-options', role: 'group', 'aria-label': '系统工作模式' }, Object.entries(workModes).map(([mode, option]) =>
-          h('button', { type: 'button', class: 'foundation-work-mode-option', disabled: switching.value || !canSwitch.value,
-            'aria-pressed': workMode.value.mode === mode, 'data-testid': `work-mode-${mode}`, onClick: () => { void switchMode(mode); } }, [
-            h('strong', {}, option.label),
-            h('span', {}, mode === 'community' ? '居民档案 · 社区值班 · 房屋管理' : '村民档案 · 村务值班 · 土地承包确权'),
-          ]),
-        )),
-      ]),
-      h('div', { class: 'card-header' }, [h('h3', {}, '🧭 功能菜单、名称与排序')]),
-      h('div', { class: 'card-body' }, [
-        h('p', {}, '这里与左侧菜单使用同一份配置。修改排序号可调整位置，保存后立即同步到左侧；隐藏菜单不会删除其中的数据。系统设置始终显示。'),
-        h('div', { class: 'foundation-menu-grid', 'data-testid': 'menu-visibility-list' }, rows.value.map(row => h('div', { class: 'foundation-menu-card', key: row.key, 'data-testid': `menu-config-${row.key}` }, [
-          h('div', { class: 'foundation-menu-card__top' }, [
-            h('label', { class: 'foundation-menu-visibility' }, [h('input', { type: 'checkbox', checked: row.visible, disabled: row.key === 'settings', onChange: event => { row.visible = event.target.checked; status.value = ''; } }), h('span', {}, modeLabel(row.label))]),
-            row.key === 'settings' ? h('span', { class: 'foundation-menu-fixed' }, '常驻') : null,
-          ]),
-          h('div', { class: 'foundation-menu-card__fields' }, [
-            h('label', {}, [h('span', {}, '左侧名称'), h('input', { type: 'text', value: row.customAlias, placeholder: modeLabel(row.label), 'aria-label': `${modeLabel(row.label)}的左侧名称`, onInput: event => { row.customAlias = event.target.value; status.value = ''; } })]),
-            h('label', {}, [h('span', {}, '排序号'), h('input', { type: 'number', min: 1, max: rows.value.length, step: 1, value: row.order, 'aria-label': `${modeLabel(row.label)}的排序号`, onChange: event => { move(row.key, event.target.value); status.value = ''; } })]),
-          ]),
-        ]))),
-        h('div', { class: 'foundation-menu-actions' }, [
-          h('button', { class: 'btn btn-primary', type: 'button', onClick: () => { void save().catch(error => { status.value = error.message || '保存失败'; }); }, 'data-testid': 'save-menu-settings' }, '保存菜单配置'),
-          h('button', { class: 'btn', type: 'button', onClick: () => { void reset().catch(error => { status.value = error.message || '恢复失败'; }); }, 'data-testid': 'reset-menu-settings' }, '恢复默认菜单'),
-        ]),
-        message(status),
-      ]),
-    ]);
-  };
+  menuPanel.props = { modeOnly: Boolean };
+  menuPanel.setup = createMenuPanel(defaultMenuOrder);
   backupPanel.setup = () => {
     const { busy, status, run } = taskState(); const rows = ref([]), directory = ref(''); const dialogs = useDialogStore();
     const load = async () => { directory.value = await window.api.getDbDir(); rows.value = (await window.api.listV3AutoBackups()).backups; };

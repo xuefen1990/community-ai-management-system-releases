@@ -181,3 +181,35 @@ test('unchanged sequential loads reuse derived views while external extension ed
   assert.equal(changed.personnel.people[0].name, 'after');
   assert.notEqual(changed.personnel.people[0].version, first.personnel.people[0].version);
 });
+
+test('settings audit records display changes only and excludes secret values and coordinates', async () => {
+  const { api, data } = service(fixture(), async () => ({ settingsOperator: '测试用户' }));
+  const changes = { village_name:'测试新名称', apiKey:'sensitive-test-key', map_center_coordinates:'[30,110]' };
+  for (let n=0;n<2;n++) assert.equal((await request(api,'/system-settings','PATCH',{changes})).ok,true);
+  const logs = (await request(api,'/audit-logs?includeSettings=1')).data.items;
+  assert.equal(logs.length,2);
+  assert.equal(logs.find(row=>row.action==='单位名称').before,'测试社区');
+  assert.equal(logs[0].operator,'测试用户');
+  assert.doesNotMatch(JSON.stringify(logs),/sensitive-test-key|30,110/);
+  assert.equal(data().settings.villageName,'测试新名称');
+  assert.deepEqual((await request(api,'/audit-logs')).data.items,[]);
+});
+
+test('group cleanup previews references and rechecks newly linked households and land when deleting', async () => {
+  const db=fixture();
+  db.village_groups=[{id:'plot',name:'地块组'},{id:'empty',name:'空组'},{id:'home',name:'家庭组'}];
+  db.landParcel=[{villageGroupId:'plot'}];
+  db.households=[{householdNo:'0012',villageGroupId:'home'}];
+  const {api}=service(db);
+  const {items}= (await request(api,'/village-groups?checkUsage=1')).data;
+  assert.deepEqual(items.filter(item=>!item.inUse).map(item=>item.id),['empty']);
+  for(const item of items){
+    const result=await request(api,'/village-groups/'+encodeURIComponent(item.id),'DELETE',{baseVersion:item.version});
+    if (item.id==='empty') assert.ok(result.data.deleted);
+    else assert.equal(result.error.code,'GROUP_IN_USE');
+  }
+  db.households.push({householdNo:'0023',villageGroupId:'empty'});
+  const after=service(db);
+  const refused=await request(after.api,'/village-groups/empty','DELETE',{baseVersion:items.find(item=>item.id==='empty').version});
+  assert.equal(refused.error.code,'GROUP_IN_USE');
+});

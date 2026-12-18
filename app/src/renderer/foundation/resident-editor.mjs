@@ -1,4 +1,4 @@
-import { onMounted, onBeforeUnmount, ref, useDialogStore, usePersonnelStore } from './vendor/assets/foundation-runtime.mjs';
+import { onMounted, onBeforeUnmount, ref, useDialogStore } from './vendor/assets/foundation-runtime.mjs';
 import { toIpcData } from './ipc-data.mjs';
 
 const tabs = [['accounts','收款账户'],['custom','扩展资料'],['payments','费用发放记录'],['operations','操作记录'],['sources','来源与更正记录']];
@@ -6,14 +6,14 @@ const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 let profileAssets;
 let loadProfileAssets;
 export function loadResidentProfileAssets(){return loadProfileAssets?.()||Promise.reject(new Error('居民资料组件尚未就绪'));}
-export function installResidentEditor(loadScript) {
+export function installResidentEditor(loadScript, peopleStore) {
   loadProfileAssets=()=>profileAssets||=loadScript('../shared/chinese-identity-card.js').then(()=>loadScript('../shared/resident-policy.generated.js')).then(()=>loadScript('../shared/resident-location.js')).then(()=>loadScript('../shared/contract-fee-model.js')).then(()=>loadScript('../shared/resident-record-presentation.js')).then(()=>loadScript('js/resident-subsidy-profile.js')).catch(error=>{profileAssets=null;throw error;});
   window.communityCreateResidentEditor = options => {
     const { person, form, active, scroll, navigate, emit } = options;
     const saving = ref(false), identityEditing = ref(false), dialogs = useDialogStore();
     let initialPerson, initialDefinitions;
     let draft, snapshot, originalForm = JSON.stringify(form), touched = false, mounted = false, disposed = false;
-    let root, sidebar, errorBox, pendingClose = false, saved = false, sectionMode = false;
+    let root, sidebar, errorBox, pendingClose = false, saved = false, refreshed = false, sectionMode = false;
     let locationRoot; const locationTouched = new Set();
     async function installLocationFields() {
       await loadResidentProfileAssets();
@@ -129,7 +129,7 @@ export function installResidentEditor(loadScript) {
         if(window.communityResidentInitialSection?.id===person.id){const section=window.communityResidentInitialSection.section;window.communityResidentInitialSection=null;requestAnimationFrame(()=>{navigate(section);syncNav();});}
       }catch(error){showError(error);}
     });
-    onBeforeUnmount(()=>{disposed=true;locationRoot?.remove();draft?.dispose();scroll.value?.removeEventListener('scroll',syncNav);root?.remove();sidebar?.querySelectorAll('[data-editor-nav]').forEach(button=>button.remove());if(person)window.dispatchEvent(new CustomEvent('community-resident-editor-closed',{detail:{id:person.id,saved}}));});
+    onBeforeUnmount(()=>{disposed=true;locationRoot?.remove();draft?.dispose();scroll.value?.removeEventListener('scroll',syncNav);root?.remove();sidebar?.querySelectorAll('[data-editor-nav]').forEach(button=>button.remove());if(person)window.dispatchEvent(new CustomEvent('community-resident-editor-closed',{detail:{id:person.id,saved,refreshed}}));});
     return { saving, identityEditing, beginIdentityCorrection, get sectionMode(){return sectionMode;},selectSection, async handle(event,payload) {
       if(event==='close') {
         if(saving.value||pendingClose)return;
@@ -165,8 +165,12 @@ export function installResidentEditor(loadScript) {
         const response=await window.api.businessRequest({method:'PATCH',path:'/api/v3/people/editor',body});
         if(!response.ok)throw new Error(response.error.message);
         saved=true;
-        emit('close');dialogs.notify({type:'success',message:identityChanged?(globalThis.CommunityWorkModeUi?.text("身份证号已更正，居民关联资料保持不变")??"身份证号已更正，居民关联资料保持不变"):(globalThis.CommunityWorkModeUi?.text("居民资料与收款账户已保存")??"居民资料与收款账户已保存")});
-        await usePersonnelStore().load({force:true});
+        // Do not let a detail dialog capture the previous tag values during refresh.
+        try { await peopleStore.load({force:true}); refreshed=!peopleStore.error; }
+        catch { /* The write is committed. Never ask the user to save it a second time. */ }
+        emit('close');
+        if(!refreshed){dialogs.notify({type:'warning',message:'资料已保存，列表刷新失败，请刷新后再查看。'});return;}
+        dialogs.notify({type:'success',message:identityChanged?(globalThis.CommunityWorkModeUi?.text("身份证号已更正，居民关联资料保持不变")??"身份证号已更正，居民关联资料保持不变"):(globalThis.CommunityWorkModeUi?.text("居民资料与收款账户已保存")??"居民资料与收款账户已保存")});
       }catch(error){showError(error);}finally{saving.value=false;}
     } };
   };

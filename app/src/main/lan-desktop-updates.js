@@ -112,6 +112,24 @@ class LanDesktopUpdateStore {
     return null;
   }
 
+  async history() {
+    const rows = [];
+    for (const platform of Object.keys(platforms)) {
+      const folders = await fs.readdir(path.join(this.directory, platform), { withFileTypes: true }).catch(error => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const folder of folders) {
+        if (!folder.isDirectory() || !releaseVersion.test(folder.name)) continue;
+        const release = await this.read(platform, folder.name);
+        if (!release) continue;
+        const { version, releaseDate, releaseNotes, files } = release.info;
+        rows.push({ platform, version, releaseDate, releaseNotes, size: files[0].size });
+      }
+    }
+    return rows.sort((a, b) => compareVersions(b.version, a.version));
+  }
+
   async list() {
     const rows = await Promise.all(Object.keys(platforms).map(async platform => {
       const release = await this.latest(platform);

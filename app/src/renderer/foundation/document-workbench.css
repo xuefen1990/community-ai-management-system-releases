@@ -1,5 +1,5 @@
 /* 公文工作区 */
-body:has(#tab-document-drafting:not(.hidden)) .foundation-floating-assistant:not(.is-expanded){display:none!important}
+body:has(.app-main #tab-document-drafting:not(.hidden)) .foundation-floating-assistant:not(.is-expanded){display:none!important}
 #tab-document-drafting{
   --dw-ink:var(--text-primary,#24364a);--dw-line:var(--border-color,#dbe4ec);
   --dw-green:var(--primary,#007859);--dw-paper:var(--bg-card,#fff);

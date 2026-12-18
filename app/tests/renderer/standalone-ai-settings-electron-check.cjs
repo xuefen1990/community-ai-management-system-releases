@@ -27,11 +27,18 @@ app.whenReady().then(async () => {
     await store.write({ settings: { villageName: 'AI 配置测试社区' }, personnel: [] });
     const safeStorage = { isEncryptionAvailable: () => state.encryption, encryptString: value => Buffer.from('encrypted-fixture:' + value), decryptString: value => value.toString().slice('encrypted-fixture:'.length) };
     const aiSettingsStore = new AiSettingsStore({ userDataPath: app.getPath('userData'), safeStorage });
-    await aiSettingsStore.save({ mode: 'online', online: { baseUrl: '', model: '' } });
+    await aiSettingsStore.save({ mode: 'online', online: { baseUrl: 'https://provider.invalid/v1', model: '' } });
     const account = () => ({ id: 'fixture-owner', mainAccountId: 'fixture-owner', role: state.role, name: '合成测试账号', phone: '18800000000', permissions: { settings: ['view'] } });
+    let preferences = {};
     const authService = {
       mode: 'standalone', session: { token: 'fixture', user: account() },
-      request: async route => { if (route.startsWith('/ai/usage/detail')) state.legacyUsageCalls++; return route === '/ai/quota' ? { billingUnit: 'provider' } : {}; },
+      request: async (route,options) => {
+        if(route==='/auth/preferences'){
+          if(options?.method==='PUT')preferences={...options.body,updatedAt:Date.now()};
+          return preferences;
+        }
+        if(route==='/auth/profile')return {user:account()};
+        if (route.startsWith('/ai/usage/detail')) state.legacyUsageCalls++; return route === '/ai/quota' ? { billingUnit: 'provider' } : {}; },
       getStatus: async () => ({ mode: 'standalone', authenticated: true, entitlement: { type: 'licensed' }, account: account() }),
       getServerConfig: async () => ({ mode: 'standalone', baseUrl: 'http://127.0.0.1:1' }),
       getLoginPrefill: async () => ({ phone: '', password: '' }),
@@ -40,7 +47,8 @@ app.whenReady().then(async () => {
       shell: { openPath: async () => '' },
       modelCatalog: { scan: async () => { state.scans++; if (state.scanFailure) throw Error('fixture scan failure'); return [{ name: '合成模型', path: path.join(root, 'models/test.gguf') }]; }, importFile: async file => ({ model: { path: file } }) },
       localAiRuntime: { getStatus: async () => state.runtime, toggle: async input => { state.runtime = { running: input.action === 'start' }; return state.runtime; } },
-      aiRouter: { onlineChat: async () => { state.providerCalls++; await pause(80); if (state.providerFailure) throw Error('合成服务连接失败'); return { content: '合成连接成功' }; }, getOnlineCapabilities: async () => ({ supportsVision: false }) },
+      aiRouter: new (require('../../src/main/ai-router').AiRouter)({settingsStore:aiSettingsStore,authService,
+        onlineClient:{chat:async () => {state.providerCalls++; await pause(80); if (state.providerFailure) throw Error('合成服务连接失败'); return { content: '合成连接成功' }; }}}),
     });
     ipcMain.handle('check-for-app-update', async () => ({ ok: true, disabled: true }));
     ipcMain.removeHandler('get-lan-share-info');
@@ -57,6 +65,27 @@ app.whenReady().then(async () => {
     const fill = async (name, value) => js(`(()=>{const e=document.getElementById('standalone-ai-${name}');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     const settled = () => until("document.querySelector('[data-testid=standalone-ai-settings]').getAttribute('aria-busy')==='false'", 'operation finished');
     const message = () => js("document.querySelector('[data-testid=standalone-ai-message]')?.textContent || ''");
+    await route('basic');
+    await until("!!document.querySelector('[data-settings-tab=menu]')",'settings navigation');
+    assert.equal(await js("document.querySelectorAll('#settingsTabbar button').length"),6);
+    await js("document.querySelector('[data-settings-tab=menu]').click()");
+    await until("!!document.querySelector('.cfg-row input[type=text]')",'menu list');
+    await js("(()=>{const e=document.querySelector('.cfg-row input[type=text]');e.value='草稿一';e.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    const navigate=async choice=>{
+      await js("document.querySelector('#settingsTabbar button:last-child').click()");
+      await until("!!document.querySelector('dialog.cfg-leave[open]')",'menu leave prompt');
+      await js("document.querySelector('[data-choice="+choice+"]').click()");
+      await pause(150);
+    };
+    await navigate('stay');
+    assert.equal(await js("document.querySelector('.cfg-row input[type=text]').value"),'草稿一');
+    await navigate('save');
+    await until("!!document.querySelector('[data-settings-tab=logs]')",'saved and switched groups');
+    assert.equal(preferences.menu.overview.customAlias,'草稿一');
+    await js("(()=>{const input=document.querySelector('.cfg-search input');input.focus();input.value='模型';input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await until("!!document.querySelector('.cfg-results button')",'model search');
+    await js("document.querySelector('.cfg-results button').click()");
+    await until("!!document.querySelector('#standalone-ai-model')",'model destination');
     await open();
     assert.equal(await js("document.querySelector('[data-testid=standalone-ai-save]').classList.contains('is-primary')"), true);
     assert.equal(await js("document.querySelector('[data-testid=standalone-ai-save]').getBoundingClientRect().height>=38"), true);
@@ -78,12 +107,14 @@ app.whenReady().then(async () => {
     await js("document.querySelector('[data-testid=standalone-ai-test]').click();document.querySelector('[data-testid=standalone-ai-test]').click()");
     await settled(); assert.equal(state.providerCalls, 1, 'one test request despite rapid duplicate click');
     assert.match(await message(), /连接成功/);
-    state.providerFailure = true; await click('test'); await settled();
+    await fill('model','trial-only'); state.providerFailure = true; await click('test'); await settled();
     assert.match(await message(), /合成服务连接失败/); assert.equal(state.providerCalls, 2); state.providerFailure = false;
+    assert.equal((await aiSettingsStore.readRaw()).online.model, 'fixture-second', 'failed test must preserve saved model');
     await fill('url', 'http://provider.invalid/v1'); await fill('key', 'unsaved-fixture-key');
     await click('test'); await settled(); assert.match(await message(), /HTTPS/); assert.equal(state.providerCalls, 2);
     assert.equal((await aiSettingsStore.readRaw()).online.encryptedApiKey, previousEncrypted, 'invalid save preserves original');
     assert.equal(await js("document.getElementById('standalone-ai-key').value"), 'unsaved-fixture-key', 'failed save keeps the edit available for correction');
+    await fill('url', 'https://provider.invalid/v1'); await fill('key',''); await fill('model','fixture-second');
     await open(); await click('mode-local');
     await until("document.querySelector('[data-testid=standalone-ai-local]').open", 'local panel expanded');
     await click('import'); await settled(); assert.equal(await js("document.getElementById('standalone-ai-local-path').value"), '');
@@ -112,7 +143,7 @@ app.whenReady().then(async () => {
     await until("document.querySelector('.standalone-ai-readonly') && document.querySelector('[data-testid=standalone-ai-settings]').getAttribute('aria-busy')==='false'", 'member read-only state');
     assert.equal(await js("[...document.querySelectorAll('[data-testid=standalone-ai-settings] input,[data-testid=standalone-ai-settings] select,[data-testid=standalone-ai-settings] button')].every(e=>e.disabled)"), true);
     assert.equal(state.scans, scansBeforeMember, 'member must not scan local models');
-    assert.equal(await js("document.getElementById('standalone-ai-key').value"), '');
+    assert.equal(await js("!document.getElementById('standalone-ai-key')"), true);
     assert.equal(state.providerCalls, 2); assert.equal(publicRequests.length,0); assert.deepEqual(errors,[]);
     const result = { ok: true, providerRequestsMocked: state.providerCalls, realNetworkRequests: publicRequests, rendererErrors: errors, checks: ['no-legacy-quota','no-implicit-provider-call','input-validation','secure-save','blank-key-preserved','reload','duplicate-test-click','provider-failure','invalid-save-preserves-edits','local-import-cancel','local-import-start-stop','local-scan-failure','session-key-warning','member-readonly','responsive-actions'], layouts, screenshots };
     await fs.writeFile(path.join(root,'result.json'),JSON.stringify(result,null,2)); console.log(JSON.stringify(result)); clearTimeout(timer); window.destroy(); app.exit(0);

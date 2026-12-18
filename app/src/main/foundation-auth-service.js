@@ -89,9 +89,11 @@ class FoundationAuthService {
       if (method !== 'GET' || !account.id || !['main_account','unit_admin'].includes(account.role) || String(account.mainAccountId || account.id)!==String(account.id)) fail('FORBIDDEN','仅限工作区主账号读取跨业务汇总');
       return;
     }
+    const settingsIdentity = () => ({ settingsOperator: String(account.name || account.role || '').slice(0,60) });
+    if (path === '/system-settings' && method === 'PATCH' && account.role !== 'member') return settingsIdentity();
     if (path === '/work-mode') {
       if (method === 'GET' || method === 'PATCH' && ['main_account', 'unit_admin'].includes(account.role)
-        && String(account.mainAccountId || account.id) === String(account.id)) return;
+        && String(account.mainAccountId || account.id) === String(account.id)) return method === 'PATCH' ? settingsIdentity() : undefined;
       fail('FORBIDDEN', '仅工作区主账号可切换工作模式');
     }
     if (path === '/dashboard/member-overview') {

@@ -22,12 +22,13 @@ test('online AI test shows progress and restores the button after success', asyn
   const result = await runOnlineAiTest({
     button,
     statusElement,
-    saveSettings: async () => {
+    saveSettings: async () => assert.fail('testing must not persist changes'),
+    testOnlineAi: async () => {
       assert.equal(button.disabled, true);
       assert.equal(button.textContent, '正在测试…');
       assert.equal(statusElement.dataset.state, 'testing');
+      return { content: '连接成功', model: 'deepseek-chat' };
     },
-    testOnlineAi: async () => ({ content: '连接成功', model: 'deepseek-chat' }),
     notify: (message, type) => notifications.push({ message, type }),
   });
 

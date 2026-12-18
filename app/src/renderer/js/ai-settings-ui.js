@@ -20,7 +20,6 @@ function setOnlineAiTestStatus(statusElement, state, message) {
 async function runOnlineAiTest({
   button,
   statusElement,
-  saveSettings,
   testOnlineAi,
   notify = () => {},
 }) {
@@ -31,7 +30,6 @@ async function runOnlineAiTest({
   setOnlineAiTestStatus(statusElement, 'testing', '正在连接在线 AI，请稍候…');
 
   try {
-    await saveSettings();
     const response = await testOnlineAi();
     const model = response?.model || '在线模型';
     const content = String(response?.content || '连接成功').trim();
@@ -170,7 +168,6 @@ if (typeof module !== 'undefined' && module.exports) {
       await runOnlineAiTest({
         button,
         statusElement: panel.querySelector('#communityAiTestStatus'),
-        saveSettings: () => saveSettings({ showSuccess: false }),
         testOnlineAi: () => api.testOnlineAi(),
         notify,
       });

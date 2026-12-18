@@ -140,6 +140,10 @@ test('旧主账号在完全禁止外网的真实本机服务中迁移、登录�
   await fs.writeFile(path.join(packageDir, macPackageName), packageBytes);
   await fs.writeFile(macManifest, JSON.stringify({ ...updateInfo, version: '9.1.0', files: [{ ...updateInfo.files[0], url: macPackageName }] }));
   await workspaces.active.desktopUpdates.importManifest(macManifest);
+  const history = await workspaces.active.desktopUpdates.history();
+  assert.deepEqual(history.map(item=>item.version), ['9.1.0','9.0.0']);
+  assert.match(history[1].releaseNotes, /修复模拟发放查询/u);
+  assert.equal(history[0].file,undefined);
   const macOffer = await updater.check({ platform: 'darwin-arm64', currentVersion: '9.0.0' });
   assert.equal(macOffer.latestVersion, '9.1.0');
   assert.equal(await (await childFetch(new URL(macPackageName, macOffer.url))).text(), packageBytes.toString());

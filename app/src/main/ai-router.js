@@ -156,6 +156,19 @@ class AiRouter {
     return { supportsVision: settings?.online?.supportsVision === true, visionModel: settings?.online?.supportsVision ? settings.online.model : '', models: settings?.online?.model ? [settings.online.model] : [] };
   }
 
+  // Only a fixed connectivity probe can use an unsaved endpoint. Never route business requests through it.
+  async testOnlineSettings(online) {
+    await this.assertAiAccess();
+    if (this.authService?.mode !== 'standalone' || await this.authService.hostClient?.config()) throw Error('请在主电脑测试模型服务');
+    if (await this.isLocalOnly()) throw Error('当前为纯本机模式，请先启用在线服务再测试');
+    const credentials = await this.settingsStore.testCredentials(online);
+    const result = await this.onlineClient.chat({
+      ...credentials, messages: [{ role: 'user', content: '请只回复：连接成功' }], maxTokens: 64, temperature: 0,
+    });
+    if (!checkTextIntegrity(result)?.content?.trim()) throw Error('模型未返回有效内容，请核对模型名称');
+    return { ok: true, model: credentials.model };
+  }
+
   async onlineChat(messages, options = {}) {
     if (await this.isLocalOnly()) throw new Error('纯本机模式禁止调用在线模型');
     await this.assertAiAccess();

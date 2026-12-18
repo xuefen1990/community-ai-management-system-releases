@@ -35,6 +35,17 @@ function batchPatch(database, body, { now }) {
   return { updatedRows: updates.length, affectedRows: updates.length, items: updates.map(({next}) => ({ id: next.id, version: revision(next) })) };
 }
 
+function groupUsage(database, groups) {
+  const names = new Set(), ids = new Set();
+  for (const key of ['personnel','households','landParcel','lands']) {
+    for (const record of list(database[key])) {
+      for (const id of [record.villageGroupId,record.village_group_id]) if (id != null) ids.add(text(id));
+      for (const value of [record.village_group,record.villageGroupName]) if (value) names.add(text(value).trim());
+    }
+  }
+  return groups.map(group=>({...group, inUse:ids.has(text(group.id)) || names.has(group.name)}));
+}
+
 function mutateGroup(database, method, path, body) {
   if (!/^\/village-groups\/[^/]+$/.test(path)) return null;
   const id = decodeURIComponent(path.slice('/village-groups/'.length));
@@ -43,8 +54,8 @@ function mutateGroup(database, method, path, body) {
   if (Number(body.baseVersion) !== group.version) fail('VERSION_CONFLICT', '居民组已发生变化，请刷新后重试');
   const members = list(database.personnel).filter(person => person.village_group === group.name || text(person.villageGroupId) === id);
   if (method === 'DELETE') {
-    if (members.length) fail('GROUP_IN_USE', '居民组中仍有居民，请先调整居民分组');
-    database.village_groups = list(database.village_groups).filter(item => typeof item === 'string' ? item !== group.name : text(item.id) !== id && item.name !== group.name);
+    if (groupUsage(database,[group])[0].inUse) fail('GROUP_IN_USE', '小组仍关联人员、家庭或地块，请先调整分组');
+    database.village_groups = list(database.village_groups).filter(item => typeof item === 'string' ? item.trim() !== group.name : text(item.id) !== id && text(item.name || item.group_name).trim() !== group.name);
     return { deleted: true, id };
   }
   if (method !== 'PATCH') fail('METHOD_NOT_ALLOWED', '居民组操作方式不正确');
@@ -86,4 +97,4 @@ function mutatePersonnelAction(database, method, path, body, options) {
   if (method === 'POST' && path === '/people/batch-patch') return batchPatch(database, body, options);
   return mutateGroup(database, method, path, body) || mutateCategory(database, method, path, body, options);
 }
-module.exports = { mutatePersonnelAction };
+module.exports = { mutatePersonnelAction, groupUsage };

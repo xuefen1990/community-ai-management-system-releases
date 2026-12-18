@@ -106,11 +106,17 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript(`window.qaRefreshPair()`);
     await wait(`!document.querySelector('[data-testid="mobile-pairing-create"]')`); result.memberDenied = true;
     account = { id:'synthetic-owner',mainAccountId:'synthetic-owner',role:'main_account',name:'合成主账号' };
-    const clickTab = id => window.webContents.executeJavaScript(`document.querySelector('[data-settings-tab="${id}"]').click()`);
+    const clickTab = async id => {
+      const group = {members:'账号与权限',basic:'常规与外观',mobile:'设备互联'}[id];
+      await window.webContents.executeJavaScript(`[...document.querySelectorAll('#settingsTabbar button')].find(b=>b.textContent==='${group}').click()`);
+      await wait(`!!document.querySelector('[data-settings-tab="${id}"]')`);
+      await window.webContents.executeJavaScript(`document.querySelector('[data-settings-tab="${id}"]').click()`);
+      await wait(`document.querySelector('[data-settings-tab="${id}"]').getAttribute('aria-pressed')==='true'`);
+    };
     preview = true;
     const memberCallsBeforePreview = memberCalls;
     await window.webContents.executeJavaScript(`document.querySelector('[data-testid="settings-subtab-pane"]').scrollTop = 200`);
-    await clickTab('lan');
+    await clickTab('members');
     await wait(`document.querySelector('[data-testid="community-access-management"]')?.innerText.includes('当前为开发预览')`);
     assert.equal(catalogCalls, 0);
     assert.equal(memberCalls, memberCallsBeforePreview);
@@ -120,7 +126,7 @@ app.whenReady().then(async () => {
 
     preview = false;
     await clickTab('basic');
-    await clickTab('lan');
+    await clickTab('members');
     await wait(`document.querySelector('[data-member-list] [role="alert"]')?.innerText.includes('暂时无法加载') &&
       document.querySelector('[data-quota-remaining]')?.textContent === '暂不可用'`);
     assert(await window.webContents.executeJavaScript(`document.querySelector('[data-add-member]').disabled &&

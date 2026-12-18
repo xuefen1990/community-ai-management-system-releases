@@ -30,7 +30,7 @@ const { calculateAccountBalance, validateOpeningBalance, localToday } = require(
 const { catalogOf, registerCategories, applyCategories } = require('./finance-category-service');
 const { transactionBalances, saveTransactionOrder } = require('./finance-transaction-balances');
 const { importFinanceBatch } = require('./finance-imports');
-const { mutatePersonnelAction } = require('./foundation-personnel-actions');
+const { mutatePersonnelAction, groupUsage } = require('./foundation-personnel-actions');
 const { householdLinks, mutateHouseholdLink } = require('./foundation-households');
 const { dutyPlans, mutateDuty } = require('./foundation-duty');
 const { dutyTasks, mutateDutyReference } = require('./foundation-duty-reference');
@@ -310,6 +310,15 @@ class FoundationBusinessService {
         monthCertCount: views.get('/certificate-records').filter(record => str(record.createdAt || record.created_at).startsWith(this.now().toISOString().slice(0, 7))).length } };
     }
     if (path === '/dashboard/profile') return { profile: structuredClone(database.settings || {}) };
+    if (path === '/village-groups' && params.get('checkUsage') === '1') {
+      await this.authorize({method:'DELETE',path});
+      return page(groupUsage(database,views.get(path)),params);
+    }
+    if (path === '/audit-logs' && params.get('includeSettings') === '1') {
+      const changes = list(database.operationLogs).filter(row => row.source === 'settings-center');
+      const rows = [...views.get(path), ...changes].sort((a,b) => Date.parse(b.createdAt || b.time) - Date.parse(a.createdAt || a.time));
+      return page(rows, params);
+    }
     if (views.has(path)) return page(views.get(path), params);
     const base = path.slice(0, path.lastIndexOf('/'));
     const id = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
@@ -417,6 +426,9 @@ class FoundationBusinessService {
     }
     if (method === 'PATCH' && path === '/work-mode') {
       if (!Object.hasOwn(WorkMode.modes, body.mode)) fail('INVALID_INPUT', '请选择社区居委会模式或村委模式');
+      const previous = WorkMode.fromDatabase(database);
+      if (previous !== body.mode) this.logSetting(database, '工作模式', previous === 'village' ? '村委' : '社区居委会',
+        body.mode === 'village' ? '村委' : '社区居委会', authorization);
       database.foundationSettings = { ...database.foundationSettings, [WorkMode.setting]: body.mode };
       return { mode: body.mode, configured: true };
     }
@@ -425,6 +437,21 @@ class FoundationBusinessService {
       for (const key of Object.keys(body.changes)) {
         if (key === WorkMode.setting) fail('INVALID_INPUT', '请在菜单设置中切换工作模式');
         if (['__proto__', 'constructor', 'prototype'].includes(key)) fail('INVALID_INPUT', '设置名称不正确');
+      }
+      // Record only known display fields. Never serialize a settings payload or model credentials.
+      const current = Object.fromEntries(settingsView(database).map(({key,value}) => [key,value]));
+      const names = { name_category:'姓名和文件类型', name_idcard_category:'姓名、证件号和文件类型',
+        group_name_category:'小组、姓名和文件类型', landcode_landname_category:'地块编号、名称和文件类型', keep_original:'原文件名' };
+      for (const [key, label, display] of [
+        ['village_name','单位名称', value => typeof value === 'string' ? value.trim().slice(0,80) : '未设置'],
+        ['watermark_enabled','单位水印', value => value ? '开启' : '关闭'],
+        ['naming_template','归档命名', value => Object.hasOwn(names,value) ? names[value] : '默认规则'],
+        ['map_zoom_level','地图缩放级别', value => Number.isFinite(Number(value)) ? String(Number(value)) : '默认'],
+        ['map_center_coordinates','大屏中心位置', value => value ? '已设置' : '未设置'],
+      ]) {
+        if (!Object.hasOwn(body.changes,key) || current[key] === body.changes[key]) continue;
+        const before = display(current[key]), after = display(body.changes[key]);
+        if (before !== after || key === 'map_center_coordinates') this.logSetting(database, label, before, before === after ? '重新定位' : after, authorization);
       }
       database.foundationSettings = { ...(database.foundationSettings || {}), ...structuredClone(body.changes) };
       if (Object.hasOwn(body.changes, 'village_name')) {
@@ -445,6 +472,11 @@ class FoundationBusinessService {
     // Unsupported mutations fail visibly. Never acknowledge a save that has
     // not been mapped to the authoritative database and extension contracts.
     fail('NOT_IMPLEMENTED', `此操作尚未完成适配：${method} ${path}`);
+  }
+
+  logSetting(database, action, before, after, authorization) {
+    (database.operationLogs ||= []).push({ id:this.uuid(), createdAt:this.now().toISOString(),
+      source:'settings-center', domain:'settings', operator:authorization?.settingsOperator || '', action, before, after });
   }
 
   log(database, action, residentIds) {

@@ -291,13 +291,13 @@ function registerCompatibilityHandlers({
           !['main_account', 'unit_admin'].includes(account?.role) || account.mustChangePassword ||
           !['licensed', 'trial'].includes(entitlement?.type) ||
           String(account.id) !== String(workspace.config.ownerId)) throw Error('请使用启用共享的主电脑主账号管理更新');
-      if (value.action === 'desktop-updates') return { releases: await workspace.desktopUpdates.list() };
+      if (value.action === 'desktop-updates') return { releases: await workspace.desktopUpdates.list(), history: await workspace.desktopUpdates.history?.() };
       const chosen = await dialog.showOpenDialog({ title: '选择局域网更新清单', properties: ['openFile'], filters: [{ name: '更新清单', extensions: ['yml'] }] });
       if (chosen.canceled || !chosen.filePaths.length) return { canceled: true };
       if (lanWorkspaceService.active !== workspace || String((await authService.getStatus()).account?.id) !== String(account.id)) {
         throw Error('工作区已切换，请重新导入更新包');
       }
-      return { releases: await workspace.desktopUpdates.importManifest(chosen.filePaths[0]) };
+      return { releases: await workspace.desktopUpdates.importManifest(chosen.filePaths[0]), history: await workspace.desktopUpdates.history?.() };
     }
     if (!['enable', 'disable', 'migrate', 'desktop-pairing', 'mobile-pairing', 'mobile-conflicts', 'mobile-resolve', 'mobile-devices', 'mobile-unpair'].includes(value.action)) throw new Error('共享操作不正确');
     if (app.isPackaged === false && process.env.COMMUNITY_DEV_MODE !== '1') throw new Error('请通过独立开发环境启用共享');
@@ -449,7 +449,11 @@ function registerCompatibilityHandlers({
   if (aiRouter) {
     handle(INVOKE_CHANNELS.chatWithAi, async (_event, value) => aiRouter.chat(value));
     handle(INVOKE_CHANNELS.estimateAiUsage, async (_event, value) => aiRouter.estimate(value || {}));
-    handle(INVOKE_CHANNELS.testOnlineAi, async () => aiRouter.onlineChat([{ role: 'user', content: '请只回复：连接成功' }]));
+    handle(INVOKE_CHANNELS.testOnlineAi, async (_event, draft) => {
+      if (!draft) return aiRouter.onlineChat([{ role: 'user', content: '请只回复：连接成功' }]);
+      await requireUnitAdmin();
+      return aiRouter.testOnlineSettings(draft);
+    });
   }
   if (aiAssistantService) {
     handle(INVOKE_CHANNELS.controlAiAssistant, async (_event, value) => {

@@ -9,11 +9,16 @@ app.setPath('userData',path.join(root,'isolated-user-data'));const timer=setTime
 app.whenReady().then(async()=>{let window;try{
  const store=new JsonDatabaseStore({userDataPath:app.getPath('userData')});
  const cardFor=i=>{const prefix=`11010520000101${String(i+1).padStart(3,'0')}`;const weights=[7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2];return prefix+'10X98765432'[[...prefix].reduce((sum,n,j)=>sum+Number(n)*weights[j],0)%11];};
- const residents=Array.from({length:40},(_,i)=>({id:`synthetic-${i}`,name:`合成居民${i}`,id_card:cardFor(i),household_id:`H${i}`,village_group:'合成组',relation_to_head:'户主',gender:'男',birth_date:'2000-01-01',tags:i<2?['雨露计划','脱贫户','特色台账']:[],yulu_info:{school:'合成学校'},poverty_info:{year:'2020',is_monitor:'是'},special_custom_info:{standard_yulu:{name:'雨露计划',fields:[{key:'f_existing',label:'历史说明',type:'text',value:'历史值'}]},synthetic_custom:{name:'特色台账',fields:[{key:'f_custom',label:'台账说明',type:'text',value:'历史台账'}]}}}));
+ // Distinct timestamps keep the edited fixture on the first page when sorting by recency.
+ const residents=Array.from({length:40},(_,i)=>({id:`synthetic-${i}`,created_at:new Date(Date.UTC(2026,0,1,0,1,0)-i*1000).toISOString(),name:`合成居民${i}`,id_card:cardFor(i),household_id:`H${i}`,village_group:'合成组',relation_to_head:'户主',gender:'男',birth_date:'2000-01-01',tags:i<2?['雨露计划','脱贫户','特色台账']:[],yulu_info:{school:'合成学校'},poverty_info:{year:'2020',is_monitor:'是'},special_custom_info:{standard_yulu:{name:'雨露计划',fields:[{key:'f_existing',label:'历史说明',type:'text',value:'历史值'}]},synthetic_custom:{name:'特色台账',fields:[{key:'f_custom',label:'台账说明',type:'text',value:'历史台账'}]}}}));
  await store.write({settings:{villageName:'标签隔离测试社区'},personnel:residents,specialCategories:[{id:'sc_standard_yulu',code:'standard_yulu',name:'雨露计划',isSystem:1,fieldSchema:[{key:'f_existing',label:'历史说明',type:'text'}]},{id:'synthetic_custom',code:'synthetic_custom',name:'特色台账',isSystem:0,fieldSchema:[{key:'f_custom',label:'台账说明',type:'text'}]}]});
  const before=JSON.stringify((await store.read()).personnel);app.setLoginItemSettings=()=>{};
  const authService={request:async()=>({}),getStatus:async()=>({authenticated:true,entitlement:{type:'licensed'},account:{role:'unit_admin',name:'测试账号',phone:'10000000000'}}),getServerConfig:async()=>({baseUrl:'http://127.0.0.1:1'}),getLoginPrefill:async()=>({phone:'',password:''})};
  registerCompatibilityHandlers({app,ipcMain,dialog,databaseStore:store,authService,shell:{openPath:async()=>''}});
+ ipcMain.handle('get-ortho-tiles-config',async()=>({enabled:false}));
+ ipcMain.handle('get-village-map-tile',async()=>Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'));
+ ipcMain.handle('search-village-map',async()=>[]);
+ ipcMain.handle('get-map-service-config',async()=>({hasApiKey:false}));
  ipcMain.handle('check-for-app-update',async()=>({ok:true,disabled:true}));
  for(const [channel,response] of Object.entries({'get-ai-assistant-conversation':{messages:[]},'list-ai-assistant-files':[],'list-ai-assistant-operations':[],'get-ai-settings':{mode:'online',online:{enabled:false,providers:[]},local:{enabled:false}}}))ipcMain.handle(channel,async()=>response);
  window=new BrowserWindow({show:false,width:1600,height:900,titleBarStyle:'hiddenInset',webPreferences:{offscreen:true,backgroundThrottling:false,contextIsolation:true,sandbox:false,nodeIntegration:false,webSecurity:true,preload:path.resolve(__dirname,'../../src/preload/index.js')}});

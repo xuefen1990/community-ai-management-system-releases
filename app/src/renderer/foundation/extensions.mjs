@@ -106,6 +106,12 @@ const definitions = [
     loadStyle('foundation/assistant-extension.css');
     await loadScript('../shared/ai-operation-presentation.js');
     await loadScript('js/ai-settings-ui.js'); await window.CommunityAiUi.mountOperations(host);
+    if (window.CommunityWorkModeUi?.sectionVisible?.('settings') && !host.querySelector('[data-settings-log-link]')) {
+      const link = document.createElement('button');
+      link.type='button'; link.className='btn btn-outline'; link.textContent='系统操作日志'; link.dataset.settingsLogLink='true';
+      link.onclick=()=>router.push('/settings?tab=logs');
+      host.querySelector('[data-ai-assistant-operation-refresh]')?.before(link);
+    }
   } },
   { key: 'contract-fees', iconKey: 'money', label: '资金发放中心', path: '/funds', async mount(host) {
     await fundsAssets(); await loadScript('js/contract-fee-views.js'); await loadScript('js/contract-fee-workspace.js');

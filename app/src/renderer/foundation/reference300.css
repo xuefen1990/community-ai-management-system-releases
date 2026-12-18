@@ -64,7 +64,7 @@
 @media(max-width:1100px){.reference300-tile-notice{left:12px}.community-reference300 .el-pagination__jump{margin-left:0}.community-reference300 .el-pagination__sizes{margin-right:6px}}
 
 .community-reference300 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.reference300-key-entry{position:absolute;z-index:610;bottom:12px;right:14px;border:1px solid #adc6bd;border-radius:6px;background:#fff;padding:6px 12px;color:#087f62;font-size:12px;cursor:pointer}
+.reference300-key-entry{position:absolute;z-index:610;bottom:calc(60px * var(--cwt-font-scale,1));right:14px;border:1px solid #adc6bd;border-radius:6px;background:#fff;padding:6px 12px;color:#087f62;font-size:12px;cursor:pointer}
 .reference300-key-backdrop{position:fixed;inset:0;z-index:4000;background:#0006;display:grid;place-items:center}
 .reference300-key-dialog{background:white;max-width:480px;width:calc(100vw - 40px);padding:24px;border-radius:12px;box-shadow:0 12px 40px #0003;font-size:14px}
 .reference300-key-dialog input{width:100%;box-sizing:border-box;border:1px solid #8eaaa0;border-radius:6px;padding:10px;font-size:15px}

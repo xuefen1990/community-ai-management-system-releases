@@ -3,10 +3,11 @@ import { foundation } from '../../src/renderer/foundation/bootstrap.mjs';
 
 const menus = [
   ['工作台', '/overview'], ['数据统计', '/statistics'], ['居民档案', '/personnel'],
-  ['党员管理', '/party'], ['民情记录', '/visits'], ['公文拟写', '/drafting'],
+  ['房屋管理', '/community-housing'], ['物业管理','/property-management'], ['党员管理', '/party'],
+  ['诉求与巡查', '/visits'], ['地图与社区边界','/village-map'], ['公文拟写', '/drafting'], ['会议记录','/meetings'],
   ['证明管理', '/certificate-workspace'], ['电子档案柜', '/documents'], ['资金发放中心', '/funds'],
-  ['财务收支', '/finance'], ['土地承包确权', '/land'], ['村务值班', '/village-duty'],
-  ['工作事项', '/work'], ['AI 操作记录', '/assistant-records'], ['系统设置', '/settings'],
+  ['财务收支', '/finance'], ['土地承包确权', '/land'], ['社区值班', '/village-duty'],
+  ['工作事项', '/work'], ['自定义台账', '/custom-modules'], ['AI 操作记录', '/assistant-records'], ['系统设置', '/settings'],
 ];
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const assert = (value, message) => { if (!value) throw new Error(message); };
@@ -39,6 +40,8 @@ export async function openGreenSkinRoute(route) {
 }
 
 export async function checkGreenSkinLayout(width, height) {
+  // Wait for transient save notifications from the preceding editor scenario.
+  for (let i = 0; i < 60 && document.querySelector('.el-message'); i++) await pause(100);
   const sidebar = document.querySelector('.app-sidebar');
   const main = document.querySelector('.app-main');
   assert(document.body.classList.contains('community-green-skin'), '覆盖皮肤未加载');
@@ -46,7 +49,7 @@ export async function checkGreenSkinLayout(width, height) {
   assert(document.querySelectorAll('#community-skin-titlebar').length === 0, '独立标题栏应已移除');
   assert(getComputedStyle(document.querySelector('.app-wrapper')).backgroundImage === 'none', '旧背景图在底部露出');
   assert(getComputedStyle(document.querySelector('.sidebar-header')).webkitAppRegion === 'drag', '品牌区域不能拖动窗口');
-  assert([...document.querySelectorAll('.sidebar-menu .menu-item')].map(item => item.textContent.trim()).join('|') === menus.map(item => item[0]).join('|'), '15 项默认菜单名称或顺序不正确');
+  assert([...document.querySelectorAll('.sidebar-menu .menu-item')].map(item => item.textContent.trim()).join('|') === menus.map(item => item[0]).join('|'), '社区预览菜单名称或顺序不正确');
   assert([...document.querySelectorAll('[data-skin-group-start]')].map(item => item.dataset.skinGroupStart).join('|') === '常用|居民服务|办公文书|资金土地|值班事项|智能与系统', '侧栏分类缺失或重复');
   const results = [];
   let residentPagination;
@@ -72,10 +75,15 @@ export async function checkGreenSkinLayout(width, height) {
     }
     const launcher = document.querySelector('#aiCopilotToggleBtn');
     const rect = launcher.getBoundingClientRect();
-    assert(rect.width > 0 && rect.height >= 32 && rect.height <= 42, 'AI 浮钮尺寸不正确');
+    if (route === '/drafting') {
+      assert(rect.width === 0 && main.querySelector('#tab-document-drafting:not(.hidden)'), '公文拟写应使用独立助手');
+    } else {
+      assert(rect.width > 0 && rect.height >= 32 && rect.height <= 42, `${label} AI 浮钮尺寸不正确`);
+    }
     assert(rect.right <= width && rect.bottom <= height, 'AI 浮钮超出窗口');
     assert(Math.abs(main.getBoundingClientRect().bottom - height) <= 1, `${label} 内容区未延伸到窗口底边`);
-    for (const target of main.querySelectorAll('button, input, select, textarea, .el-pagination, .pagination-info')) {
+    // Pagination wrappers can span the entire row, including empty padding.
+    for (const target of main.querySelectorAll('button, input, select, textarea, .el-pagination > *, .pagination-info')) {
       if (!visible(target)) continue;
       const bounds = target.getBoundingClientRect();
       // A partially visible control may extend past an inner scroll viewport.

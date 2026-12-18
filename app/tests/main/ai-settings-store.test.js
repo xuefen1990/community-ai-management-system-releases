@@ -109,3 +109,24 @@ test('failed persistence keeps the previously working session credential', async
   assert.equal((await store.getOnlineCredentials()).apiKey, 'working-session-key');
   assert.equal(await fs.readFile(store.filePath, 'utf8'), before);
 });
+
+test('unsaved AI probes keep the working model and never reuse a key on another endpoint', async t => {
+  const { AiRouter } = require('../../src/main/ai-router');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'community-ai-settings-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = new AiSettingsStore({ userDataPath: root, safeStorage: fakeSafeStorage() });
+  const online = { baseUrl: 'https://example.test/v1', model: 'active', apiKey: 'saved-test-key' };
+  await store.save({ mode: 'online', online });
+  const before = await fs.readFile(store.filePath, 'utf8');
+  const calls = [];
+  const router = new AiRouter({ settingsStore: store, authService: { mode: 'standalone' }, onlineClient: {
+    async chat(input) { calls.push(input); if (input.model === 'bad') throw Error('模拟连接失败'); return { content: '连接成功' }; },
+  } });
+  await assert.rejects(router.testOnlineSettings({ ...online, model: 'bad', apiKey: 'temporary' }), /模拟连接失败/);
+  await assert.rejects(router.testOnlineSettings({ baseUrl: 'https://other.test/v1', model: 'new' }), /重新输入/);
+  await assert.rejects(store.save({ mode: 'online', online: { baseUrl: 'https://other.test/v1' } }), /重新输入/);
+  const result = await router.testOnlineSettings({ baseUrl: online.baseUrl, model: 'new' });
+  assert.deepEqual(result, { ok: true, model: 'new' });
+  assert.deepEqual(calls.map(call => call.apiKey), ['temporary', 'saved-test-key']);
+  assert.equal(await fs.readFile(store.filePath, 'utf8'), before);
+});

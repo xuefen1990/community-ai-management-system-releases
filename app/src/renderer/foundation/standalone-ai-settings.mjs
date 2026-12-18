@@ -1,3 +1,4 @@
+import { watchSettingsEdits } from './settings-edits.mjs';
 import { createElementVNode as h, ref, onMounted } from './vendor/assets/foundation-runtime.mjs';
 
 const MODES = [['online', '自用在线服务'], ['local', '本机模型'], ['auto', '优先本机模型']];
@@ -9,12 +10,20 @@ export const StandaloneAiSettings = { setup() {
   const settings = ref(null), models = ref([]), runtime = ref({ running: false });
   const password = ref(''), revealPassword = ref(false), localExpanded = ref(false);
   const busy = ref(''), message = ref(''), messageKind = ref('success'), messageArea = ref('online'), canManage = ref(false), modelWarning = ref('');
+  const applied = ref(null), lastTest = ref('本次尚未测试');
+  const remember = () => { applied.value = JSON.parse(JSON.stringify(settings.value)); };
+  const dirty = () => !!applied.value && (password.value !== '' || JSON.stringify(settings.value) !== JSON.stringify(applied.value));
+  watchSettingsEdits(dirty, () => !!busy.value && busy.value !== 'load', () => run('save',save));
   const feedback = (text, kind = 'success') => { message.value = text; messageKind.value = kind; };
   const run = async (action, work) => {
     if (busy.value || (action !== 'load' && !canManage.value)) return;
     busy.value = action; message.value = ''; messageArea.value = ['scan', 'import', 'toggle'].includes(action) ? 'local' : 'online';
     try { await work(); }
-    catch (error) { feedback(error?.message || '操作失败，请重试', 'error'); }
+    catch (error) {
+      if (action === 'test') lastTest.value = '未通过 · ' + new Date().toLocaleTimeString();
+      const reason = (error?.message || '操作失败，请重试').replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
+      feedback(reason + (action === 'test' ? '。原配置未更改。' : ''), 'error');
+    }
     finally { busy.value = ''; }
   };
   const refreshModels = async () => {
@@ -27,6 +36,7 @@ export const StandaloneAiSettings = { setup() {
     const account = await window.api.getLocalAuthStatus();
     canManage.value = ['main_account', 'unit_admin'].includes(account.account?.role);
     settings.value = await window.api.getAiSettings();
+    remember();
     localExpanded.value = settings.value.mode !== 'online';
     if (canManage.value) await refreshModels();
   }));
@@ -36,6 +46,7 @@ export const StandaloneAiSettings = { setup() {
       mode: current.mode, localModelPath: current.localModelPath, tokenReminderMode: current.tokenReminderMode,
       online: { baseUrl: current.online.baseUrl.trim(), model: current.online.model.trim(), supportsVision: current.online.supportsVision === true, apiKey: password.value },
     });
+    remember();
     password.value = ''; revealPassword.value = false;
     const storage = settings.value.online.keyStorage;
     feedback(storage === 'session' ? '设置已保存。系统安全存储不可用，密钥仅在本次打开软件期间有效。'
@@ -47,10 +58,9 @@ export const StandaloneAiSettings = { setup() {
     if (!online.baseUrl.trim()) throw new Error('请先填写服务地址');
     if (!online.model.trim()) throw new Error('请先填写模型名称');
     if (!password.value.trim() && !online.hasApiKey) throw new Error('请先填写 API 密钥');
-    await save();
-    // One explicit click sends one test request. Saving and opening never call a provider.
-    await window.api.testOnlineAi();
-    feedback('模型服务连接成功，设置已保存。');
+    await window.api.testOnlineAi({ baseUrl: online.baseUrl.trim(), model: online.model.trim(), apiKey: password.value });
+    lastTest.value = online.model.trim() + ' · 通过 · ' + new Date().toLocaleTimeString();
+    feedback(dirty() ? '连接成功。点击“保存并启用”应用当前配置。' : '当前配置连接成功。');
   };
   const button = (label, action, work, primary = false) => h('button', {
     type: 'button', class: `standalone-ai-button${primary ? ' is-primary' : ''}`, disabled: Boolean(busy.value) || !canManage.value,
@@ -90,7 +100,7 @@ export const StandaloneAiSettings = { setup() {
           runtime.value = await window.api.toggleInternalAiServer({ action: runtime.value.running ? 'stop' : 'start', modelPath: settings.value.localModelPath });
         }),
       ]),
-      h('p', { class: 'standalone-ai-hint' }, '修改运行方式或模型路径后，点击“保存设置”生效。'),
+      h('p', { class: 'standalone-ai-hint' }, '修改运行方式或模型路径后，点击“保存并启用”生效。'),
       messageArea.value === 'local' ? statusMessage() : null,
     ]),
   ]);
@@ -110,10 +120,19 @@ export const StandaloneAiSettings = { setup() {
     h('div', { class: 'standalone-ai-security' }, [icon('lock'), h('span', {}, settings.value.online.keyStorage === 'session' ? '当前密钥仅保留在本次打开软件期间，不发送到原账号后台。' : '密钥由本机安全存储保护，不发送到原账号后台。')]),
     settings.value.online.keyStorage === 'session' || settings.value.online.keyStorage === 'unavailable' ? h('p', { class: 'standalone-ai-storage-warning' }, settings.value.online.keyStorage === 'session' ? '当前密钥仅保留到本次退出软件，请在系统安全存储可用后重新保存。' : '系统安全存储暂时不可用，原密钥无法读取，请重新输入密钥。') : null,
     messageArea.value === 'online' ? statusMessage() : null,
-    h('div', { class: 'standalone-ai-actions' }, [h('small', {}, '测试连接会产生少量服务商用量，并保存当前配置。'), h('div', {}, [button('测试连接', 'test', testConnection), button('保存设置', 'save', save, true)])]),
+    h('div', { class: 'standalone-ai-actions' }, [h('small', {}, '测试仅发送一条固定消息，会产生少量用量。测试不会保存更改。'), h('div', {}, [button('测试连接', 'test', testConnection), button('保存并启用', 'save', save, true)])]),
   ]);
   const infoPanel = () => h('aside', { class: 'standalone-ai-info', 'aria-label': 'AI 配置说明' }, [
-    h('section', { class: 'standalone-ai-card' }, [h('h4', {}, '配置位置'), h('div', { class: 'standalone-ai-location' }, [h('span', {}, '系统设置 → 智能助理'), h('p', {}, '在客户端填写自己的模型服务，AI 助理、公文拟写和报告共用这份配置。')])]),
+    h('section', { class: 'standalone-ai-card' }, [
+      h('h4', {}, dirty() ? '当前生效 · 有未保存修改' : '当前生效'),
+      h('dl', {}, [
+        ['运行方式', MODES.find(([key]) => key === applied.value.mode)?.[1]],
+        ['在线模型', applied.value.online.model || '未配置'],
+        ['图片识别', applied.value.online.supportsVision ? '已勾选支持' : '未启用'],
+        ['本机模型', runtime.value.running ? '运行中' : '未启动'],
+        ['最近测试', lastTest.value],
+      ].map(([key, value]) => h('div', {}, [h('dt', {}, key), h('dd', {}, value)]))),
+    ]),
     h('section', { class: 'standalone-ai-card' }, [h('h4', {}, '配置说明'), h('dl', {}, [
       h('div', {}, [h('dt', {}, '谁来配置'), h('dd', {}, '主账号或单位管理员设置')]),
       h('div', {}, [h('dt', {}, '在哪里使用'), h('dd', {}, 'AI 助理 / 公文 / 报告')]),
@@ -123,13 +142,13 @@ export const StandaloneAiSettings = { setup() {
   return () => h('section', { class: 'foundation-standalone-ai', 'data-testid': 'standalone-ai-settings', 'aria-busy': Boolean(busy.value) }, [
     h('header', { class: 'standalone-ai-heading' }, [h('h3', {}, 'AI 服务设置'), h('p', {}, '在本机配置自己的模型服务，用于 AI 助理、公文拟写和报告生成。')]),
     !canManage.value && settings.value ? h('p', { class: 'standalone-ai-readonly', role: 'note' }, '模型配置由主账号管理；成员设备使用主电脑的 AI 服务，密钥不会提供给成员设备。') : null,
-    settings.value ? h('div', {}, [
+    settings.value && canManage.value ? h('div', {}, [
       h('div', { class: 'standalone-ai-mode-row' }, [h('span', { id: 'standalone-ai-mode-label' }, '运行方式'), h('div', { class: 'standalone-ai-modes', role: 'group', 'aria-labelledby': 'standalone-ai-mode-label' }, MODES.map(([mode, label]) => h('button', {
         type: 'button', 'aria-pressed': settings.value.mode === mode, disabled: !canManage.value || Boolean(busy.value), 'data-testid': `standalone-ai-mode-${mode}`,
         onClick: () => { settings.value.mode = mode; localExpanded.value = mode !== 'online'; },
       }, label)))]),
-      h('div', { class: 'standalone-ai-layout' }, [h('div', { class: 'standalone-ai-main' }, [onlinePanel(), localPanel()]), infoPanel()]),
-    ]) : h('p', { class: 'standalone-ai-loading' }, busy.value === 'load' ? '正在读取 AI 设置…' : '暂时无法读取 AI 设置，请重新打开此页面。'),
+      h('div', { class: 'standalone-ai-layout' }, [h('div', { class: 'standalone-ai-main' }, settings.value.mode === 'online' ? [onlinePanel(), localPanel()] : [localPanel(), onlinePanel()]), infoPanel()]),
+    ]) : settings.value ? null : h('p', { class: 'standalone-ai-loading' }, busy.value === 'load' ? '正在读取 AI 设置…' : '暂时无法读取 AI 设置，请重新打开此页面。'),
     !settings.value ? statusMessage() : null,
   ]);
 } };

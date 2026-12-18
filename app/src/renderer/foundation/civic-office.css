@@ -318,6 +318,14 @@
   body.community-office-skin.community-green-skin .el-dialog__footer { padding-top: 12px; border-top: 1px solid var(--border-color); }
   body.community-office-skin.community-green-skin .foundation-ai-launcher { min-height: 34px; padding: 7px 11px; font-size: 12px; border-radius: 6px; box-shadow: 0 2px 8px #15392e18; }
 
+  @media (max-width: 1000px) {
+    body.community-office-skin.community-green-skin .foundation-ai-launcher {
+      right: 10px; width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 12px;
+    }
+    body.community-office-skin.community-green-skin .foundation-ai-launcher > span { display: none; }
+    body.community-office-skin.community-green-skin .foundation-ai-launcher::before { content: "AI"; font-size: 14px; }
+  }
+
   @media (max-width: 1250px) {
     body.community-office-skin.community-green-skin .app-sidebar { width: 184px; flex-basis: 184px; }
     body.community-office-skin.community-green-skin .app-main { padding: 10px 12px 4px; }

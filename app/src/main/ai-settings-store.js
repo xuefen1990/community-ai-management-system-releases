@@ -59,18 +59,39 @@ class AiSettingsStore {
     };
   }
 
-  async save(input) {
-    if (!['local', 'online', 'auto'].includes(input?.mode)) throw new Error('AI 模式无效');
-    const current = await this.readRaw();
-    const baseUrl = String(input.online?.baseUrl || current.online.baseUrl).replace(/\/+$/u, '');
+  endpoint(input, current) {
+    const baseUrl = String(input.online?.baseUrl ?? current.online.baseUrl).replace(/\/+$/u, '');
     if (baseUrl && !/^https?:\/\//u.test(baseUrl)) throw new Error('在线 AI 接口地址必须以 http:// 或 https:// 开头');
     if (baseUrl) {
       const parsedUrl = new URL(baseUrl);
+      if (parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash) throw Error('服务地址请勿包含账号、密码或查询参数');
       const localHttp = parsedUrl.protocol === 'http:' && ['127.0.0.1', 'localhost', '::1'].includes(parsedUrl.hostname);
       if (parsedUrl.protocol !== 'https:' && !localHttp) {
         throw new Error('远程在线 AI 接口必须使用 HTTPS；HTTP 仅允许本机地址');
       }
     }
+    if (!baseUrl && !(input.mode === 'local' && !current.online.baseUrl && !input.online?.apiKey)) throw Error('请先填写服务地址');
+    if (baseUrl !== current.online.baseUrl.replace(/\/+$/u, '') &&
+        (this.sessionApiKey || current.online.encryptedApiKey) && !String(input.online?.apiKey || '').trim()) {
+      throw Error('更换服务地址时请重新输入对应的 API 密钥');
+    }
+    return baseUrl;
+  }
+
+  async testCredentials(online) {
+    const current = await this.readRaw();
+    const baseUrl = this.endpoint({ online }, current);
+    const model = String(online?.model || '').trim();
+    if (!model) throw Error('请先填写模型名称');
+    const apiKey = String(online?.apiKey || '').trim() || (await this.getOnlineCredentials(current)).apiKey;
+    if (!apiKey) throw Error('请先填写 API 密钥');
+    return { baseUrl, model, apiKey };
+  }
+
+  async save(input) {
+    if (!['local', 'online', 'auto'].includes(input?.mode)) throw new Error('AI 模式无效');
+    const current = await this.readRaw();
+    const baseUrl = input.online?.baseUrl != null ? this.endpoint(input, current) : current.online.baseUrl;
     const requestedApiKey = String(input.online?.apiKey || '').trim();
     let encryptedApiKey = current.online.encryptedApiKey;
     let nextSessionApiKey = this.sessionApiKey;
@@ -78,7 +99,10 @@ class AiSettingsStore {
       if (this.safeStorage?.isEncryptionAvailable()) {
         encryptedApiKey = this.encryptApiKey(requestedApiKey);
         nextSessionApiKey = '';
-      } else nextSessionApiKey = requestedApiKey;
+      } else {
+        if (baseUrl !== current.online.baseUrl) encryptedApiKey = '';
+        nextSessionApiKey = requestedApiKey;
+      }
     }
     const settings = {
       mode: input.mode,
@@ -109,8 +133,8 @@ class AiSettingsStore {
     return this.safeStorage.encryptString(String(apiKey)).toString('base64');
   }
 
-  async getOnlineCredentials() {
-    const settings = await this.readRaw();
+  async getOnlineCredentials(snapshot) {
+    const settings = snapshot || await this.readRaw();
     if (this.sessionApiKey) return { ...settings.online, apiKey: this.sessionApiKey, credentialStatus: 'session' };
     if (!settings.online.encryptedApiKey) return { ...settings.online, apiKey: '' };
     if (!this.safeStorage?.isEncryptionAvailable()) {
